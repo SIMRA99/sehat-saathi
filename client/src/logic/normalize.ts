@@ -1,0 +1,107 @@
+import { PHRASES, WORDS } from './lexicon';
+
+/** NFC, and treat chandrabindu like anusvara so हाँ and हां are the same word. */
+const canon = (s: string) => s.normalize('NFC').replace(/ँ/g, 'ं');
+
+const phraseMap = PHRASES.map(([d, r]) => [canon(d), r] as const);
+const wordMap = new Map<string, string>();
+const speechMap = new Map<string, string>();
+for (const [d, r] of WORDS) {
+  if (!wordMap.has(canon(d))) wordMap.set(canon(d), r);
+  if (!speechMap.has(r)) speechMap.set(r, d);
+}
+speechMap.set('bp', 'बी पी');
+speechMap.set('saathi', 'साथी');
+speechMap.set('mein', 'में');
+
+/** Common Roman spelling variants heard or typed by users. */
+const VARIANTS: Record<string, string> = {
+  han: 'haan', ha: 'haan', haa: 'haan', hann: 'haan', hmm: 'hmm',
+  haanji: 'haan ji', hanji: 'haan ji', haji: 'haan ji', hanjee: 'haan ji',
+  nahin: 'nahi', nai: 'nahi', nahee: 'nahi', nhi: 'nahi', nahii: 'nahi',
+  lee: 'li', hu: 'hoon', hun: 'hoon', hoo: 'hoon', huu: 'hoon', me: 'mein',
+  bad: 'baad', yad: 'yaad', konsi: 'kaunsi', kaunsee: 'kaunsi', konse: 'kaunse',
+  golee: 'goli', gooli: 'goli', golia: 'goliyan', goliyaan: 'goliyan', davai: 'dawai', dawaai: 'dawai', davaai: 'dawai', dava: 'dawa',
+  chakar: 'chakkar', chakker: 'chakkar', sine: 'seene', seena: 'seene', sans: 'saans', saansh: 'saans', bachaao: 'bachao', bachaoo: 'bachao',
+  sathi: 'saathi', saathee: 'saathi', khatm: 'khatam', thori: 'thodi', thora: 'thoda', gai: 'gayi', gyi: 'gayi', gya: 'gaya',
+  acha: 'accha', achha: 'accha', achi: 'acchi', achhi: 'acchi', thik: 'theek', thek: 'theek', teek: 'theek',
+  ghabrahaat: 'ghabrahat', shuger: 'sugar', shugar: 'sugar', minit: 'minute', minat: 'minute', minutes: 'minute', mins: 'minute', min: 'minute',
+  choti: 'chhoti', baje: 'baje', nashtaa: 'nashta', naashta: 'nashta', naashte: 'nashte', khane: 'khaane', nahane: 'nahaane',
+};
+
+const VOWELS: Record<string, string> = { अ: 'a', आ: 'aa', इ: 'i', ई: 'i', उ: 'u', ऊ: 'u', ए: 'e', ऐ: 'ai', ओ: 'o', औ: 'au', ऑ: 'o' };
+const MATRAS: Record<string, string> = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ृ': 'ri', 'ं': 'n', 'ः': 'h' };
+const CONSONANTS = 'क:k ख:kh ग:g घ:gh ङ:n च:ch छ:chh ज:j झ:jh ञ:n ट:t ठ:th ड:d ढ:dh ण:n त:t थ:th द:d ध:dh न:n प:p फ:ph ब:b भ:bh म:m य:y र:r ल:l व:v श:sh ष:sh स:s ह:h';
+const CONSONANT_MAP = new Map(CONSONANTS.split(' ').map((p) => p.split(':') as [string, string]));
+
+/** Rough character-level fallback for Devanagari words missing from the lexicon (names etc). */
+export function transliterate(word: string): string {
+  const chars = [...word.replace(/़/g, '')];
+  let out = '';
+  chars.forEach((c, i) => {
+    const consonant = CONSONANT_MAP.get(c);
+    if (consonant) {
+      const next = chars[i + 1];
+      const needsVowel = next !== undefined && next !== '्' && !(next in MATRAS && next !== 'ं');
+      out += consonant + (needsVowel ? 'a' : '');
+    } else out += VOWELS[c] ?? MATRAS[c] ?? (c === '्' ? '' : c);
+  });
+  return out;
+}
+
+const toAsciiDigits = (s: string) => s.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966));
+
+/** Lowercase, strip punctuation, map Devanagari and spelling variants to one Roman form. */
+export function normalize(text: string): string {
+  let s = toAsciiDigits(canon(text.toLowerCase()))
+    .replace(/['’]/g, '')
+    .replace(/[।॥]/g, ' ')
+    .replace(/[^a-z0-9ऀ-ॿ]+/g, ' ')
+    .trim();
+  s = ` ${s} `;
+  for (const [dev, roman] of phraseMap) s = s.split(` ${dev} `).join(` ${roman} `);
+  return s
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => (/[ऀ-ॿ]/.test(w) ? wordMap.get(w) ?? transliterate(w) : w))
+    .map((w) => VARIANTS[w] ?? w)
+    .join(' ');
+}
+
+export const tokens = (text: string): string[] => normalize(text).split(' ').filter(Boolean);
+
+/** Whole-word phrase match on already-normalised text. */
+export const hasPhrase = (norm: string, phrase: string): boolean => ` ${norm} `.includes(` ${phrase} `);
+export const findPhrase = (norm: string, phrases: string[]): string | undefined => phrases.find((p) => hasPhrase(norm, p));
+
+/** Rewrite known Roman Hindi words in Devanagari for a Hindi TTS voice. */
+export function toDevanagari(text: string): string {
+  return text.replace(/[A-Za-z]+/g, (w) => speechMap.get(w.toLowerCase()) ?? w);
+}
+
+const NUMBER_WORDS = ['zero', 'ek', 'do', 'teen', 'chaar', 'paanch', 'chhe', 'saat', 'aath', 'nau', 'das', 'gyarah', 'barah', 'terah', 'chaudah', 'pandrah', 'solah', 'satrah', 'atharah', 'unnis', 'bees'];
+const ENGLISH = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+const EXTRA_NUMBERS: Record<string, number> = {
+  char: 4, panch: 5, che: 6, chah: 6, sat: 7, ath: 8, no: -1, pachees: 25, pachis: 25, tees: 30, thirty: 30, chalis: 40, forty: 40,
+  pachas: 50, fifty: 50, saath: 60, sixty: 60, sattar: 70, seventy: 70, assi: 80, eighty: 80, nabbe: 90, ninety: 90, sau: 100, hundred: 100,
+};
+
+/** Value of one token: digits, or Hindi/English number words. */
+export function numberValue(token: string): number | null {
+  if (/^\d+$/.test(token)) return Number(token);
+  const i = NUMBER_WORDS.indexOf(token);
+  if (i >= 0) return i;
+  const j = ENGLISH.indexOf(token);
+  if (j >= 0) return j;
+  const extra = EXTRA_NUMBERS[token];
+  return extra !== undefined && extra >= 0 ? extra : null;
+}
+
+/** First number mentioned in the text. */
+export function parseNumber(text: string): number | null {
+  for (const t of tokens(text)) {
+    const v = numberValue(t);
+    if (v !== null) return v;
+  }
+  return null;
+}
