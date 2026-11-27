@@ -1,11 +1,15 @@
 import { useState } from 'react';
+import { ANCHOR_LABEL } from '../logic/routine';
 import { atTime, clockText, dateKey, hhmm } from '../logic/time';
+import type { Anchor } from '../store/types';
 import type { App } from '../useSaathi';
 
 export default function DemoPanel({ app }: { app: App }) {
   const { saathi, db } = app;
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState('slot:09:00');
+  const [anchor, setAnchor] = useState<Anchor>('breakfast');
+  const [routineTime, setRoutineTime] = useState('10:00');
   const now = saathi.now();
   const meds = saathi.p.medicines;
   const slots = [...new Set(meds.flatMap((m) => m.schedule.map((s) => s.time)))].sort();
@@ -43,6 +47,14 @@ export default function DemoPanel({ app }: { app: App }) {
               {meds.map((m) => <option key={m.id} value={`med:${m.id}`}>{m.name} only</option>)}
             </select>
             <button onClick={trigger} disabled={!!saathi.call}>Trigger dose now</button>
+          </div>
+          <h3>Log routine time (today)</h3>
+          <div className="row">
+            <select aria-label="Routine" value={anchor} onChange={(e) => setAnchor(e.target.value as Anchor)}>
+              {Object.entries(ANCHOR_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+            <input type="time" aria-label="Routine time" value={routineTime} onChange={(e) => setRoutineTime(e.target.value)} />
+            <button onClick={() => routineTime && saathi.logRoutine(anchor, routineTime, `Demo: ${anchor} at ${routineTime}`)}>Log routine time</button>
           </div>
           <h3>Safety rules</h3>
           <div className="row">

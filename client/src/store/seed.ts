@@ -76,3 +76,31 @@ export function seedTables(now = Date.now()): Tables {
     state: { clock: { sim: atTime(today, '08:45'), real: now }, alertLevel: 'calm', callCards: [], learningStart: addDays(today, -6), learnIndex: 0, seq: 1 },
   };
 }
+
+/** An empty setup: nothing happens until the family fills it in and accepts the declaration. */
+export function blankTables(now = Date.now()): Tables {
+  const base = seedTables(now);
+  const contact = (relation: string) => ({ name: '', relation, phone: '' });
+  return {
+    ...base,
+    protected_item: {
+      elder: { name: '', age: 70, language: 'hi-IN', addressAs: 'Amma', address: '', conditions: [], allergies: [], avoid: [], hasGlucometer: false, canTakePhotos: false },
+      medicines: [], combinations: [], comfortPlan: [],
+      contacts: { family: contact('family'), guardian: contact('neighbour'), emergency: { name: 'Emergency services', relation: 'emergency', phone: '112' } },
+      settings: base.protected_item.settings, declarationAccepted: false, activated: false,
+    },
+    stock: [], dose: [], episode: [], belief: [],
+    state: { ...base.state, learningStart: dateKey(now) },
+  };
+}
+
+/** What still has to be done before Saathi may be activated. */
+export function activationProblems(p: ProtectedItem): string[] {
+  return [
+    !p.elder.name.trim() && 'Enter the elder’s name',
+    !p.medicines.length && 'Add at least one medicine',
+    p.medicines.some((m) => !m.name.trim() || !m.description.trim() || !m.schedule.length) && 'Give every medicine a name, a description and a time',
+    (!p.contacts.family.name.trim() || !p.contacts.family.phone.trim()) && 'Add the family contact',
+    !p.declarationAccepted && 'Accept the declaration',
+  ].filter((x): x is string => !!x);
+}

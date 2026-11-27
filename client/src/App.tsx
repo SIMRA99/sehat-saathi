@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import DemoPanel from './demo/DemoPanel';
+import Dashboard from './family/Dashboard';
 import ElderScreen, { type CircleState } from './elder/ElderScreen';
 import SafetyPanel from './elder/SafetyPanel';
 import { useSaathi } from './useSaathi';
@@ -33,6 +34,7 @@ export default function App() {
             interim={loop.interim}
             note={saathi.note}
             askPhoto={asking}
+            inactive={!saathi.p.activated}
             micStatus={loop.micStatus}
             voiceOn={app.voiceOn}
             onAnswer={() => { app.enableVoice(); saathi.answer(); }}
@@ -42,7 +44,7 @@ export default function App() {
             onEnableVoice={app.enableVoice}
             onPhoto={(dataUrl) => saathi.stripPhoto(dataUrl)}
           />
-        ) : <section className="card">Family dashboard</section>}
+        ) : <Dashboard app={app} />}
       </main>
       <DemoPanel app={app} />
     </>

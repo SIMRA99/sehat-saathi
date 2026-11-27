@@ -59,9 +59,13 @@ export class Db {
   }
 
   reset(): void {
-    const initial = this.seed();
-    for (const table of Object.keys(initial) as TableName[]) {
-      this.persist(table, [{ version: 1, ts: Date.now(), by: 'family', data: initial[table] }]);
+    this.replaceAll(this.seed());
+  }
+
+  /** Replace every table, e.g. to start a fresh setup. */
+  replaceAll(tables: Tables): void {
+    for (const table of Object.keys(tables) as TableName[]) {
+      this.persist(table, [{ version: 1, ts: Date.now(), by: 'family', data: tables[table] }]);
     }
     this.listeners.forEach((fn) => fn());
   }

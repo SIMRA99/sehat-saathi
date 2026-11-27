@@ -1,5 +1,5 @@
 import type { Db } from '../store/db';
-import type { Dose, ProtectedItem, TranscriptLine } from '../store/types';
+import type { Anchor, Dose, ProtectedItem, TranscriptLine } from '../store/types';
 import { FOLLOW_UP_MS, stripWakeWord } from '../voice/listeningLoop';
 import type { Utterance } from '../voice/recognizer';
 import type { SayOptions } from '../voice/speaker';
@@ -10,7 +10,9 @@ import { allPassed, checkCombination, checkDoseStatus, checkSuggestion, guard } 
 import { anchorPhrase, describePill, FINAL_STATES, LOW_STOCK, startCall, transition, type Call, type CallDose, type CallEffect, type CallEvent } from './doseCall';
 import { matchIntent, parseYesNo } from './intents';
 import { normalize, parseNumber } from './normalize';
-import { Records } from './records';
+import { newId, Records } from './records';
+import { parseRoutine, planRoutineShift, withReminder } from './routine';
+import { dailySummary } from './summary';
 import { dueDoses, dueTasks, expiredDoses, RING_AGAIN_MIN, stockLeft, syncDoses } from './scheduler';
 import { clockText, dateKey, hhmm, MINUTE, partOfDay } from './time';
 
@@ -100,6 +102,7 @@ export class Saathi {
   /** Called every second and after every clock jump. */
   tick(): void {
     if (!this.p.activated) return;
+    this.maybeDailySummary();
     if (this.alertLevel === 'emergency') { this.care.reassure(); return; }
     this.sync();
     const now = this.now();
@@ -173,6 +176,7 @@ export class Saathi {
 
   ring(doses: Dose[], reason: string): void {
     if (this.call || this.alertLevel === 'emergency') return;
+    doses = doses.filter((d) => this.p.medicines.some((m) => m.id === d.medicineId));
     const safe = doses.filter((d) => this.safeToRemind(d, doses));
     if (!safe.length) return this.emit();
     doses = safe;
@@ -192,6 +196,66 @@ export class Saathi {
       options: ['Ring now', 'Wait'],
     });
     this.emit();
+  }
+
+  // ---------- routine shifts and approvals ----------
+  /** A routine time was logged. `standing` changes every day; otherwise only today. */
+  logRoutine(anchor: Anchor, time: string, heard = `${anchor} at ${time}`, standing = false): void {
+    if (!standing) this.rec.episode('routine', `${anchor} at ${time}`, { data: { key: `routine.${anchor}`, value: time } });
+    this.applyRoutine(anchor, time, heard, standing);
+    this.emit();
+  }
+
+  protected applyRoutine(anchor: Anchor, time: string, heard: string, standing: boolean): void {
+    const date = standing ? undefined : dateKey(this.now());
+    const plan = planRoutineShift(this.p, anchor, time, this.db.get('reminder'), date);
+    const family = this.p.contacts.family.name;
+    const base = { heard, route: 'habit' as const, intent: 'ROUTINE_SHIFT', options: ['Move the reminder', 'Ask the family', 'Keep the old time'] };
+    for (const m of plan.moves) {
+      this.db.update('reminder', (all) => withReminder(all, m.reminder));
+      this.rec.decision({ ...base, guardrails: m.checks, chosen: `Move the ${m.medicine} reminder from ${m.from} to ${time}` });
+    }
+    for (const { checks, ...a } of plan.approvals) {
+      this.db.update('approval', (all) => [
+        ...all.filter((x) => !(x.status === 'pending' && x.medicineId === a.medicineId && x.slot === a.slot)),
+        { ...a, id: newId(), ts: this.now(), status: 'pending' },
+      ]);
+      this.rec.decision({ ...base, guardrails: checks, chosen: `Keep the old time for ${this.medName(a.medicineId)} and ask ${family}`, contacted: [family] });
+    }
+    for (const b of plan.blocked) {
+      this.rec.decision({ ...base, guardrails: b.checks, chosen: `Do not move the ${b.medicine} reminder`, contacted: [family] });
+      this.rec.alert('urgent', `Reminder change blocked: ${b.medicine}`, b.checks.filter((c) => !c.passed).map((c) => c.detail).join('; '));
+    }
+    this.sync();
+  }
+
+  decideApproval(id: string, approve: boolean): void {
+    const a = this.db.get('approval').find((x) => x.id === id);
+    if (!a || a.status !== 'pending') return;
+    this.db.update('approval', (all) => all.map((x) => (x.id === id ? { ...x, status: approve ? 'approved' : 'rejected' } : x)), 'family');
+    if (approve) this.db.update('reminder', (all) => withReminder(all, { medicineId: a.medicineId, slot: a.slot, time: a.to, date: a.date }));
+    this.rec.decision({
+      heard: '(family)', route: 'habit', intent: 'APPROVAL',
+      chosen: approve ? `Family approved: move ${this.medName(a.medicineId)} to ${a.to}` : `Family rejected: keep ${this.medName(a.medicineId)} at the old time`,
+    });
+    this.sync();
+    this.emit();
+  }
+
+  // ---------- summaries ----------
+  makeDailySummary(): string {
+    const date = dateKey(this.now());
+    const text = dailySummary(this.p, this.db.get('dose'), this.db.get('episode'), date);
+    this.db.update('summary', (all) => [...all.filter((s) => s.date !== date), { date, text, generatedAt: this.now() }].slice(-60));
+    return text;
+  }
+
+  /** Written automatically at 9 pm on the simulated clock. */
+  private maybeDailySummary(): void {
+    const now = this.now();
+    if (hhmm(now) < '21:00') return;
+    const done = this.db.get('summary').find((s) => s.date === dateKey(now));
+    if (!done || hhmm(done.generatedAt) < '21:00') this.makeDailySummary();
   }
 
   private safeToRemind(dose: Dose, group: Dose[]): boolean {
@@ -448,6 +512,11 @@ export class Saathi {
   protected converse(text: string): void {
     const norm = normalize(text);
     if (!norm) return this.say(`Haan ${this.p.elder.addressAs}, boliye.`);
+    const routine = parseRoutine(text, this.now());
+    if (routine) {
+      this.say(`Theek hai, ${this.p.elder.addressAs}.`);
+      return this.logRoutine(routine.anchor, routine.time, text);
+    }
     const intent = matchIntent(text);
     if (intent.intent === 'WHICH_PILL' && intent.extracted.purpose) {
       const med = this.p.medicines.find((m) => m.purpose === intent.extracted.purpose);

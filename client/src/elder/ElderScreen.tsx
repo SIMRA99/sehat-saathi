@@ -11,6 +11,7 @@ export interface ElderProps {
   interim: string;
   note: string;
   askPhoto: boolean;
+  inactive: boolean;
   micStatus: MicStatus;
   voiceOn: boolean;
   onAnswer(): void;
@@ -35,6 +36,7 @@ export default function ElderScreen(p: ElderProps) {
       <div className={`circle ${p.circle}`} role="status" aria-label={STATE_LABEL[p.circle]}>
         <div className="bars"><i /><i /><i /><i /><i /></div>
       </div>
+      {p.inactive && <p className="banner warn">Saathi is not activated yet. Finish Setup on the Family tab.</p>}
       <p className="state-label">{STATE_LABEL[p.circle]}</p>
       <p className="last-line" aria-live="polite">{p.lastLine}</p>
       <p className="heard">{p.interim ? `… ${p.interim}` : p.note}</p>
