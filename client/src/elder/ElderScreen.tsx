@@ -38,7 +38,7 @@ export default function ElderScreen(p: ElderProps) {
       </div>
       {p.inactive && <p className="banner warn">Saathi is not activated yet. Finish Setup on the Family tab.</p>}
       <p className="state-label">{STATE_LABEL[p.circle]}</p>
-      <p className="last-line" aria-live="polite">{p.lastLine}</p>
+      <p className={`last-line ${p.lastLine.length > 160 ? 'long' : ''}`} aria-live="polite">{p.lastLine}</p>
       <p className="heard">{p.interim ? `… ${p.interim}` : p.note}</p>
       <div className="call-buttons">
         <button className="answer" onClick={p.onAnswer}>Answer</button>

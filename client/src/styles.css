@@ -117,3 +117,5 @@ legend { font-weight: 700; padding: 0 6px; }
 .check { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; }
 .check input { width: 20px; height: 20px; margin-top: 3px; }
 .sub { background: var(--bg); border-radius: 12px; padding: 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+.last-line.long { font-size: 20px; font-weight: 500; }
+@media (max-width: 600px) { .topbar { padding: 10px 12px; } main { padding: 12px 10px 96px; } .card { padding: 14px; } }

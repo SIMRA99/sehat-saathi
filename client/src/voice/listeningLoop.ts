@@ -112,7 +112,8 @@ export class ListeningLoop {
     this.interim = text;
     if (this.speaker.speaking) {
       if (echoOverlap(text, this.speaker.echoText()) >= 0.5) clearTimeout(this.bargeTimer);
-      else if (this.speaker.interruptible) {
+      // One stray word is too often our own voice, misheard; wait for two.
+      else if (this.speaker.interruptible && text.trim().split(/\s+/).length >= 2) {
         clearTimeout(this.bargeTimer);
         this.speaker.cancel();
       }
@@ -128,6 +129,6 @@ export class ListeningLoop {
     if (!this.speaker.interruptible) return;
     // Wait briefly: if the first words turn out to be our own echo, partial() cancels this.
     clearTimeout(this.bargeTimer);
-    this.bargeTimer = setTimeout(() => this.speaker.cancel(), 700);
+    this.bargeTimer = setTimeout(() => this.speaker.cancel(), 1200);
   }
 }

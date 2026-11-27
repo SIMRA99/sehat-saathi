@@ -44,7 +44,8 @@ export class Records {
     this.db.update('transcript', (all) => [...all, { id: newId(), ts: this.now(), who, text, context }].slice(-200));
   }
   task(task: Omit<Task, 'id' | 'done'>): void {
-    this.db.update('task', (all) => [...all.filter((t) => !t.done).slice(-40), { ...task, id: newId(), done: false }]);
+    // Every open task is kept, plus a short history of finished ones.
+    this.db.update('task', (all) => [...all.filter((t) => t.done).slice(-40), ...all.filter((t) => !t.done), { ...task, id: newId(), done: false }]);
   }
   finishTasks(match: (t: Task) => boolean): void {
     this.db.update('task', (all) => all.map((t) => (match(t) ? { ...t, done: true } : t)));

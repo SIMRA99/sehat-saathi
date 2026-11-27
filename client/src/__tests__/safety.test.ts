@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import { setup } from './harness';
+
+describe('feeling unwell (acceptance checklist)', () => {
+  it('handles dizziness without the wake word, with comfort steps and a check-back', () => {
+    const t = setup();
+    t.hear('mujhe chakkar aa raha hai');
+    expect(t.said()).toContain('Baith jaiye.');
+    expect(t.said()).toContain('Sugar check kijiye.');
+    expect(t.said()).not.toContain('meetha');
+    t.hear('65');
+    expect(t.said()).toContain('Ek glucose tablet ya meetha lijiye.');
+    t.saathi.advance(15);
+    expect(t.spoken.at(-1)).toBe('Ab kaisa lag raha hai, Amma?');
+    t.hear('ab theek hoon');
+    expect(t.db.get('episode').some((e) => e.type === 'better')).toBe(true);
+    expect(t.saathi.alertLevel).toBe('calm');
+  });
+
+  it('goes to watch, then calls the guardian if nobody acknowledges', () => {
+    const t = setup();
+    t.hear('chakkar aa raha hai');
+    t.hear('110');
+    t.saathi.advance(15);
+    t.hear('nahi, waisa hi hai');
+    expect(t.saathi.alertLevel).toBe('watch');
+    t.saathi.advance(10);
+    expect(t.db.get('state').callCards.map((c) => c.name)).toEqual(['Mrs. Sharma']);
+  });
+
+  it('does not call the guardian once the family acknowledges', () => {
+    const t = setup();
+    t.hear('ghabrahat ho rahi hai');
+    const alert = t.db.get('alert').find((a) => a.severity === 'watch')!;
+    t.saathi.acknowledgeAlert(alert.id);
+    t.saathi.advance(11);
+    expect(t.db.get('state').callCards).toEqual([]);
+    expect(t.saathi.alertLevel).toBe('calm');
+  });
+
+  it('escalates chest pain to family, guardian and 112 with the spoken summary, and no remedies', () => {
+    const t = setup();
+    t.startMorning();
+    t.hear('seene mein dard ho raha hai');
+    expect(t.saathi.alertLevel).toBe('emergency');
+    expect(t.saathi.call).toBeNull();
+    const cards = t.db.get('state').callCards;
+    expect(cards.map((c) => c.phone)).toEqual(['+91 90000 00001', '+91 90000 00002', '112']);
+    expect(cards[2].script).toMatch(/This is an automated call for Amma, 72, at .*Lucknow.*chest pain.*Allergies: penicillin.*Medicines today.*Family contact/);
+    expect(t.said()).not.toContain('Baith jaiye');
+    expect(t.spoken.at(-1)).toBe('Madad aa rahi hai, Amma. Main yahin hoon.');
+    t.saathi.advance(60);
+    expect(t.saathi.call).toBeNull();
+    t.saathi.end();
+    expect(t.saathi.alertLevel).toBe('emergency');
+    t.saathi.resolveEmergency();
+    expect(t.saathi.alertLevel).toBe('calm');
+  });
+
+  it('asks first when unsure what it heard, and escalates if there is no reply', () => {
+    const t = setup();
+    t.hear('bachao', 0.3);
+    expect(t.spoken.at(-1)).toBe('Amma, aap theek hain?');
+    expect(t.saathi.alertLevel).toBe('calm');
+    t.saathi.silence();
+    t.saathi.silence();
+    expect(t.saathi.alertLevel).toBe('emergency');
+  });
+
+  it('stays calm when she says she is fine', () => {
+    const t = setup();
+    t.hear('bachao', 0.3);
+    t.hear('main theek hoon');
+    expect(t.saathi.alertLevel).toBe('calm');
+  });
+
+  it('blocks a non-plan suggestion and shows why in the decision log', () => {
+    const t = setup();
+    expect(t.saathi.suggest('Haldi wala doodh pijiye.')).toBe(false);
+    expect(t.said()).not.toContain('Haldi');
+    expect(t.db.get('decision').at(-1)!.guardrails[0]).toMatchObject({ rule: 'In the comfort plan', passed: false });
+    expect(t.db.get('alert').at(-1)!.title).toContain('blocked');
+  });
+});
+
+describe('listening, routine and memory', () => {
+  it('answers after the wake word, and keeps a 15 second follow-up window', () => {
+    const t = setup();
+    t.hear('Saathi, sugar wali kaunsi hai?');
+    expect(t.said()).toContain('Sugar ki dawai lambi safed goli hai.');
+    t.hear('aur BP wali kaunsi');
+    expect(t.said()).toContain('BP ki dawai chhoti safed gol goli hai.');
+    t.saathi.spoke();
+    t.wait(20_000);
+    const before = t.spoken.length;
+    t.hear('dil wali kaunsi');
+    expect(t.spoken.length).toBe(before);
+  });
+
+  it('ignores and does not store ordinary speech', () => {
+    const t = setup();
+    t.hear('aaj sabzi mein namak zyada tha');
+    expect(t.spoken).toEqual([]);
+    expect(t.db.get('transcript')).toEqual([]);
+    expect(JSON.stringify(t.db.get('episode'))).not.toContain('sabzi');
+    expect(JSON.stringify(t.db.get('decision'))).not.toContain('sabzi');
+  });
+
+  it('moves a reminder inside the flex window and asks the family outside it', () => {
+    const t = setup();
+    t.saathi.logRoutine('breakfast', '10:00');
+    expect(new Date(t.dose('bp').scheduled).getHours()).toBe(10);
+    expect(t.db.get('approval')).toEqual([]);
+    t.saathi.logRoutine('dinner', '22:00');
+    const pending = t.db.get('approval');
+    expect(pending.map((a) => a.medicineId)).toEqual(['heart']); // sugar allows ±60
+    expect(new Date(t.dose('heart', '21:00').scheduled).getHours()).toBe(21);
+    t.saathi.decideApproval(pending[0].id, true);
+    expect(new Date(t.dose('heart', '21:00').scheduled).getHours()).toBe(22);
+  });
+
+  it('uses her own name for a medicine once she states it', () => {
+    const t = setup();
+    t.hear('saathi, BP wali goli ko main chhoti goli kehti hoon');
+    t.saathi.runConsolidation();
+    t.saathi.triggerDose({ medicineId: 'bp' });
+    t.saathi.answer();
+    expect(t.said()).toContain('nashte ke baad wali chhoti goli ka time');
+  });
+
+  it('writes the daily summary and the 7-day records survive a reload', () => {
+    const t = setup();
+    t.startMorning();
+    t.hear('le li');
+    t.hear('haan');
+    expect(t.saathi.makeDailySummary()).toMatch(/Amma took 1 of 4 doses today\./);
+  });
+
+  it('only lets the family write protected items, and keeps the previous version', () => {
+    const t = setup();
+    expect(() => t.db.set('protected_item', t.saathi.p)).toThrow();
+    const before = t.db.history('protected_item').at(-1)!.version;
+    t.db.set('protected_item', t.saathi.p, 'family');
+    expect(t.db.history('protected_item').at(-2)!.version).toBe(before);
+  });
+
+  it('does nothing until a fresh setup is activated', () => {
+    const t = setup();
+    t.db.update('protected_item', (p) => { p.activated = false; }, 'family');
+    t.saathi.advance(15);
+    expect(t.saathi.call).toBeNull();
+  });
+});

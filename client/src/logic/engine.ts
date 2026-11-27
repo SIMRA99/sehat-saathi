@@ -94,6 +94,7 @@ export class Saathi {
     this.voice.say(text, opts);
   }
   private lastHeard = '';
+  private heardFor = '';
   /** true while one reply is being built up from several sentences */
   private turnOpen = false;
   private newTurn(): void { this.turn++; this.turnOpen = false; this.note = ''; }
@@ -450,7 +451,7 @@ export class Saathi {
   private logDose(doseId: string, status: Dose['status'], note?: string): void {
     const seq = this.rec.nextSeq();
     const now = this.now();
-    const heard = this.call ? this.lastHeard : '';
+    const heard = this.call?.doses.some((d) => d.doseId === doseId) ? this.lastHeard : '';
     this.db.update('dose', (all) => all.map((d) => (d.id === doseId
       ? { ...d, status, note, transcript: heard, confirmedAt: status === 'taken' ? now : undefined, takenSeq: status === 'taken' ? seq : undefined }
       : d)));
@@ -596,8 +597,10 @@ export class Saathi {
   private reply(u: Utterance, text: string): void {
     this.newTurn();
     this.rec.transcript('amma', u.text, 'dose');
-    this.lastHeard = u.text;
     const dose = this.call!.doses[this.call!.index];
+    // The dose table shows everything she said about this medicine, e.g. "haan le li · haan".
+    this.lastHeard = this.heardFor === dose.doseId && this.lastHeard ? `${this.lastHeard} · ${u.text}` : u.text;
+    this.heardFor = dose.doseId;
     const used = findUsedName(text);
     const med = this.p.medicines.find((m) => m.id === dose.medicineId)!;
     if (used && used !== normalize(med.description)) this.noteName(med.id, used, false, u.text);
@@ -626,8 +629,11 @@ export class Saathi {
       return this.logRoutine(routine.anchor, routine.time, text);
     }
     const intent = matchIntent(text);
-    if (intent.intent === 'WHICH_PILL' && intent.extracted.purpose) {
-      const med = this.p.medicines.find((m) => m.purpose === intent.extracted.purpose);
+    if (intent.intent === 'WHICH_PILL') {
+      // With no purpose named, describe the next medicine due.
+      const next = this.db.get('dose').filter((d) => d.status === 'pending').sort((a, b) => a.scheduled - b.scheduled)[0];
+      const purpose = intent.extracted.purpose;
+      const med = this.p.medicines.find((m) => (purpose ? m.purpose === purpose : m.id === next?.medicineId));
       if (med) {
         this.rec.decision({ heard: text, route: 'habit', intent: 'WHICH_PILL', chosen: `Describe the ${med.name} medicine` });
         return this.say(describePill(med, this.db.get('belief').find((b) => b.key === `name.${med.id}`)?.value));
