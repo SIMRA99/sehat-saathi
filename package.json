@@ -1,0 +1,36 @@
+{
+  "name": "sehat-saathi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Voice-first medication companion for elderly Indians",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "npm run build:server && node dist-server/index.cjs",
+    "typecheck": "tsc --noEmit",
+    "build:client": "vite build",
+    "build:server": "esbuild server/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist-server/index.cjs",
+    "build": "npm run typecheck && npm run build:client && npm run build:server",
+    "start": "node dist-server/index.cjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.25",
+    "@types/node": "^20.19.43",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "esbuild": "^0.25.12",
+    "typescript": "~5.9",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  }
+}
