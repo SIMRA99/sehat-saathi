@@ -44,6 +44,11 @@ export default function DemoPanel({ app }: { app: App }) {
             </select>
             <button onClick={trigger} disabled={!!saathi.call}>Trigger dose now</button>
           </div>
+          <h3>Safety rules</h3>
+          <div className="row">
+            <button onClick={() => saathi.suggest('Haldi wala doodh pijiye.')}>Try a non-plan remedy</button>
+            <button onClick={() => saathi.suggest('Thodi mithai khaiye.')}>Try offering sweets</button>
+          </div>
           <h3>Data</h3>
           <button onClick={reset}>Reset data</button>
         </div>

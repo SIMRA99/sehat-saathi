@@ -56,7 +56,10 @@ export interface Decision {
 export interface TranscriptLine { id: string; ts: number; who: 'amma' | 'saathi'; text: string; context: 'dose' | 'chat' | 'distress' }
 export interface Summary { date: string; text: string; generatedAt: number }
 export interface Photo { id: string; ts: number; kind: 'prescription' | 'strip'; medicineId?: string; dataUrl: string }
-export interface AppState { clock: { sim: number; real: number }; alertLevel: AlertLevel; learningStart: string; learnIndex: number; seq: number }
+export interface CallCard { id: string; ts: number; name: string; relation: string; phone: string; script: string }
+export interface AppState {
+  clock: { sim: number; real: number }; alertLevel: AlertLevel; callCards: CallCard[]; learningStart: string; learnIndex: number; seq: number;
+}
 
 export interface Tables {
   protected_item: ProtectedItem; stock: StockRecord[]; dose: Dose[]; task: Task[]; episode: Episode[]; belief: Belief[];

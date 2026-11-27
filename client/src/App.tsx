@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import DemoPanel from './demo/DemoPanel';
 import ElderScreen, { type CircleState } from './elder/ElderScreen';
+import SafetyPanel from './elder/SafetyPanel';
 import { useSaathi } from './useSaathi';
 import { speechSupported } from './voice/recognizer';
 
@@ -24,6 +25,7 @@ export default function App() {
         {!speechSupported() && <span className="hint">Open in Chrome for voice</span>}
       </header>
       <main>
+        <SafetyPanel app={app} family={tab === 'family'} />
         {tab === 'elder' ? (
           <ElderScreen
             circle={circle}

@@ -73,6 +73,6 @@ export function seedTables(now = Date.now()): Tables {
     stock: [{ medicineId: 'bp', count: 12, seq: 0 }, { medicineId: 'sugar', count: 20, seq: 0 }, { medicineId: 'heart', count: 6, seq: 0 }],
     dose, episode, belief, task: [], alert: [], approval: [], reminder: [], decision: [], transcript: [], summary: [], photo: [],
     // The demo clock starts a little before the morning medicines; today is day 7 of the learning phase.
-    state: { clock: { sim: atTime(today, '08:45'), real: now }, alertLevel: 'calm', learningStart: addDays(today, -6), learnIndex: 0, seq: 1 },
+    state: { clock: { sim: atTime(today, '08:45'), real: now }, alertLevel: 'calm', callCards: [], learningStart: addDays(today, -6), learnIndex: 0, seq: 1 },
   };
 }

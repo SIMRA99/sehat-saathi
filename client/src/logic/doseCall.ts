@@ -53,7 +53,6 @@ export const startCall = (doses: CallDose[]): Call =>
 const taken = (d: CallDose) => (d.unit === 'capsule' ? 'le liya' : 'le li');
 const shortAsk = (d: CallDose) => (d.unit === 'capsule' ? 'Le liya?' : 'Le li?');
 const dawaiName = (d: CallDose) => (/\bwal[ie]\b/i.test(d.name) || !d.anchorPhrase ? d.name : `${d.anchorPhrase} ${d.name}`);
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const describePill = (m: Medicine, name = m.description) => `${PURPOSE_LABEL[m.purpose] ?? m.name} ki dawai ${name} hai.`;
 
 export function transition(call: Call, event: CallEvent, ctx: CallContext): { call: Call; effects: CallEffect[] } {
@@ -130,7 +129,7 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
     c.state = 'GREETING';
     say(`Namaste ${ctx.elder}.`);
     c.state = 'ASK';
-    ask('WAIT_REPLY', `${cap(dawaiName(dose()))} ka time ho gaya. ${shortAsk(dose())}`);
+    ask('WAIT_REPLY', `${ctx.elder}, ${dawaiName(dose())} ka time ho gaya. ${shortAsk(dose())}`);
     return { call: c, effects };
   }
   if (c.state === 'RINGING' || FINAL_STATES.includes(c.state)) return { call: c, effects };

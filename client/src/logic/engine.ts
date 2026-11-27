@@ -3,12 +3,16 @@ import type { Dose, ProtectedItem, TranscriptLine } from '../store/types';
 import { FOLLOW_UP_MS, stripWakeWord } from '../voice/listeningLoop';
 import type { Utterance } from '../voice/recognizer';
 import type { SayOptions } from '../voice/speaker';
+import { Care } from './care';
+import { worstDistress } from './distress';
+import { CHECKBACK_MIN } from './escalation';
+import { allPassed, checkCombination, checkDoseStatus, checkSuggestion, guard } from './guardrails';
 import { anchorPhrase, describePill, FINAL_STATES, LOW_STOCK, startCall, transition, type Call, type CallDose, type CallEffect, type CallEvent } from './doseCall';
 import { matchIntent, parseYesNo } from './intents';
 import { normalize, parseNumber } from './normalize';
 import { Records } from './records';
 import { dueDoses, dueTasks, expiredDoses, RING_AGAIN_MIN, stockLeft, syncDoses } from './scheduler';
-import { clockText, dateKey, MINUTE, partOfDay } from './time';
+import { clockText, dateKey, hhmm, MINUTE, partOfDay } from './time';
 
 export const REPLY_TIMEOUT_MS = 8_000;
 const TAKING_TIMEOUT_MS = 20_000;
@@ -20,6 +24,7 @@ export interface Voice { say(text: string, opts?: SayOptions): void; stop(): voi
 /** Saathi's brain: takes what was heard and what time it is, decides what to say and record. */
 export class Saathi {
   readonly rec: Records;
+  readonly care: Care;
   call: Call | null = null;
   lastLine = '';
   note = '';
@@ -31,6 +36,10 @@ export class Saathi {
 
   constructor(readonly db: Db, private voice: Voice, private realNow: () => number = Date.now) {
     this.rec = new Records(db, realNow);
+    const engine = this;
+    this.care = new Care({
+      get p() { return engine.p; }, rec: this.rec, say: (t, o) => this.say(t, o), setDistressContext: () => { this.context = 'distress'; },
+    }, realNow);
     this.sync();
     this.recoverInterruptedCall();
   }
@@ -52,8 +61,12 @@ export class Saathi {
   get ringing(): boolean { return this.call?.state === 'RINGING'; }
   get inCall(): boolean { return !!this.call && !this.ringing; }
   get inConversation(): boolean { return this.realNow() < this.followUpUntil; }
-  shouldListen(): boolean { return this.p.settings.homeListening || !!this.call || this.inConversation; }
+  get alertLevel() { return this.care.level; }
+  shouldListen(): boolean {
+    return this.p.settings.homeListening || !!this.call || !!this.care.phase || this.alertLevel === 'emergency' || this.inConversation;
+  }
   awaiting(): { turn: number; timeoutMs: number } | null {
+    if (this.care.timeoutMs) return { turn: this.turn, timeoutMs: this.care.timeoutMs };
     const s = this.call?.state;
     if (s === 'TAKING') return { turn: this.turn, timeoutMs: TAKING_TIMEOUT_MS };
     if (s === 'WAIT_REPLY' || s === 'CONFIRM' || s === 'BOX_CHECK' || s === 'STOCK_ASK') return { turn: this.turn, timeoutMs: REPLY_TIMEOUT_MS };
@@ -87,6 +100,7 @@ export class Saathi {
   /** Called every second and after every clock jump. */
   tick(): void {
     if (!this.p.activated) return;
+    if (this.alertLevel === 'emergency') { this.care.reassure(); return; }
     this.sync();
     const now = this.now();
     if (this.call && this.ringing && (now - this.ringStarted.sim >= RING_AGAIN_MIN * MINUTE || this.realNow() - this.ringStarted.real >= RING_TIMEOUT_MS)) {
@@ -95,7 +109,7 @@ export class Saathi {
       this.emit();
     }
     for (const d of expiredDoses(this.db.get('dose'), this.db.get('task'), now)) this.markMissed(d.id, 'The time passed without a reminder being answered');
-    if (this.call) return;
+    if (this.careTasks(now) || this.call || this.care.phase) return;
 
     const tasks = dueTasks(this.db.get('task'), now).filter((t) => t.kind === 'callback' || t.kind === 'ring_again');
     if (tasks.length) {
@@ -106,6 +120,43 @@ export class Saathi {
     }
     const due = dueDoses(this.db.get('dose'), now);
     if (due.length) this.ring(due, `Clock reached ${clockText(due[0].scheduled)}`);
+  }
+
+  /** Check-backs and watch timeouts, driven by the simulated clock. */
+  private careTasks(now: number): boolean {
+    for (const t of dueTasks(this.db.get('task'), now)) {
+      // The guardian call can't wait; a check-back waits until Saathi isn't mid-question.
+      const checkBackReady = t.kind === 'checkback' && !this.call && (!this.care.phase || this.care.phase === 'sugar');
+      if (!checkBackReady && t.kind !== 'watch_ack') continue;
+      this.rec.finishTasks((x) => x.id === t.id);
+      this.newTurn();
+      if (t.kind === 'checkback') this.care.checkBack(t.symptom ?? '');
+      else this.care.watchTimeout(t.alertId ?? '', t.symptom ?? '');
+      this.emit();
+      return true;
+    }
+    return false;
+  }
+
+  acknowledgeAlert(id: string): void { this.care.acknowledge(id); this.emit(); }
+  resolveEmergency(): void { this.voice.stop(); this.care.resolve(); this.emit(); }
+
+  /** Any comfort suggestion that doesn't come from the plan itself must pass here. */
+  suggest(text: string, heard = text, route: 'habit' | 'deliberate' = 'habit'): boolean {
+    const p = this.p;
+    const result = guard('suggestion', checkSuggestion(text, p.comfortPlan, p.elder));
+    this.newTurn();
+    this.rec.decision({
+      heard, route, intent: 'SUGGESTION', guardrails: result.checks, options: ['Say the suggestion', 'Suggest nothing and tell the family'],
+      chosen: result.allowed ? `Suggest: ${text}` : 'Suggest nothing, alert the family', contacted: result.allowed ? [] : [p.contacts.family.name],
+    });
+    if (result.allowed) this.say(text);
+    else {
+      this.note = 'A suggestion was blocked by the safety rules.';
+      this.rec.alert('urgent', 'A suggestion was blocked', `Saathi did not say: "${text}". ${result.checks.filter((c) => !c.passed).map((c) => c.detail).join('; ')}`);
+    }
+    this.emit();
+    return result.allowed;
   }
 
   // ---------- dose call ----------
@@ -121,7 +172,10 @@ export class Saathi {
   }
 
   ring(doses: Dose[], reason: string): void {
-    if (this.call) return;
+    if (this.call || this.alertLevel === 'emergency') return;
+    const safe = doses.filter((d) => this.safeToRemind(d, doses));
+    if (!safe.length) return this.emit();
+    doses = safe;
     const ids = new Set(doses.map((d) => d.id));
     this.db.update('dose', (all) => all.map((d) => (ids.has(d.id) ? { ...d, rung: true, status: 'pending' } : d)));
     const callDoses = doses.map((d) => this.callDose(this.db.get('dose').find((x) => x.id === d.id)!));
@@ -140,6 +194,23 @@ export class Saathi {
     this.emit();
   }
 
+  private safeToRemind(dose: Dose, group: Dose[]): boolean {
+    const p = this.p;
+    const timed = (d: Dose) => ({ name: this.medName(d.medicineId), time: hhmm(d.scheduled) });
+    const neighbours = this.db.get('dose').filter((d) => d.id !== dose.id && d.date === dose.date && (d.status === 'taken' || group.some((g) => g.id === d.id)));
+    const checks = [checkDoseStatus(dose.status), checkCombination(timed(dose), neighbours.map(timed), p.combinations)];
+    if (allPassed(checks)) return true;
+    this.db.update('dose', (all) => all.map((d) => (d.id === dose.id ? { ...d, rung: true } : d)));
+    if (dose.status === 'pending') this.logDose(dose.id, 'missed', 'Reminder blocked by a safety rule');
+    this.rec.alert('urgent', `Reminder blocked: ${this.medName(dose.medicineId)}`, checks.filter((c) => !c.passed).map((c) => c.detail).join('; '));
+    this.rec.decision({
+      heard: 'Reminder due', route: 'habit', intent: 'REMINDER', guardrails: checks, options: ['Ring now', 'Block and tell the family'],
+      chosen: 'Block the reminder and alert the family', contacted: [p.contacts.family.name],
+    });
+    this.note = 'A reminder was blocked by the safety rules.';
+    return false;
+  }
+
   /** Demo panel: ring one medicine, or every medicine of one time slot. */
   triggerDose(selector: { medicineId?: string; slot?: string }): void {
     if (this.call) return;
@@ -149,12 +220,8 @@ export class Saathi {
       .filter((d) => (selector.slot ? d.slot === selector.slot : d.medicineId === selector.medicineId))
       .sort((a, b) => a.scheduled - b.scheduled);
     const open = today.filter((d) => d.status !== 'taken' && d.status !== 'unsure');
-    const chosen = selector.slot ? open : open.slice(0, 1);
-    if (!chosen.length) {
-      this.note = 'No reminder: this dose is already taken or unsure.';
-      this.rec.decision({ heard: 'Demo: trigger dose', route: 'habit', intent: 'REMINDER', chosen: 'Do not prompt a taken or unsure dose' });
-      return this.emit();
-    }
+    // If nothing is left to ask about, pass the dose through anyway so the guardrail records why.
+    const chosen = open.length ? (selector.slot ? open : open.slice(0, 1)) : today.slice(0, 1);
     this.ring(chosen, 'Demo: trigger dose now');
   }
 
@@ -164,7 +231,7 @@ export class Saathi {
       const ids = new Set(this.call!.doses.map((d) => d.doseId));
       this.db.update('dose', (all) => all.map((d) => (ids.has(d.id) ? { ...d, attempts: d.attempts + 1 } : d)));
       this.dispatch({ type: 'answer' }, '');
-    } else if (!this.call) {
+    } else if (!this.call && !this.care.phase) {
       this.openConversation();
       this.say(`Haan ${this.p.elder.addressAs}, boliye.`);
     }
@@ -172,8 +239,10 @@ export class Saathi {
   }
 
   end(): void {
+    if (this.alertLevel === 'emergency') return; // only the family can end an emergency
     this.voice.stop();
     this.newTurn();
+    this.care.phase = null;
     this.followUpUntil = 0;
     if (this.call) {
       const remaining = this.call.doses.slice(this.call.index).filter((d) => this.db.get('dose').find((x) => x.id === d.doseId)?.status === 'pending');
@@ -303,7 +372,8 @@ export class Saathi {
 
   silence(): void {
     this.newTurn();
-    if (this.inCall) this.dispatch({ type: 'silence' }, '');
+    if (this.care.phase) this.care.silence();
+    else if (this.inCall) this.dispatch({ type: 'silence' }, '');
     this.emit();
   }
 
@@ -312,7 +382,24 @@ export class Saathi {
     const wakeWord = this.p.settings.wakeWord;
     const afterWake = [u.text, ...u.alternatives].map((t) => stripWakeWord(t, wakeWord)).find((t) => t !== null) ?? null;
 
-    if (this.call) {
+    const threshold = this.p.settings.confidenceThreshold;
+    const lowConfidence = u.confidence > 0 && u.confidence < threshold;
+    const distress = worstDistress([u.text, ...u.alternatives]);
+
+    // Reflex route: distress is acted on at any time, without the wake word.
+    if (this.alertLevel === 'emergency') {
+      if (distress) { this.newTurn(); this.rec.transcript('amma', u.text, 'distress'); }
+      this.care.reassure(!!distress);
+    } else if (distress && (!this.care.phase || (distress.severity === 'severe' && !lowConfidence))) {
+      this.newTurn();
+      this.rec.transcript('amma', u.text, 'distress');
+      this.pauseCall();
+      this.care.start(distress, u.text, lowConfidence);
+    } else if (this.care.phase) {
+      this.newTurn();
+      this.rec.transcript('amma', u.text, 'distress');
+      this.care.reply(u.text, lowConfidence);
+    } else if (this.call) {
       if (this.ringing) {
         // A voice-only user can answer by saying "haan" or the wake word.
         if (afterWake !== null || parseYesNo(u.text) === 'yes') return this.answer();
@@ -326,6 +413,18 @@ export class Saathi {
       this.converse(afterWake ?? u.text);
     } else return this.ignore();
     this.emit();
+  }
+
+  /** Something more important came up: put the unfinished doses aside and ring again later. */
+  private pauseCall(): void {
+    if (!this.call) return;
+    const ids = this.call.doses.slice(this.ringing ? 0 : this.call.index).map((d) => d.doseId);
+    for (const id of ids) {
+      if (this.db.get('dose').find((d) => d.id === id)?.status === 'pending') {
+        this.rec.task({ kind: 'ring_again', due: this.now() + CHECKBACK_MIN * MINUTE, doseId: id });
+      }
+    }
+    this.call = null;
   }
 
   private ignore(): void {
