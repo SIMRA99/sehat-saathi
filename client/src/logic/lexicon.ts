@@ -42,5 +42,6 @@ export const WORDS: Array<[string, string]> = [
   ['बची', 'bachi'], ['स्ट्रिप', 'strip'], ['फोटो', 'photo'], ['भेज', 'bhej'], ['बैठ', 'baith'], ['जाइए', 'jaiye'], ['चेक', 'check'], ['कीजिए', 'kijiye'],
   ['ग्लूकोज़', 'glucose'], ['टैबलेट', 'tablet'], ['या', 'ya'], ['मीठा', 'meetha'], ['गुनगुने', 'gungune'], ['पानी', 'paani'], ['चुस्की', 'chuski'], ['सीधा', 'seedha'], ['बैठिए', 'baithiye'],
   ['आंखें', 'aankhen'], ['बंद', 'band'], ['करके', 'karke'], ['सांस', 'saans'], ['लगे', 'lage'], ['लग', 'lag'], ['कैसा', 'kaisa'], ['आ', 'aa'], ['रही', 'rahi'], ['मदद', 'madad'],
+  ['साढ़े', 'saadhe'], ['साढे', 'saadhe'], ['खाती', 'khati'], ['नहाती', 'nahati'], ['वाले', 'wale'],
   ['खबर', 'khabar'], ['घबराइए', 'ghabraiye'], ['सुन', 'sun'], ['रही', 'rahi'], ['लेकिन', 'lekin'], ['आधे', 'aadhe'], ['बार', 'baar'], ['चुकी', 'chuki'],
 ];

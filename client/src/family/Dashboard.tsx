@@ -5,6 +5,7 @@ import type { App } from '../useSaathi';
 import Approvals from './Approvals';
 import DecisionLog from './DecisionLog';
 import DoseTable from './DoseTable';
+import Learned from './Learned';
 import Setup from './Setup';
 import { Section, WhatsAppButton } from './shared';
 import WeeklySummary from './WeeklySummary';
@@ -47,6 +48,7 @@ export default function Dashboard({ app }: { app: App }) {
       <WeeklySummary app={app} />
       <Approvals app={app} />
       <DecisionLog app={app} />
+      <Learned app={app} />
     </>
   );
 }

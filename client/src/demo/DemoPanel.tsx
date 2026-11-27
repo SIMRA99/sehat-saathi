@@ -10,6 +10,7 @@ export default function DemoPanel({ app }: { app: App }) {
   const [target, setTarget] = useState('slot:09:00');
   const [anchor, setAnchor] = useState<Anchor>('breakfast');
   const [routineTime, setRoutineTime] = useState('10:00');
+  const [result, setResult] = useState('');
   const now = saathi.now();
   const meds = saathi.p.medicines;
   const slots = [...new Set(meds.flatMap((m) => m.schedule.map((s) => s.time)))].sort();
@@ -56,6 +57,9 @@ export default function DemoPanel({ app }: { app: App }) {
             <input type="time" aria-label="Routine time" value={routineTime} onChange={(e) => setRoutineTime(e.target.value)} />
             <button onClick={() => routineTime && saathi.logRoutine(anchor, routineTime, `Demo: ${anchor} at ${routineTime}`)}>Log routine time</button>
           </div>
+          <h3>Memory (learning day {saathi.learningDay})</h3>
+          <button onClick={() => { const changes = saathi.runConsolidation(); setResult(changes.length ? `${changes.length} belief(s) changed.` : 'No beliefs changed.'); }}>Run nightly consolidation</button>
+          <span role="status"> {result}</span>
           <h3>Safety rules</h3>
           <div className="row">
             <button onClick={() => saathi.suggest('Haldi wala doodh pijiye.')}>Try a non-plan remedy</button>

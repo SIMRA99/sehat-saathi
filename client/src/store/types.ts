@@ -58,7 +58,7 @@ export interface Summary { date: string; text: string; generatedAt: number }
 export interface Photo { id: string; ts: number; kind: 'prescription' | 'strip'; medicineId?: string; dataUrl: string }
 export interface CallCard { id: string; ts: number; name: string; relation: string; phone: string; script: string }
 export interface AppState {
-  clock: { sim: number; real: number }; alertLevel: AlertLevel; callCards: CallCard[]; learningStart: string; learnIndex: number; seq: number;
+  clock: { sim: number; real: number }; alertLevel: AlertLevel; callCards: CallCard[]; learningStart: string; learnIndex: number; lastConsolidated?: string; seq: number;
 }
 
 export interface Tables {

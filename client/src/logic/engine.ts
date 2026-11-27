@@ -4,6 +4,8 @@ import { FOLLOW_UP_MS, stripWakeWord } from '../voice/listeningLoop';
 import type { Utterance } from '../voice/recognizer';
 import type { SayOptions } from '../voice/speaker';
 import { Care } from './care';
+import { cleanName, consolidate, findUsedName, learningDay, LEARNING_DAYS, parseNameStatement, type BeliefChange } from './consolidation';
+import { parseTimeAnswer, questionBank, type Question } from './learning';
 import { worstDistress } from './distress';
 import { CHECKBACK_MIN } from './escalation';
 import { allPassed, checkCombination, checkDoseStatus, checkSuggestion, guard } from './guardrails';
@@ -28,6 +30,8 @@ export class Saathi {
   readonly rec: Records;
   readonly care: Care;
   call: Call | null = null;
+  /** a learning-phase question waiting for an answer */
+  question: (Question & { retried?: boolean }) | null = null;
   lastLine = '';
   note = '';
   private ringStarted = { sim: 0, real: 0 };
@@ -65,10 +69,11 @@ export class Saathi {
   get inConversation(): boolean { return this.realNow() < this.followUpUntil; }
   get alertLevel() { return this.care.level; }
   shouldListen(): boolean {
-    return this.p.settings.homeListening || !!this.call || !!this.care.phase || this.alertLevel === 'emergency' || this.inConversation;
+    return this.p.settings.homeListening || !!this.call || !!this.question || !!this.care.phase || this.alertLevel === 'emergency' || this.inConversation;
   }
   awaiting(): { turn: number; timeoutMs: number } | null {
     if (this.care.timeoutMs) return { turn: this.turn, timeoutMs: this.care.timeoutMs };
+    if (this.question) return { turn: this.turn, timeoutMs: REPLY_TIMEOUT_MS };
     const s = this.call?.state;
     if (s === 'TAKING') return { turn: this.turn, timeoutMs: TAKING_TIMEOUT_MS };
     if (s === 'WAIT_REPLY' || s === 'CONFIRM' || s === 'BOX_CHECK' || s === 'STOCK_ASK') return { turn: this.turn, timeoutMs: REPLY_TIMEOUT_MS };
@@ -103,6 +108,7 @@ export class Saathi {
   tick(): void {
     if (!this.p.activated) return;
     this.maybeDailySummary();
+    this.maybeConsolidate();
     if (this.alertLevel === 'emergency') { this.care.reassure(); return; }
     this.sync();
     const now = this.now();
@@ -112,7 +118,7 @@ export class Saathi {
       this.emit();
     }
     for (const d of expiredDoses(this.db.get('dose'), this.db.get('task'), now)) this.markMissed(d.id, 'The time passed without a reminder being answered');
-    if (this.careTasks(now) || this.call || this.care.phase) return;
+    if (this.careTasks(now) || this.call || this.question || this.care.phase) return;
 
     const tasks = dueTasks(this.db.get('task'), now).filter((t) => t.kind === 'callback' || t.kind === 'ring_again');
     if (tasks.length) {
@@ -184,6 +190,7 @@ export class Saathi {
     this.db.update('dose', (all) => all.map((d) => (ids.has(d.id) ? { ...d, rung: true, status: 'pending' } : d)));
     const callDoses = doses.map((d) => this.callDose(this.db.get('dose').find((x) => x.id === d.id)!));
     this.call = startCall(callDoses);
+    this.question = null;
     this.ringStarted = { sim: this.now(), real: this.realNow() };
     this.context = 'dose';
     this.note = '';
@@ -239,6 +246,78 @@ export class Saathi {
       chosen: approve ? `Family approved: move ${this.medName(a.medicineId)} to ${a.to}` : `Family rejected: keep ${this.medName(a.medicineId)} at the old time`,
     });
     this.sync();
+    this.emit();
+  }
+
+  // ---------- memory and learning ----------
+  get learningDay(): number { return learningDay(this.db.get('state').learningStart, dateKey(this.now())); }
+
+  private noteName(medicineId: string, name: string, explicit: boolean, heard: string): void {
+    this.rec.episode('med_name', `Called the ${this.medName(medicineId)} medicine "${name}": "${heard}"`, { data: { key: `name.${medicineId}`, value: name, explicit } });
+  }
+
+  private askLearningQuestion(): void {
+    if (this.learningDay > LEARNING_DAYS) return;
+    const bank = questionBank(this.p.medicines);
+    if (!bank.length) return;
+    const { learnIndex } = this.db.get('state');
+    this.db.update('state', (s) => { s.learnIndex++; });
+    this.question = { ...bank[learnIndex % bank.length] };
+    this.context = 'dose';
+    this.say(this.question.text);
+  }
+
+  private answerQuestion(text: string, lowConfidence: boolean): void {
+    const q = this.question!;
+    this.question = null;
+    const [kind, id] = q.key.split('.');
+    const time = kind === 'routine' && !lowConfidence ? parseTimeAnswer(text, id as Anchor) : null;
+    const name = kind === 'name' && !lowConfidence ? parseNameStatement(text)?.name ?? cleanName(text) : null;
+    if (!time && !name) return this.say(`Koi baat nahi, ${this.p.elder.addressAs}.`);
+    this.say('Theek hai, dhanyavaad.');
+    if (time) this.logRoutine(id as Anchor, time, text);
+    if (name) this.noteName(id, name, true, text);
+  }
+
+  runConsolidation(): BeliefChange[] {
+    const now = this.now();
+    const result = consolidate({
+      episodes: this.db.get('episode'), beliefs: this.db.get('belief'), transcripts: this.db.get('transcript'),
+      learningStart: this.db.get('state').learningStart, now,
+    });
+    this.db.set('belief', result.beliefs);
+    this.db.set('transcript', result.transcripts);
+    this.db.update('state', (s) => { s.lastConsolidated = dateKey(now); });
+    // Old episodes are trimmed, but distress is never deleted.
+    this.db.update('episode', (all) => {
+      const cutoff = now - 90 * 24 * 60 * MINUTE;
+      return all.filter((e) => e.salience >= 0.5 || e.ts >= cutoff);
+    });
+    this.makeDailySummary();
+    this.rec.decision({
+      heard: 'Nightly consolidation', route: 'habit', intent: 'CONSOLIDATION',
+      chosen: result.changes.length ? result.changes.map((c) => `${c.key}: ${c.from ?? 'new'} → ${c.to} (${c.why})`).join('; ') : 'No beliefs changed',
+    });
+    for (const c of result.changes) {
+      if (c.key.startsWith('routine.')) this.applyRoutine(c.key.split('.')[1] as Anchor, c.to, `Learned: ${c.key} is ${c.to}`, true);
+    }
+    this.emit();
+    return result.changes;
+  }
+
+  private maybeConsolidate(): void {
+    const now = this.now();
+    if (hhmm(now) >= '23:00' && this.db.get('state').lastConsolidated !== dateKey(now)) this.runConsolidation();
+  }
+
+  /** A family edit in "What Saathi has learned" counts as a correction. */
+  correctBelief(key: string, value: string): void {
+    const e = this.rec.episode('correction', `Family corrected ${key} to ${value}`, { data: { key, value } });
+    this.db.update('belief', (all) => [
+      ...all.filter((b) => b.key !== key), { key, value, confidence: 1, evidence_episode_ids: [e.id], next_check: this.now() + 24 * 60 * MINUTE },
+    ], 'family');
+    this.rec.decision({ heard: '(family)', route: 'habit', intent: 'CORRECTION', chosen: `Set ${key} to ${value}` });
+    if (key.startsWith('routine.')) this.applyRoutine(key.split('.')[1] as Anchor, value, `Family: ${key} is ${value}`, true);
     this.emit();
   }
 
@@ -307,6 +386,7 @@ export class Saathi {
     this.voice.stop();
     this.newTurn();
     this.care.phase = null;
+    this.question = null;
     this.followUpUntil = 0;
     if (this.call) {
       const remaining = this.call.doses.slice(this.call.index).filter((d) => this.db.get('dose').find((x) => x.id === d.doseId)?.status === 'pending');
@@ -350,10 +430,13 @@ export class Saathi {
       case 'stock_count': return this.setStock(e.medicineId, e.count);
       case 'unanswered': return this.unanswered(e.doseIds);
       case 'deliberate': return this.deliberate(e.text);
-      case 'end':
+      case 'end': {
+        const outcome = this.call?.state;
         if (this.call && FINAL_STATES.includes(this.call.state)) this.call = null;
-        this.context = 'chat';
+        if (outcome === 'DONE' || outcome === 'CALLBACK_SCHEDULED') this.askLearningQuestion();
+        else this.context = 'chat';
         return;
+      }
     }
   }
 
@@ -437,6 +520,10 @@ export class Saathi {
   silence(): void {
     this.newTurn();
     if (this.care.phase) this.care.silence();
+    else if (this.question) {
+      if (this.question.retried) this.question = null;
+      else { this.question.retried = true; this.say(this.question.text, { slow: true }); }
+    }
     else if (this.inCall) this.dispatch({ type: 'silence' }, '');
     this.emit();
   }
@@ -458,11 +545,16 @@ export class Saathi {
       this.newTurn();
       this.rec.transcript('amma', u.text, 'distress');
       this.pauseCall();
+      this.question = null;
       this.care.start(distress, u.text, lowConfidence);
     } else if (this.care.phase) {
       this.newTurn();
       this.rec.transcript('amma', u.text, 'distress');
       this.care.reply(u.text, lowConfidence);
+    } else if (this.question) {
+      this.newTurn();
+      this.rec.transcript('amma', u.text, 'dose');
+      this.answerQuestion(afterWake ?? u.text, lowConfidence);
     } else if (this.call) {
       if (this.ringing) {
         // A voice-only user can answer by saying "haan" or the wake word.
@@ -500,6 +592,10 @@ export class Saathi {
     this.newTurn();
     this.rec.transcript('amma', u.text, 'dose');
     this.lastHeard = u.text;
+    const dose = this.call!.doses[this.call!.index];
+    const used = findUsedName(text);
+    const med = this.p.medicines.find((m) => m.id === dose.medicineId)!;
+    if (used && used !== normalize(med.description)) this.noteName(med.id, used, false, u.text);
     const intent = matchIntent(text);
     const yesNo = parseYesNo(text);
     const threshold = this.p.settings.confidenceThreshold;
@@ -512,6 +608,13 @@ export class Saathi {
   protected converse(text: string): void {
     const norm = normalize(text);
     if (!norm) return this.say(`Haan ${this.p.elder.addressAs}, boliye.`);
+    const named = parseNameStatement(text);
+    const namedMed = named && this.p.medicines.find((m) => m.purpose === named.purpose);
+    if (named && namedMed) {
+      this.noteName(namedMed.id, named.name, true, text);
+      this.rec.decision({ heard: text, route: 'habit', intent: 'MEDICINE_NAME', chosen: `Remember she calls the ${namedMed.name} medicine "${named.name}"` });
+      return this.say(`Theek hai, ${this.p.elder.addressAs}. Yaad rakhungi.`);
+    }
     const routine = parseRoutine(text, this.now());
     if (routine) {
       this.say(`Theek hai, ${this.p.elder.addressAs}.`);
