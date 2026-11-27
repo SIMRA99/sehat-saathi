@@ -4,6 +4,7 @@ import { FOLLOW_UP_MS, stripWakeWord } from '../voice/listeningLoop';
 import type { Utterance } from '../voice/recognizer';
 import type { SayOptions } from '../voice/speaker';
 import { Care } from './care';
+import { buildRequest, vetReply, type LlmCall, type LlmResponse } from './deliberate';
 import { cleanName, consolidate, findUsedName, learningDay, LEARNING_DAYS, parseNameStatement, type BeliefChange } from './consolidation';
 import { parseTimeAnswer, questionBank, type Question } from './learning';
 import { worstDistress } from './distress';
@@ -34,13 +35,16 @@ export class Saathi {
   question: (Question & { retried?: boolean }) | null = null;
   lastLine = '';
   note = '';
+  aiStatus: 'unknown' | 'key_set' | 'key_not_set' = 'unknown';
+  /** waiting for the AI route to answer */
+  thinking = false;
   private ringStarted = { sim: 0, real: 0 };
   private followUpUntil = 0;
   private turn = 0;
   private context: TranscriptLine['context'] = 'chat';
   private listeners = new Set<() => void>();
 
-  constructor(readonly db: Db, private voice: Voice, private realNow: () => number = Date.now) {
+  constructor(readonly db: Db, private voice: Voice, private realNow: () => number = Date.now, private llm?: LlmCall) {
     this.rec = new Records(db, realNow);
     const engine = this;
     this.care = new Care({
@@ -72,6 +76,7 @@ export class Saathi {
     return this.p.settings.homeListening || !!this.call || !!this.question || !!this.care.phase || this.alertLevel === 'emergency' || this.inConversation;
   }
   awaiting(): { turn: number; timeoutMs: number } | null {
+    if (this.thinking) return null;
     if (this.care.timeoutMs) return { turn: this.turn, timeoutMs: this.care.timeoutMs };
     if (this.question) return { turn: this.turn, timeoutMs: REPLY_TIMEOUT_MS };
     const s = this.call?.state;
@@ -636,8 +641,68 @@ export class Saathi {
     this.deliberate(text);
   }
 
-  protected deliberate(text: string): void {
-    this.rec.decision({ heard: text, route: 'deliberate', intent: 'UNKNOWN', chosen: 'Use the safe scripted reply' });
+  /** Deliberate route: ask the LLM if there is one, otherwise use the safe scripted line. */
+  private deliberate(text: string): void {
+    if (!this.llm || this.aiStatus === 'key_not_set') return this.fallback(text, this.llm ? 'AI key not set' : 'No AI route');
+    const turn = this.turn;
+    this.thinking = true;
+    const request = buildRequest(this.p, this.db.get('belief'), this.db.get('transcript').slice(0, -1), text);
+    void this.llm(request).catch((): LlmResponse => ({ status: 'error' })).then((response) => {
+      this.thinking = false;
+      // Something else happened while we waited (a new reply, an emergency): drop the answer.
+      if (this.turn !== turn || this.alertLevel === 'emergency') return this.emit();
+      this.turnOpen = false;
+      if (response.status === 'key_not_set') this.aiStatus = 'key_not_set';
+      if (response.status === 'ok' && response.reply) this.act(text, response);
+      else this.fallback(text, response.status === 'key_not_set' ? 'AI key not set' : 'The AI route failed');
+      this.turn++;
+      this.emit();
+    });
+  }
+
+  private fallback(text: string, why: string): void {
+    this.rec.decision({ heard: text, route: 'deliberate', intent: 'UNKNOWN', chosen: `${why}: use the safe scripted reply` });
     this.say(FALLBACK_LINE);
+  }
+
+  /** Nothing the LLM returns is spoken or done before the guardrails have passed it. */
+  private act(heard: string, r: LlmResponse): void {
+    const p = this.p;
+    const family = p.contacts.family.name;
+    const params = r.params ?? {};
+    const { allowed, checks } = vetReply(r, p);
+    this.rec.decision({
+      heard, route: 'deliberate', intent: `LLM_${(r.action ?? 'none').toUpperCase()}`, guardrails: checks,
+      options: ['Speak and act', 'Suggest nothing and tell the family'],
+      chosen: allowed ? `${r.action}: ${r.reply}` : 'Suggest nothing, alert the family', contacted: allowed && r.action !== 'alert_family' ? [] : [family],
+    });
+    if (!allowed) {
+      this.rec.alert('urgent', 'An AI reply was blocked', `Saathi did not say: "${r.reply}". ${checks.filter((c) => !c.passed).map((c) => c.detail).join('; ')}`);
+      return this.say(`Main ${family} ko bata deti hoon.`);
+    }
+    const med = p.medicines.find((m) => m.purpose === params.purpose);
+    switch (r.action) {
+      case 'emergency':
+        this.pauseCall();
+        this.question = null;
+        return this.care.emergency([params.symptom || 'a serious problem'], heard, 'deliberate');
+      case 'comfort':
+        this.pauseCall();
+        return this.care.comfort(params.symptom ?? '', heard, 'deliberate');
+      case 'answer_pill':
+        // The description always comes from our records, never from the model.
+        return this.say(med ? describePill(med, this.db.get('belief').find((b) => b.key === `name.${med.id}`)?.value) : FALLBACK_LINE);
+      case 'log_routine': {
+        this.say(r.reply!);
+        const valid = ['breakfast', 'lunch', 'dinner', 'bath'].includes(params.anchor) && /^([01]\d|2[0-3]):[0-5]\d$/.test(params.time ?? '');
+        if (valid) this.logRoutine(params.anchor as Anchor, params.time, heard);
+        return;
+      }
+      case 'alert_family':
+        this.rec.alert('urgent', `${p.elder.name} may need you`, `${p.elder.addressAs} said: "${heard}"`);
+        return this.say(r.reply!);
+      default:
+        return this.say(r.reply!);
+    }
   }
 }

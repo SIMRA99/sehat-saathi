@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
+import type { LlmCall, LlmResponse } from './logic/deliberate';
 import { Saathi } from './logic/engine';
 import { Db } from './store/db';
 import { seedTables } from './store/seed';
@@ -6,10 +7,17 @@ import { ListeningLoop } from './voice/listeningLoop';
 import { Speaker } from './voice/speaker';
 import { playRing } from './voice/tone';
 
+const askAi: LlmCall = async (request) => {
+  const res = await fetch('/api/chat', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request), signal: AbortSignal.timeout(9000),
+  });
+  return res.ok ? ((await res.json()) as LlmResponse) : { status: 'error' };
+};
+
 function create(onChange: () => void) {
   const db = new Db(window.localStorage, seedTables);
   const speaker = new Speaker();
-  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) });
+  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi);
   const loop = new ListeningLoop(speaker, saathi, onChange);
   return { db, speaker, saathi, loop };
 }
@@ -19,6 +27,13 @@ export function useSaathi() {
   const [version, bump] = useReducer((n: number) => n + 1, 0);
   const app = useMemo(() => create(bump), []);
   const [voiceOn, setVoiceOn] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/health')
+      .then((r) => r.json() as Promise<{ llm: 'key_set' | 'key_not_set' }>)
+      .then((h) => { app.saathi.aiStatus = h.llm; bump(); })
+      .catch(() => {});
+  }, [app]);
 
   useEffect(() => {
     const unsubscribe = [app.db.subscribe(bump), app.saathi.subscribe(bump)];

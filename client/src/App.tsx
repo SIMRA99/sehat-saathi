@@ -23,6 +23,7 @@ export default function App() {
           <button className={tab === 'elder' ? 'active' : ''} onClick={() => setTab('elder')}>Elder</button>
           <button className={tab === 'family' ? 'active' : ''} onClick={() => setTab('family')}>Family</button>
         </nav>
+        {saathi.aiStatus === 'key_not_set' && <span className="hint" title="Add LLM_PROVIDER and LLM_API_KEY to a .env file to enable open conversation">AI key not set</span>}
         {!speechSupported() && <span className="hint">Open in Chrome for voice</span>}
       </header>
       <main>
