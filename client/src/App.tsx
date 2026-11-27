@@ -1,31 +1,18 @@
-import { useEffect, useMemo, useReducer, useState } from 'react';
-import ElderScreen from './elder/ElderScreen';
-import { ListeningLoop } from './voice/listeningLoop';
-import { speechSupported, type Utterance } from './voice/recognizer';
-import { Speaker } from './voice/speaker';
+import { useState } from 'react';
+import DemoPanel from './demo/DemoPanel';
+import ElderScreen, { type CircleState } from './elder/ElderScreen';
+import { useSaathi } from './useSaathi';
+import { speechSupported } from './voice/recognizer';
 
 type Tab = 'elder' | 'family';
 
-/** Temporary practice brain: repeats what it hears, to exercise the voice loop. */
-function usePracticeVoice() {
-  const [, refresh] = useReducer((n: number) => n + 1, 0);
-  const [lastLine, setLastLine] = useState('Namaste Amma.');
-  const [voiceOn, setVoiceOn] = useState(false);
-  const voice = useMemo(() => {
-    const speaker = new Speaker();
-    const say = (line: string) => { setLastLine(line); speaker.say(line); };
-    const hear = (u: Utterance) => say(`Aapne kaha: ${u.text}`);
-    const loop = new ListeningLoop(speaker, { hear, silence() {}, awaiting: () => null, shouldListen: () => true }, refresh);
-    return { speaker, loop, say, hear };
-  }, []);
-  useEffect(() => () => voice.loop.dispose(), [voice]);
-  const enable = () => { setVoiceOn(true); voice.loop.enable(); voice.say('Namaste Amma.'); };
-  return { ...voice, lastLine, voiceOn, enable };
-}
-
 export default function App() {
   const [tab, setTab] = useState<Tab>('elder');
-  const v = usePracticeVoice();
+  const app = useSaathi();
+  const { saathi, speaker, loop } = app;
+  const circle: CircleState = saathi.ringing ? 'ringing' : speaker.speaking ? 'speaking' : loop.micStatus === 'listening' || saathi.awaiting() ? 'listening' : 'idle';
+  const asking = saathi.call?.state === 'STOCK_ASK' && saathi.p.elder.canTakePhotos;
+
   return (
     <>
       <header className="topbar">
@@ -39,20 +26,23 @@ export default function App() {
       <main>
         {tab === 'elder' ? (
           <ElderScreen
-            circle={v.speaker.speaking ? 'speaking' : v.loop.micStatus === 'listening' ? 'listening' : 'idle'}
-            lastLine={v.lastLine}
-            interim={v.loop.interim}
-            note=""
-            micStatus={v.loop.micStatus}
-            voiceOn={v.voiceOn}
-            onAnswer={v.enable}
-            onEnd={() => v.speaker.cancel(true)}
-            onType={(text) => v.hear({ text, confidence: 1, alternatives: [text], source: 'typed' })}
-            onTyping={(a) => v.loop.hold(a)}
-            onEnableVoice={v.enable}
+            circle={circle}
+            lastLine={saathi.ringing ? `Dawai ka time, ${saathi.p.elder.addressAs}.` : saathi.lastLine || `Namaste ${saathi.p.elder.addressAs}.`}
+            interim={loop.interim}
+            note={saathi.note}
+            askPhoto={asking}
+            micStatus={loop.micStatus}
+            voiceOn={app.voiceOn}
+            onAnswer={() => { app.enableVoice(); saathi.answer(); }}
+            onEnd={() => saathi.end()}
+            onType={(text) => saathi.hear({ text, confidence: 1, alternatives: [text], source: 'typed' })}
+            onTyping={(active) => loop.hold(active)}
+            onEnableVoice={app.enableVoice}
+            onPhoto={(dataUrl) => saathi.stripPhoto(dataUrl)}
           />
         ) : <section className="card">Family dashboard</section>}
       </main>
+      <DemoPanel app={app} />
     </>
   );
 }

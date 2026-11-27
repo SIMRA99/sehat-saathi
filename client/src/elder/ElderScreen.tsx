@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { readImage } from './image';
 import type { MicStatus } from '../voice/recognizer';
 
 export type CircleState = 'idle' | 'listening' | 'speaking' | 'ringing';
@@ -9,6 +10,7 @@ export interface ElderProps {
   lastLine: string;
   interim: string;
   note: string;
+  askPhoto: boolean;
   micStatus: MicStatus;
   voiceOn: boolean;
   onAnswer(): void;
@@ -16,6 +18,7 @@ export interface ElderProps {
   onType(text: string): void;
   onTyping(active: boolean): void;
   onEnableVoice(): void;
+  onPhoto(dataUrl: string): void;
 }
 
 export default function ElderScreen(p: ElderProps) {
@@ -39,6 +42,12 @@ export default function ElderScreen(p: ElderProps) {
         <button className="answer" onClick={p.onAnswer}>Answer</button>
         <button className="end" onClick={p.onEnd}>End</button>
       </div>
+      {p.askPhoto && (
+        <label className="photo-ask">
+          📷 Strip ki photo
+          <input type="file" accept="image/*" capture="environment" onChange={(e) => { const f = e.target.files?.[0]; if (f) readImage(f).then(p.onPhoto).catch(() => alert('Could not read that photo.')); }} />
+        </label>
+      )}
       {p.micStatus === 'blocked' && <p className="banner warn">The microphone is blocked. Allow it from the address bar, then turn on voice again. You can type below meanwhile.</p>}
       {p.micStatus === 'network' && <p className="banner warn">Voice needs the internet. Trying again…</p>}
       {p.micStatus !== 'unsupported' && (!p.voiceOn || p.micStatus === 'blocked') && (

@@ -1,0 +1,53 @@
+import { useState } from 'react';
+import { atTime, clockText, dateKey, hhmm } from '../logic/time';
+import type { App } from '../useSaathi';
+
+export default function DemoPanel({ app }: { app: App }) {
+  const { saathi, db } = app;
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState('slot:09:00');
+  const now = saathi.now();
+  const meds = saathi.p.medicines;
+  const slots = [...new Set(meds.flatMap((m) => m.schedule.map((s) => s.time)))].sort();
+
+  const trigger = () => {
+    const [kind, ...rest] = target.split(':');
+    saathi.triggerDose(kind === 'slot' ? { slot: rest.join(':') } : { medicineId: rest.join(':') });
+  };
+  const reset = () => {
+    if (!window.confirm('Reset all data to the sample data?')) return;
+    app.loop.dispose();
+    db.reset();
+    window.location.reload();
+  };
+
+  return (
+    <aside className={`demo ${open ? 'open' : ''}`}>
+      <button className="demo-toggle primary" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Close demo panel' : `Demo panel · ${clockText(now)}`}
+      </button>
+      {open && (
+        <div className="demo-body">
+          <h3>Simulated clock: {clockText(now)}</h3>
+          <div className="row">
+            <input type="time" aria-label="Set the simulated time" value={hhmm(now)} onChange={(e) => e.target.value && saathi.setClock(atTime(dateKey(now), e.target.value))} />
+            <button onClick={() => saathi.advance(15)}>+15 min</button>
+            <button onClick={() => saathi.advance(60)}>+1 hour</button>
+          </div>
+          <h3>Dose call</h3>
+          <div className="row">
+            <select aria-label="Choose a medicine" value={target} onChange={(e) => setTarget(e.target.value)}>
+              {slots.map((t) => (
+                <option key={t} value={`slot:${t}`}>{t}: {meds.filter((m) => m.schedule.some((s) => s.time === t)).map((m) => m.name).join(' + ')}</option>
+              ))}
+              {meds.map((m) => <option key={m.id} value={`med:${m.id}`}>{m.name} only</option>)}
+            </select>
+            <button onClick={trigger} disabled={!!saathi.call}>Trigger dose now</button>
+          </div>
+          <h3>Data</h3>
+          <button onClick={reset}>Reset data</button>
+        </div>
+      )}
+    </aside>
+  );
+}

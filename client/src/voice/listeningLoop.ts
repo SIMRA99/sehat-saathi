@@ -21,6 +21,8 @@ export interface Brain {
   awaiting(): { turn: number; timeoutMs: number } | null;
   /** Whether the mic should be open right now. */
   shouldListen(): boolean;
+  /** Saathi finished speaking. */
+  spoke(): void;
 }
 
 /** Wires mic, voice and brain: always-listening, auto-listen, barge-in, echo guard, silence timer. */
@@ -32,6 +34,7 @@ export class ListeningLoop {
   private timerTurn: number | null = null;
   private bargeTimer: ReturnType<typeof setTimeout> | undefined;
   private held = false;
+  private wasSpeaking = false;
 
   constructor(private speaker: Speaker, private brain: Brain, private onChange: () => void) {
     this.recognizer = new Recognizer({
@@ -40,7 +43,12 @@ export class ListeningLoop {
       onSpeechStart: () => this.speechStart(),
       onStatus: () => this.onChange(),
     });
-    speaker.subscribe(() => { this.refresh(); this.onChange(); });
+    speaker.subscribe(() => {
+      if (this.wasSpeaking && !speaker.speaking) brain.spoke();
+      this.wasSpeaking = speaker.speaking;
+      this.refresh();
+      this.onChange();
+    });
   }
 
   get micStatus(): MicStatus { return this.recognizer.status; }
