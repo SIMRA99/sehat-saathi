@@ -1,20 +1,22 @@
-import { addDays, atTime, dateKey } from '../logic/time';
-import type { Belief, Dose, Episode, ProtectedItem, Tables } from './types';
+import { syncHealthBeliefs } from '../logic/healthMemory';
+import { addDays, atTime, dateKey, MINUTE } from '../logic/time';
+import type { Alert, Belief, Consult, Dose, Episode, ProtectedItem, Tables } from './types';
 
 export const seedProtected = (): ProtectedItem => ({
   elder: {
-    name: 'Amma', age: 72, language: 'hi-IN', addressAs: 'Amma',
+    name: 'Amma', age: 72, language: 'hi-IN', addressAs: 'Amma', gender: 'female',
     address: '14, Sample Colony, Indira Nagar, Lucknow 226016',
     conditions: ['diabetes', 'high blood pressure', 'heart stent (2023)'],
     allergies: ['penicillin'], avoid: ['grapefruit', 'sweets'], hasGlucometer: true, canTakePhotos: false,
+    allowed: ['dal', 'roti', 'sabzi', 'dahi'], hasBpMachine: false, proofPhotoIds: [],
   },
   medicines: [
     { id: 'bp', name: 'BP', purpose: 'bp', description: 'chhoti safed gol goli', unit: 'goli', quantity: 1, flexMin: 60,
-      schedule: [{ time: '09:00', anchor: 'breakfast' }] },
+      schedule: [{ time: '09:00', anchor: 'breakfast' }], storage: 'rasoi ki almari', extraDoseRisk: 'low' },
     { id: 'sugar', name: 'Sugar', purpose: 'sugar', description: 'lambi safed goli', unit: 'goli', quantity: 1, flexMin: 60,
-      schedule: [{ time: '09:00', anchor: 'breakfast' }, { time: '21:00', anchor: 'dinner' }] },
+      schedule: [{ time: '09:00', anchor: 'breakfast' }, { time: '21:00', anchor: 'dinner' }], storage: 'rasoi ki almari', extraDoseRisk: 'high' },
     { id: 'heart', name: 'Heart', purpose: 'heart', description: 'gulabi capsule', unit: 'capsule', quantity: 1, flexMin: 30,
-      schedule: [{ time: '21:00', anchor: 'dinner' }] },
+      schedule: [{ time: '21:00', anchor: 'dinner' }], storage: 'bedroom ki side table', extraDoseRisk: 'high' },
   ],
   combinations: [{ a: 'Heart', b: 'ibuprofen', note: 'Painkillers like ibuprofen should not be taken with the heart capsule.' }],
   comfortPlan: [
@@ -27,80 +29,145 @@ export const seedProtected = (): ProtectedItem => ({
     guardian: { name: 'Mrs. Sharma', relation: 'neighbour', phone: '+91 90000 00002' },
     emergency: { name: 'Emergency services', relation: 'emergency', phone: '112' },
   },
-  settings: { homeListening: true, confidenceThreshold: 0.6, wakeWord: 'saathi' },
+  settings: { homeListening: true, confidenceThreshold: 0.6, wakeWord: 'saathi, beta' },
   declarationAccepted: true,
+  declaration: { accurate: true, doctorReviewed: true, terms: true },
   activated: true,
 });
 
-/** Six days of made-up history so the dashboard has something to show. */
-function history(p: ProtectedItem, today: string): { dose: Dose[]; episode: Episode[] } {
+/** Small deterministic random numbers, so the sample history is the same on every load. */
+function random(seed: number) {
+  let s = seed;
+  return () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
+}
+
+const HISTORY_DAYS = 60;
+
+/**
+ * Two months of made-up history with patterns worth finding: night doses are missed more
+ * than morning ones (less so this month), the morning dose is confirmed about 20 minutes late,
+ * breakfast moved from 8:30 to 9:00 three weeks ago, and dizziness comes in the afternoon.
+ */
+function history(p: ProtectedItem, today: string) {
+  const rnd = random(7);
   const dose: Dose[] = [];
-  const missed = new Set(['5:sugar:21:00', '2:bp:09:00', '4:heart:21:00']);
-  for (let ago = 6; ago >= 1; ago--) {
+  const episode: Episode[] = [];
+  const alert: Alert[] = [];
+  const consult: Consult[] = [];
+  const at = (ago: number, time: string) => atTime(addDays(today, -ago), time);
+  const add = (e: Omit<Episode, 'id' | 'confidence'> & { confidence?: number }) => episode.push({ id: `seed-${episode.length}`, confidence: 1, ...e });
+
+  for (let ago = HISTORY_DAYS; ago >= 1; ago--) {
     const date = addDays(today, -ago);
+    const recent = ago <= 30;
     for (const m of p.medicines) {
       for (const s of m.schedule) {
+        const night = s.time >= '19:00';
         const scheduled = atTime(date, s.time);
-        const skip = missed.has(`${ago}:${m.id}:${s.time}`);
-        dose.push({
-          id: `${date}:${m.id}:${s.time}`, medicineId: m.id, date, slot: s.time, scheduled, rung: true, callbacks: 0,
-          status: skip ? 'missed' : 'taken', confirmedAt: skip ? undefined : scheduled + 6 * 60_000, attempts: skip ? 2 : 1,
-          transcript: skip ? '' : 'haan le li',
-        });
+        const missChance = night ? (recent ? 0.1 : 0.22) : (recent ? 0.03 : 0.06);
+        const roll = rnd();
+        const base = { id: `${date}:${m.id}:${s.time}`, medicineId: m.id, date, slot: s.time, scheduled, rung: true };
+        if (roll < missChance) {
+          dose.push({ ...base, status: 'missed', attempts: 2, missedRings: 2, callbacks: 0, transcript: '' });
+          alert.push({ id: `seed-a-${alert.length}`, ts: scheduled + 30 * MINUTE, severity: 'urgent', title: `Missed dose: ${m.name} (${s.time})`, message: `Amma has not confirmed the ${m.name} dose.`, acknowledged: true });
+          continue;
+        }
+        if (recent && roll > 0.985) {
+          dose.push({ ...base, status: 'unsure', attempts: 1, callbacks: 0, transcript: 'yaad nahi' });
+          consult.push({
+            id: `seed-c-${consult.length}`, ts: scheduled + 5 * MINUTE, kind: 'unsure', doseId: base.id, heard: 'yaad nahi',
+            summary: `Amma is not sure whether she took the ${m.name} dose due at ${s.time}`, options: ['skip', 'take_now', 'will_call'],
+            status: 'answered', answer: { choice: 'skip', ts: scheduled + 20 * MINUTE }, relayed: true,
+          });
+          continue;
+        }
+        // Morning doses wait for breakfast: about 20 minutes late. Night doses are close to time.
+        const delay = night ? 3 + Math.round(rnd() * 12) : 8 + Math.round(rnd() * 25);
+        const callbacks = rnd() < 0.08 ? 1 : 0;
+        dose.push({ ...base, status: 'taken', confirmedAt: scheduled + (delay + callbacks * 30) * MINUTE, attempts: 1 + callbacks, callbacks, transcript: 'haan le li' });
       }
     }
+    // Breakfast at 8:30 until three weeks ago, then 9:00; logged every few days.
+    if (ago % 3 === 0) add({ ts: at(ago, '09:30'), type: 'routine', text: '', salience: 0.3, data: { key: 'routine.breakfast', value: ago > 21 ? '08:30' : '09:00' } });
+    if (ago % 4 === 0) add({ ts: at(ago, '21:30'), type: 'routine', text: '', salience: 0.3, data: { key: 'routine.dinner', value: '21:00' } });
   }
-  const at = (ago: number, time: string) => atTime(addDays(today, -ago), time);
-  const episode: Episode[] = [
-    { id: 'seed1', ts: at(3, '14:00'), type: 'distress', text: 'Felt dizzy', confidence: 0.9, salience: 1 },
-    { id: 'seed2', ts: at(3, '14:01'), type: 'comfort_step', text: 'Baith jaiye. Sugar check kijiye.', confidence: 1, salience: 0.5 },
-    { id: 'seed3', ts: at(3, '14:20'), type: 'better', text: 'Felt better after resting', confidence: 0.9, salience: 0.5 },
-    { id: 'seed4', ts: at(1, '09:10'), type: 'routine', text: 'Breakfast at 09:00', confidence: 1, salience: 0.3, data: { key: 'routine.breakfast', value: '09:00' } },
-  ];
-  return { dose, episode };
+  // Symptoms: afternoon dizziness, more often this month; a little acidity at night.
+  for (const [ago, time] of [[27, '14:20'], [19, '15:05'], [11, '14:40'], [3, '14:00'], [45, '15:30']] as const) {
+    add({ ts: at(ago, time), type: 'distress', text: 'Reported dizziness: "chakkar aa raha hai"', salience: 1, confidence: 0.9 });
+    add({ ts: at(ago, time) + MINUTE, type: 'comfort_step', text: 'Baith jaiye. Sugar check kijiye.', salience: 0.5 });
+    add({ ts: at(ago, time) + 20 * MINUTE, type: 'better', text: 'Felt better after dizziness', salience: 0.5 });
+  }
+  for (const ago of [22, 8]) add({ ts: at(ago, '22:10'), type: 'distress', text: 'Reported acidity: "seene mein jalan"', salience: 1, confidence: 0.9 });
+  for (const ago of [16, 5]) add({ ts: at(ago, '21:15'), type: 'forgot', text: 'Forgot to take Heart (21:00)', salience: 0.8 });
+  return { dose, episode, alert, consult };
 }
 
 export function seedTables(now = Date.now()): Tables {
   const today = dateKey(now);
   const p = seedProtected();
-  const { dose, episode } = history(p, today);
-  const belief: Belief[] = [
-    { key: 'routine.breakfast', value: '09:00', confidence: 0.8, evidence_episode_ids: ['seed4'], next_check: atTime(today, '23:00') },
-    { key: 'routine.dinner', value: '21:00', confidence: 0.7, evidence_episode_ids: [], next_check: atTime(today, '23:00') },
-  ];
+  const { dose, episode, alert, consult } = history(p, today);
+  const later = atTime(addDays(today, 3), '12:00');
+  // Breakfast comes first: it is the belief that is re-checked first in chat.
+  const learnedDate = addDays(today, -1);
+  const seededDate = addDays(today, -HISTORY_DAYS);
+  const belief: Belief[] = syncHealthBeliefs(
+    p,
+    [
+      { key: 'routine.breakfast', value: '09:00', confidence: 0.8, evidence_episode_ids: [], next_check: atTime(today, '23:00'), checks: 2, source: 'elder', date: learnedDate },
+      { key: 'routine.dinner', value: '21:00', confidence: 0.7, evidence_episode_ids: [], next_check: atTime(today, '23:00'), checks: 2, source: 'elder', date: learnedDate },
+      { key: 'routine.wake', value: '06:00', confidence: 0.7, evidence_episode_ids: [], next_check: later, checks: 1, source: 'elder', date: learnedDate },
+      { key: 'routine.sleep', value: '22:00', confidence: 0.6, evidence_episode_ids: [], next_check: later, checks: 1, source: 'elder', date: learnedDate },
+    ],
+    'family',
+    atTime(seededDate, '10:00'),
+  );
   return {
     protected_item: p,
     stock: [{ medicineId: 'bp', count: 12, seq: 0 }, { medicineId: 'sugar', count: 20, seq: 0 }, { medicineId: 'heart', count: 6, seq: 0 }],
-    dose, episode, belief, task: [], alert: [], approval: [], reminder: [], decision: [], transcript: [], summary: [], photo: [],
-    // The demo clock starts a little before the morning medicines; today is day 7 of the learning phase.
-    state: { clock: { sim: atTime(today, '08:45'), real: now }, alertLevel: 'calm', callCards: [], learningStart: addDays(today, -6), learnIndex: 0, seq: 1 },
+    dose, episode, belief, task: [], alert, approval: [], reminder: [], decision: [], transcript: [], summary: [], photo: [], consult,
+    // The demo clock starts a little before the morning medicines. The learning week ended long ago.
+    state: {
+      clock: { sim: atTime(today, '08:45'), real: now }, alertLevel: 'calm', callCards: [], learningStart: addDays(today, -HISTORY_DAYS),
+      learnIndex: 0, seq: 1, onboarding: { stage: 4, meet: { done: true, flags: [], lines: [] } },
+    },
   };
 }
 
-/** An empty setup: nothing happens until the family fills it in and accepts the declaration. */
+/** Nothing registered yet: the app opens on the welcome page. */
 export function blankTables(now = Date.now()): Tables {
-  const base = seedTables(now);
   const contact = (relation: string) => ({ name: '', relation, phone: '' });
   return {
-    ...base,
     protected_item: {
-      elder: { name: '', age: 70, language: 'hi-IN', addressAs: 'Amma', address: '', conditions: [], allergies: [], avoid: [], hasGlucometer: false, canTakePhotos: false },
+      elder: {
+        name: '', age: 70, language: 'hi-IN', addressAs: 'Amma', gender: 'female', address: '', conditions: [], allergies: [], avoid: [],
+        allowed: [], hasGlucometer: false, hasBpMachine: false, canTakePhotos: false, proofPhotoIds: [],
+      },
       medicines: [], combinations: [], comfortPlan: [],
-      contacts: { family: contact('family'), guardian: contact('neighbour'), emergency: { name: 'Emergency services', relation: 'emergency', phone: '112' } },
-      settings: base.protected_item.settings, declarationAccepted: false, activated: false,
+      contacts: { family: contact('son'), guardian: contact('neighbour'), emergency: { name: 'Emergency services', relation: 'emergency', phone: '112' } },
+      settings: { homeListening: true, confidenceThreshold: 0.6, wakeWord: 'saathi, beta' },
+      declarationAccepted: false, declaration: { accurate: false, doctorReviewed: false, terms: false }, activated: false,
     },
-    stock: [], dose: [], episode: [], belief: [],
-    state: { ...base.state, learningStart: dateKey(now) },
+    stock: [], dose: [], task: [], episode: [], belief: [], alert: [], approval: [], reminder: [], decision: [], transcript: [], summary: [], photo: [], consult: [],
+    state: { clock: { sim: now, real: now }, alertLevel: 'calm', callCards: [], learningStart: dateKey(now), learnIndex: 0, seq: 1, onboarding: { stage: 1 } },
   };
 }
 
 /** What still has to be done before Saathi may be activated. */
 export function activationProblems(p: ProtectedItem): string[] {
   return [
-    !p.elder.name.trim() && 'Enter the elder’s name',
-    !p.medicines.length && 'Add at least one medicine',
-    p.medicines.some((m) => !m.name.trim() || !m.description.trim() || !m.schedule.length) && 'Give every medicine a name, a description and a time',
-    (!p.contacts.family.name.trim() || !p.contacts.family.phone.trim()) && 'Add the family contact',
-    !p.declarationAccepted && 'Accept the declaration',
+    ...elderProblems(p), ...medicineProblems(p), ...contactProblems(p),
+    !p.declarationAccepted && 'Tick all three parts of the declaration',
   ].filter((x): x is string => !!x);
 }
+export const elderProblems = (p: ProtectedItem) => [
+  !p.elder.name.trim() && 'Enter their name',
+  !p.elder.addressAs.trim() && 'Say what Saathi should call them',
+  !p.elder.address.trim() && 'Enter their address (it is read out only in an emergency)',
+].filter((x): x is string => !!x);
+export const medicineProblems = (p: ProtectedItem) => [
+  !p.medicines.length && 'Add at least one medicine',
+  p.medicines.some((m) => !m.name.trim() || !m.description.trim() || !m.schedule.length) && 'Give every medicine a name, a description and a time',
+].filter((x): x is string => !!x);
+export const contactProblems = (p: ProtectedItem) => [
+  (!p.contacts.family.name.trim() || !p.contacts.family.phone.trim()) && 'Add at least one trusted person with a phone number',
+].filter((x): x is string => !!x);

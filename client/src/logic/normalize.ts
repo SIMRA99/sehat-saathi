@@ -1,7 +1,7 @@
 import { PHRASES, WORDS } from './lexicon';
 
-/** NFC, and treat chandrabindu like anusvara so हाँ and हां are the same word. */
-const canon = (s: string) => s.normalize('NFC').replace(/ँ/g, 'ं');
+/** NFC, and treat chandrabindu like anusvara so हाँ and हां are the same word. Strip ZWJ/ZWNJ inside Kannada words. */
+const canon = (s: string) => s.normalize('NFC').replace(/ँ/g, 'ं').replace(/[\u200C\u200D]/g, '');
 
 const phraseMap = PHRASES.map(([d, r]) => [canon(d), r] as const);
 const wordMap = new Map<string, string>();
@@ -49,14 +49,17 @@ export function transliterate(word: string): string {
   return out;
 }
 
-const toAsciiDigits = (s: string) => s.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966));
+const toAsciiDigits = (s: string) =>
+  s
+    .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
+    .replace(/[೦-೯]/g, (d) => String(d.charCodeAt(0) - 0x0CE6));
 
-/** Lowercase, strip punctuation, map Devanagari and spelling variants to one Roman form. */
+/** Lowercase, strip punctuation, keep Kannada characters, map Devanagari and spelling variants to one Roman form. */
 export function normalize(text: string): string {
   let s = toAsciiDigits(canon(text.toLowerCase()))
     .replace(/['’]/g, '')
     .replace(/[।॥]/g, ' ')
-    .replace(/[^a-z0-9ऀ-ॿ]+/g, ' ')
+    .replace(/[^a-z0-9\u0900-\u097F\u0C80-\u0CFF]+/g, ' ')
     .trim();
   s = ` ${s} `;
   for (const [dev, roman] of phraseMap) s = s.split(` ${dev} `).join(` ${roman} `);
@@ -85,16 +88,46 @@ const EXTRA_NUMBERS: Record<string, number> = {
   char: 4, panch: 5, che: 6, chah: 6, sat: 7, ath: 8, no: -1, pachees: 25, pachis: 25, tees: 30, thirty: 30, chalis: 40, forty: 40,
   pachas: 50, fifty: 50, saath: 60, sixty: 60, sattar: 70, seventy: 70, assi: 80, eighty: 80, nabbe: 90, ninety: 90, sau: 100, hundred: 100,
 };
+export const KANNADA_HALF_HOURS = new Set([
+  'ಒಂದೂವರೆ', 'ಎರಡೂವರೆ', 'ಮೂರೂವರೆ', 'ನಾಲ್ಕೂವರೆ', 'ಐದೂವರೆ', 'ಆರೂವರೆ',
+  'ಏಳೂವರೆ', 'ಎಂಟೂವರೆ', 'ಒಂಬತ್ತೂವರೆ', 'ಹತ್ತೂವರೆ', 'ಹನ್ನೊಂದೂವರೆ', 'ಹನ್ನೆರಡೂವರೆ',
+  'onduvare', 'eraduvare', 'mooruvare', 'naalkuvare', 'aiduvare', 'aaruvare',
+  'eluvare', 'entuvare', 'ombattuvare', 'hattuvare', 'hannonduvare', 'hanneraduvare',
+]);
+const KANNADA_NUMBERS: Record<string, number> = {
+  sonne: 0, ondu: 1, eradu: 2, mooru: 3, muru: 3, naalku: 4, nalku: 4, aidu: 5,
+  aaru: 6, elu: 7, yelu: 7, entu: 8, yentu: 8, ombattu: 9, hattu: 10,
+  hannondu: 11, hanneradu: 12, hadimooru: 13, hadimuru: 13, hadinaalku: 14, hadinalku: 14,
+  hadinaidu: 15, hadinaaru: 16, hadinelu: 17, hadinentu: 18, hattombattu: 19,
+  ippattu: 20, ippattaidu: 25, muvattu: 30, moovattu: 30, nalavattu: 40,
+  aivattu: 50, aravattu: 60, eppattu: 70, embattu: 80, tombattu: 90, nooru: 100, nuru: 100,
+  onduvare: 1, eraduvare: 2, mooruvare: 3, naalkuvare: 4, aiduvare: 5, aaruvare: 6,
+  eluvare: 7, entuvare: 8, ombattuvare: 9, hattuvare: 10, hannonduvare: 11, hanneraduvare: 12,
+  'ಸೊನ್ನೆ': 0, 'ಒಂದು': 1, 'ಒಂದಕ್ಕೆ': 1, 'ಎರಡು': 2, 'ಎರಡಕ್ಕೆ': 2, 'ಮೂರು': 3, 'ಮೂರಕ್ಕೆ': 3,
+  'ನಾಲ್ಕು': 4, 'ನಾಲ್ಕಕ್ಕೆ': 4, 'ಐದು': 5, 'ಐದಕ್ಕೆ': 5, 'ಆರು': 6, 'ಆರಕ್ಕೆ': 6,
+  'ಏಳು': 7, 'ಏಳಕ್ಕೆ': 7, 'ಎಂಟು': 8, 'ಎಂಟಕ್ಕೆ': 8, 'ಒಂಬತ್ತು': 9, 'ಒಂಬತ್ತಕ್ಕೆ': 9,
+  'ಹತ್ತು': 10, 'ಹತ್ತಕ್ಕೆ': 10, 'ಹನ್ನೊಂದು': 11, 'ಹನ್ನೊಂದಕ್ಕೆ': 11, 'ಹನ್ನೆರಡು': 12, 'ಹನ್ನೆರಡಕ್ಕೆ': 12,
+  'ಹದಿಮೂರು': 13, 'ಹದಿನಾಲ್ಕು': 14, 'ಹದಿನೈದು': 15, 'ಹದಿನಾರು': 16, 'ಹದಿನೇಳು': 17, 'ಹದಿನೆಂಟು': 18,
+  'ಹತ್ತೊಂಬತ್ತು': 19, 'ಇಪ್ಪತ್ತು': 20, 'ಇಪ್ಪತ್ತೈದು': 25, 'ಮೂವತ್ತು': 30, 'ನಲವತ್ತು': 40,
+  'ಐವತ್ತು': 50, 'ಅರವತ್ತು': 60, 'ಎಪ್ಪತ್ತು': 70, 'ಎಂಬತ್ತು': 80, 'ತೊಂಬತ್ತು': 90, 'ನೂರು': 100,
+  'ಒಂದೂವರೆ': 1, 'ಎರಡೂವರೆ': 2, 'ಮೂರೂವರೆ': 3, 'ನಾಲ್ಕೂವರೆ': 4, 'ಐದೂವರೆ': 5, 'ಆರೂವರೆ': 6,
+  'ಏಳೂವರೆ': 7, 'ಎಂಟೂವರೆ': 8, 'ಒಂಬತ್ತೂವರೆ': 9, 'ಹತ್ತೂವರೆ': 10, 'ಹನ್ನೊಂದೂವರೆ': 11, 'ಹನ್ನೆರಡೂವರೆ': 12,
+};
 
-/** Value of one token: digits, or Hindi/English number words. */
+export const isKannadaHalfHour = (token: string): boolean => KANNADA_HALF_HOURS.has(token) || /^\d+ವರೆ$/.test(token);
+
+/** Value of one token: digits, or Hindi/English/Kannada number words. */
 export function numberValue(token: string): number | null {
   if (/^\d+$/.test(token)) return Number(token);
+  const knNumSuffix = /^(\d+)(?:ಕ್ಕೆ|ಗೆ|ನೇ|ರಲ್ಲಿ|ರಿಂದ|ವರೆ)$/.exec(token);
+  if (knNumSuffix) return Number(knNumSuffix[1]);
   const i = NUMBER_WORDS.indexOf(token);
   if (i >= 0) return i;
   const j = ENGLISH.indexOf(token);
   if (j >= 0) return j;
   const extra = EXTRA_NUMBERS[token];
-  return extra !== undefined && extra >= 0 ? extra : null;
+  if (extra !== undefined) return extra >= 0 ? extra : null;
+  return KANNADA_NUMBERS[token] ?? null;
 }
 
 /** First number mentioned in the text. */

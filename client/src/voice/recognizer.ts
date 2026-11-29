@@ -1,4 +1,5 @@
 import { tokens } from '../logic/normalize';
+import { WhisperRecognizer, whisperSupported } from './whisperRecognizer';
 
 export interface Utterance {
   text: string;
@@ -126,5 +127,44 @@ export class Recognizer {
     if (this.status === status) return;
     this.status = status;
     this.handlers.onStatus(status);
+  }
+}
+
+export type SpeechEngine = 'sarvam' | 'whisper' | 'browser';
+
+/**
+ * The microphone, through whichever engine is available: Sarvam STT or local Whisper
+ * when available on the server (any browser), otherwise the browser's own recognizer.
+ */
+export class SpeechInput {
+  engine: SpeechEngine = 'browser';
+  /** the STT model in use, e.g. "saaras:v4" or "small" */
+  model = '';
+  private browser: Recognizer;
+  private whisper: WhisperRecognizer;
+  private running = false;
+
+  constructor(handlers: RecognizerHandlers, busy: () => boolean = () => false) {
+    this.browser = new Recognizer(handlers);
+    this.whisper = new WhisperRecognizer(handlers, busy);
+  }
+
+  private get usesServer(): boolean { return this.engine === 'sarvam' || this.engine === 'whisper'; }
+  private get current() { return this.usesServer ? this.whisper : this.browser; }
+  get status(): MicStatus { return this.current.status; }
+  get lang(): string { return this.browser.lang; }
+  set lang(value: string) { this.browser.lang = value; this.whisper.lang = value; }
+  get supported(): boolean { return this.usesServer ? whisperSupported() : speechSupported(); }
+
+  start(): void { this.running = true; void this.current.start(); }
+  stop(): void { this.running = false; this.current.stop(); }
+  unblock(): void { this.current.unblock(); }
+
+  setEngine(engine: SpeechEngine): void {
+    if (engine === this.engine) return;
+    const wasRunning = this.running;
+    this.current.stop();
+    this.engine = engine;
+    if (wasRunning) this.start();
   }
 }

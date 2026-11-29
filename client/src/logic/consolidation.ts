@@ -54,7 +54,11 @@ export function consolidate(input: ConsolidationInput): ConsolidationResult {
   const episodes = [...input.episodes].sort((a, b) => a.ts - b.ts);
   const beliefs = new Map(input.beliefs.map((b) => [b.key, b]));
   const changes: BeliefChange[] = [];
-  const keys = new Set(episodes.filter((e) => e.data?.key).map((e) => e.data!.key!));
+  const keys = new Set(
+    episodes
+      .filter((e) => e.data?.key && (e.data.key.startsWith('routine.') || e.data.key.startsWith('name.')))
+      .map((e) => e.data!.key!),
+  );
 
   for (const key of keys) {
     const mine = episodes.filter((e) => e.data?.key === key);
@@ -67,32 +71,50 @@ export function consolidate(input: ConsolidationInput): ConsolidationResult {
     const old = beliefs.get(key);
     if (old?.value !== verdict.value) changes.push({ key, from: old?.value, to: verdict.value, why: verdict.why });
     else if (old.confidence >= verdict.confidence) continue;
-    beliefs.set(key, { key, value: verdict.value, confidence: verdict.confidence, evidence_episode_ids: verdict.evidence, next_check: input.now + DAY });
+    // A changed belief is checked with her the next day; more evidence for the same value keeps its schedule.
+    const same = old?.value === verdict.value;
+    beliefs.set(key, {
+      key, value: verdict.value, confidence: verdict.confidence, evidence_episode_ids: verdict.evidence,
+      checks: same ? old.checks ?? 0 : 0, next_check: same ? old.next_check : input.now + DAY,
+      source: correction && verdict.why === 'corrected' ? 'family' : 'elder',
+      date: today,
+      ts: input.now,
+    });
   }
 
   const keepFrom = atTime(addDays(today, -TRANSCRIPT_DAYS), '00:00');
   return { beliefs: [...beliefs.values()], changes, transcripts: input.transcripts.filter((t) => t.ts >= keepFrom) };
 }
 
-const PURPOSE: Record<string, string> = { bp: 'bp', sugar: 'sugar', dil: 'heart', heart: 'heart' };
+const PURPOSE: Record<string, string> = {
+  bp: 'bp', sugar: 'sugar', dil: 'heart', heart: 'heart',
+  'ಬಿಪಿ': 'bp', 'ಶುಗರ್': 'sugar', 'ಸಕ್ಕರೆ': 'sugar', 'ಮಧುಮೇಹ': 'sugar', 'ಹೃದಯ': 'heart', 'ಹೃದಯದ': 'heart', 'ಹಾರ್ಟ್': 'heart',
+};
 const NAME_STATEMENT = /\b(bp|sugar|dil|heart) (?:wali|ki|ka) (?:goli|dawai|dawa|capsule) ko (?:main )?(.+?) (?:kehti|kehta|bolti|bolta)\b/;
+const NAME_STATEMENT_KN = /(?:^|\s)(bp|sugar|dil|heart|ಬಿಪಿ|ಶುಗರ್|ಸಕ್ಕರೆ|ಮಧುಮೇಹ|ಹೃದಯದ|ಹೃದಯ|ಹಾರ್ಟ್)\s+(?:ಮಾತ್ರೆ|ಮಾತ್ರೆಯನ್ನು|ಮಾತ್ರೆಗೆ|ಗೋಲಿ|ಔಷಧಿ|ಕ್ಯಾಪ್ಸೂಲ್)(?:ಯನ್ನು|ಗೆ|ನ್ನು)?\s+(?:ನಾನು\s+)?(.+?)\s+(?:ಎಂದು\s+)?(?:ಕರೆಯುತ್ತೇನೆ|ಹೇಳುತ್ತೇನೆ|ಅಂತೀನಿ|ಅನ್ನುತ್ತೇನೆ)(?:\s|$)/;
 
 /** "BP wali goli ko main chhoti goli kehti hoon" */
 export function parseNameStatement(text: string): { purpose: string; name: string } | null {
-  const m = NAME_STATEMENT.exec(tokens(text).join(' '));
+  const norm = tokens(text).join(' ');
+  const m = NAME_STATEMENT.exec(norm) ?? NAME_STATEMENT_KN.exec(norm);
   return m ? { purpose: PURPOSE[m[1]], name: m[2] } : null;
 }
 
 /** The answer to "what do you call it?", without the words around the name. */
 export function cleanName(text: string): string | null {
-  const drop = new Set(['main', 'use', 'usko', 'isko', 'ise', 'ko', 'kehti', 'kehta', 'bolti', 'bolta', 'hoon', 'hai', 'hain', 'ji', 'haan', 'bas', 'toh', 'woh', 'wo', 'amma']);
+  const drop = new Set([
+    'main', 'use', 'usko', 'isko', 'ise', 'ko', 'kehti', 'kehta', 'bolti', 'bolta', 'hoon', 'hai', 'hain', 'ji', 'haan', 'bas', 'toh', 'woh', 'wo', 'amma',
+    'ನಾನು', 'ಅದನ್ನು', 'ಇದನ್ನು', 'ಎಂದು', 'ಕರೆಯುತ್ತೇನೆ', 'ಹೇಳುತ್ತೇನೆ', 'ಅಂತೀನಿ', 'ಅನ್ನುತ್ತೇನೆ', 'ಹೌದು', 'ಸರಿ', 'ಅಷ್ಟೇ', 'ಅಮ್ಮ',
+  ]);
   const words = tokens(text).filter((w) => !drop.has(w));
-  const unsure = words.some((w) => ['nahi', 'pata', 'yaad', 'kya', 'no'].includes(w));
+  const unsure = words.some((w) => ['nahi', 'pata', 'yaad', 'kya', 'no', 'ಇಲ್ಲ', 'ಗೊತ್ತಿಲ್ಲ', 'ನೆನಪಿಲ್ಲ', 'ಏನು'].includes(w));
   return words.length && words.length <= 5 && !unsure ? words.join(' ') : null;
 }
 
 /** A descriptive name used in passing: "chhoti goli", "gulabi wali dawai". */
 export function findUsedName(text: string): string | null {
-  const m = /\b((?:(?:chhoti|badi|lambi|gol|safed|gulabi|peeli|laal|neeli|hari) )+(?:wali )?(?:goli|dawai|capsule))\b/.exec(tokens(text).join(' '));
+  const norm = tokens(text).join(' ');
+  const m = /\b((?:(?:chhoti|badi|lambi|gol|safed|gulabi|peeli|laal|neeli|hari) )+(?:wali )?(?:goli|dawai|capsule))\b/.exec(norm)
+    ?? /(?:^|\s)((?:(?:ಚಿಕ್ಕ|ಸಣ್ಣ|ದೊಡ್ಡ|ಉದ್ದ|ಗುಂಡು|ಬಿಳಿ|ಗುಲಾಬಿ|ಹಳದಿ|ಕೆಂಪು|ನೀಲಿ|ಹಸಿರು)\s+)+(?:ಮಾತ್ರೆ|ಗೋಲಿ|ಕ್ಯಾಪ್ಸೂಲ್|ಔಷಧಿ))(?:\s|$)/.exec(norm);
   return m ? m[1] : null;
 }

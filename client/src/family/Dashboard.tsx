@@ -3,11 +3,13 @@ import { stockLeft } from '../logic/scheduler';
 import { clockText, dateKey } from '../logic/time';
 import type { App } from '../useSaathi';
 import Approvals from './Approvals';
+import Consults from './Consults';
 import DecisionLog from './DecisionLog';
 import DoseTable from './DoseTable';
 import Learned from './Learned';
 import Setup from './Setup';
 import { Section, WhatsAppButton } from './shared';
+import Transcripts from './Transcripts';
 import WeeklySummary from './WeeklySummary';
 
 export default function Dashboard({ app }: { app: App }) {
@@ -19,10 +21,12 @@ export default function Dashboard({ app }: { app: App }) {
   const lowest = p.medicines
     .map((m) => ({ name: m.name, left: stockLeft(m, stock.find((s) => s.medicineId === m.id), doses) }))
     .sort((a, b) => a.left - b.left)[0];
-  const open = db.get('alert').filter((a) => !a.acknowledged).reverse();
+  // Decisions are shown above, with their own buttons.
+  const open = db.get('alert').filter((a) => !a.acknowledged && !a.title.startsWith('Decision needed')).reverse();
 
   return (
     <>
+      <Consults app={app} />
       <div className="tiles">
         <div className="card tile"><span>Today’s doses</span><strong>{today.filter((d) => d.status === 'taken').length} of {today.length}</strong><span>taken</span></div>
         <div className="card tile"><span>Lowest stock</span><strong>{lowest?.left ?? '–'}</strong><span>{lowest ? lowest.name : 'No medicines'}{lowest && lowest.left <= LOW_STOCK ? ' · low' : ''}</span></div>
@@ -43,12 +47,13 @@ export default function Dashboard({ app }: { app: App }) {
           </ul>
         </Section>
       )}
-      <Setup app={app} />
       <DoseTable app={app} />
       <WeeklySummary app={app} />
       <Approvals app={app} />
+      <Transcripts app={app} />
       <DecisionLog app={app} />
       <Learned app={app} />
+      <Setup app={app} />
     </>
   );
 }

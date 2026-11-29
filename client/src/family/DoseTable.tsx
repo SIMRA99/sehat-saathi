@@ -30,12 +30,13 @@ export default function DoseTable({ app }: { app: App }) {
                 <td className="snippet">{d.transcript ? `“${d.transcript.slice(0, 60)}”` : '–'}</td>
               </tr>
             ))}
-            {!rows.length && <tr><td colSpan={6}>No doses scheduled today.</td></tr>}
+            {!rows.length && <tr><td colSpan={6} className="empty-cell">No doses scheduled today.</td></tr>}
           </tbody>
         </table>
       </div>
       <WeekChart doses={doses} today={today} />
       <h3>Stock</h3>
+      {!meds.length && <p className="muted">No medicines added yet.</p>}
       <ul className="stock">
         {meds.map((m) => {
           const left = stockLeft(m, stock.find((s) => s.medicineId === m.id), doses);

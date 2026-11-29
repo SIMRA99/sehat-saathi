@@ -1,10 +1,13 @@
 import { checkCombination } from './guardrails';
-import { findPhrase, numberValue, tokens } from './normalize';
+import { findPhrase, isKannadaHalfHour, numberValue, tokens } from './normalize';
 import { reminderTime } from './scheduler';
 import { hhmm, minutesOf } from './time';
 import type { Anchor, Approval, GuardrailCheck, ProtectedItem, Reminder } from '../store/types';
 
-export const ANCHOR_LABEL: Record<Anchor, string> = { breakfast: 'breakfast', lunch: 'lunch', dinner: 'dinner', bath: 'bath' };
+export const ANCHOR_LABEL: Record<Anchor, string> = {
+  breakfast: 'breakfast', lunch: 'lunch', dinner: 'dinner', bath: 'bath', wake: 'waking up', prayer: 'prayer', sleep: 'bedtime',
+};
+export const ANCHORS = Object.keys(ANCHOR_LABEL) as Anchor[];
 
 export interface ShiftPlan {
   moves: Array<{ reminder: Reminder; medicine: string; from: string; checks: GuardrailCheck[] }>;
@@ -52,16 +55,23 @@ export const withReminder = (all: Reminder[], r: Reminder): Reminder[] =>
 export function parseRoutine(text: string, now: number): { anchor: Anchor; time: string } | null {
   const words = tokens(text);
   const norm = words.join(' ');
-  if (findPhrase(norm, ['goli', 'dawai', 'dawa', 'capsule', 'tablet'])) return null;
-  const anchor: Anchor | null = findPhrase(norm, ['nashta', 'nashte', 'breakfast']) ? 'breakfast'
-    : findPhrase(norm, ['naha', 'nahaya', 'nahayi', 'nahaane', 'bath']) ? 'bath'
-      : findPhrase(norm, ['khaana', 'khana', 'khaane', 'dinner', 'lunch']) ? (findPhrase(norm, ['dopahar', 'lunch']) ? 'lunch' : 'dinner') : null;
-  if (!anchor || !findPhrase(norm, ['baje', 'kiya', 'kar liya', 'karti', 'karta', 'karungi', 'karunga', 'khaya', 'kha liya', 'ho gaya', 'li', 'liya', 'at'])) return null;
-  const at = words.findIndex((w) => w === 'baje');
+  if (findPhrase(norm, ['goli', 'dawai', 'dawa', 'capsule', 'tablet', 'ಮಾತ್ರೆ', 'ಗೋಲಿ', 'ಕ್ಯಾಪ್ಸೂಲ್', 'ಔಷಧಿ'])) return null;
+  const anchor: Anchor | null = findPhrase(norm, ['nashta', 'nashte', 'breakfast', 'ತಿಂಡಿ', 'ನಾಷ್ಟಾ', 'ಉಪಹಾರ', 'tindi']) ? 'breakfast'
+    : findPhrase(norm, ['naha', 'nahaya', 'nahayi', 'nahaane', 'bath', 'ಸ್ನಾನ', 'snaana', 'snana']) ? 'bath'
+      : findPhrase(norm, ['khaana', 'khana', 'khaane', 'dinner', 'lunch', 'ಊಟ', 'oota', 'ಅಡುಗೆ']) ? (findPhrase(norm, ['dopahar', 'lunch', 'ಮಧ್ಯಾಹ್ನ', 'madhyahna']) ? 'lunch' : 'dinner')
+        : findPhrase(norm, ['uthi', 'uthti', 'utha', 'uthta', 'uth gayi', 'uth gaya', 'jaagi', 'woke up', 'ಎದ್ದೆ', 'ಏಳುತ್ತೇನೆ', 'ಎಚ್ಚರ', 'edde', 'eluttene']) ? 'wake'
+          : findPhrase(norm, ['pooja', 'puja', 'namaz', 'prarthana', 'prayer', 'ಪೂಜೆ', 'ಪ್ರಾರ್ಥನೆ', 'ನಮಾಜ್', 'pooje', 'puje']) ? 'prayer'
+            : findPhrase(norm, ['soti', 'sota', 'so gayi', 'so gaya', 'sone', 'sleep', 'ಮಲಗಿದೆ', 'ಮಲಗುತ್ತೇನೆ', 'ಮಲಗೋದು', 'ನಿದ್ದೆ', 'malaguttene', 'malagide']) ? 'sleep' : null;
+  const hasAction = findPhrase(norm, [
+    'baje', 'kiya', 'kar liya', 'kar li', 'karti', 'karta', 'karungi', 'karunga', 'khaya', 'kha liya', 'ho gaya', 'li', 'liya', 'at', 'uthi', 'uth gayi', 'uth gaya', 'jaagi', 'woke up',
+    'ಗಂಟೆ', 'ಗಂಟೆಗೆ', 'ಮಾಡಿದೆ', 'ಮಾಡುತ್ತೇನೆ', 'ತಿಂದೆ', 'ತಿನ್ನುತ್ತೇನೆ', 'ಆಯ್ತು', 'ಆಗಿದೆ', 'ಎದ್ದೆ', 'ಏಳುತ್ತೇನೆ', 'ಮಲಗುತ್ತೇನೆ', 'ಮಲಗಿದೆ', 'gante', 'gantege', 'madide', 'tinde',
+  ]) || words.some(isKannadaHalfHour);
+  if (!anchor || !hasAction) return null;
+  const at = words.findIndex((w) => ['baje', 'ಗಂಟೆ', 'ಗಂಟೆಗೆ', 'gante', 'gantege'].includes(w));
   const spoken = at > 0 ? numberValue(words[at - 1]) : words.map(numberValue).find((n) => n !== null) ?? null;
   if (spoken === null || spoken === undefined) return { anchor, time: hhmm(now) };
   if (spoken < 1 || spoken > 23) return null;
-  const half = findPhrase(norm, ['saadhe', 'sadhe']) ? 30 : 0;
-  const pm = spoken < 12 && (anchor === 'dinner' || (anchor === 'lunch' && spoken < 6));
+  const half = findPhrase(norm, ['saadhe', 'sadhe', 'ವರೆ', 'ಅರ್ಧ']) || words.some(isKannadaHalfHour) ? 30 : 0;
+  const pm = spoken < 12 && (anchor === 'dinner' || (anchor === 'lunch' && spoken < 6) || (anchor === 'sleep' && spoken >= 6));
   return { anchor, time: `${String(pm ? spoken + 12 : spoken).padStart(2, '0')}:${String(half).padStart(2, '0')}` };
 }

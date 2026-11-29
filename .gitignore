@@ -5,4 +5,7 @@ dist-server/
 .env.*
 !.env.example
 *.log
+# Whisper models (hundreds of MB): download with stt/download-model.ps1
+stt/models/
+__pycache__/
 .DS_Store

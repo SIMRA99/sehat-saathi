@@ -3,7 +3,7 @@ import type { Alert, Episode, EpisodeType, Severity, Task, TranscriptLine } from
 import { appendDecision, createDecision, type DecisionInput } from './decisionLog';
 
 const SALIENCE: Partial<Record<EpisodeType, number>> = {
-  distress: 1, dose_missed: 0.8, dose_unsure: 0.8, dose_unclear: 0.8, correction: 0.7, alert: 0.6, dose_taken: 0.1,
+  distress: 1, dose_missed: 0.8, dose_unsure: 0.8, dose_unclear: 0.8, forgot: 0.8, correction: 0.7, consult: 0.7, alert: 0.6, dose_taken: 0.1,
 };
 export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 

@@ -1,53 +1,44 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import VoiceAgent from './agent/VoiceAgent';
 import DemoPanel from './demo/DemoPanel';
-import Dashboard from './family/Dashboard';
-import ElderScreen, { type CircleState } from './elder/ElderScreen';
-import SafetyPanel from './elder/SafetyPanel';
+import FamilyPage from './family/FamilyPage';
+import Landing from './home/Landing';
+import Register from './register/Register';
 import { useSaathi } from './useSaathi';
-import { speechSupported } from './voice/recognizer';
 
-type Tab = 'elder' | 'family';
+type View = 'home' | 'register' | 'agent' | 'family' | 'report';
+const VIEWS: View[] = ['home', 'register', 'agent', 'family', 'report'];
+const fromHash = (): View | null => { const v = window.location.hash.replace(/^#\/?/, '') as View; return VIEWS.includes(v) ? v : null; };
 
+/** Registered: straight to Saathi. Not yet: the welcome page and registration. */
 export default function App() {
-  const [tab, setTab] = useState<Tab>('elder');
   const app = useSaathi();
-  const { saathi, speaker, loop } = app;
-  const circle: CircleState = saathi.ringing ? 'ringing' : speaker.speaking ? 'speaking' : loop.micStatus === 'listening' || saathi.awaiting() ? 'listening' : 'idle';
-  const asking = saathi.call?.state === 'STOCK_ASK' && saathi.p.elder.canTakePhotos;
+  const registered = app.saathi.p.activated;
+  const [view, setView] = useState<View>(() => fromHash() ?? (registered ? 'agent' : 'home'));
+  useEffect(() => {
+    const onHash = () => { const v = fromHash(); if (v) setView(v); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const go = (v: View) => { setView(v); window.history.pushState(null, '', `#/${v}`); window.scrollTo({ top: 0 }); };
+
+  let shown = view;
+  if (!registered && (view === 'agent' || view === 'family' || view === 'report')) shown = 'home';
+  if (registered && (view === 'home' || view === 'register')) shown = 'agent';
+
+  const registerNew = () => {
+    if (!window.confirm(`This clears everything about ${app.saathi.p.elder.name}, including their history, and starts a new registration. Continue?`)) return;
+    app.startFresh();
+    go('register');
+  };
 
   return (
     <>
-      <header className="topbar">
-        <h1>Sehat Saathi</h1>
-        <nav className="tabs">
-          <button className={tab === 'elder' ? 'active' : ''} onClick={() => setTab('elder')}>Elder</button>
-          <button className={tab === 'family' ? 'active' : ''} onClick={() => setTab('family')}>Family</button>
-        </nav>
-        {saathi.aiStatus === 'key_not_set' && <span className="hint" title="Add LLM_PROVIDER and LLM_API_KEY to a .env file to enable open conversation">AI key not set</span>}
-        {!speechSupported() && <span className="hint">Open in Chrome for voice</span>}
-      </header>
-      <main>
-        <SafetyPanel app={app} family={tab === 'family'} />
-        {tab === 'elder' ? (
-          <ElderScreen
-            circle={circle}
-            lastLine={saathi.ringing ? `Dawai ka time, ${saathi.p.elder.addressAs}.` : saathi.lastLine || `Namaste ${saathi.p.elder.addressAs}.`}
-            interim={loop.interim}
-            note={saathi.note}
-            askPhoto={asking}
-            inactive={!saathi.p.activated}
-            micStatus={loop.micStatus}
-            voiceOn={app.voiceOn}
-            onAnswer={() => { app.enableVoice(); saathi.answer(); }}
-            onEnd={() => saathi.end()}
-            onType={(text) => saathi.hear({ text, confidence: 1, alternatives: [text], source: 'typed' })}
-            onTyping={(active) => loop.hold(active)}
-            onEnableVoice={app.enableVoice}
-            onPhoto={(dataUrl) => saathi.stripPhoto(dataUrl)}
-          />
-        ) : <Dashboard app={app} />}
-      </main>
-      <DemoPanel app={app} />
+      {shown === 'home' && <Landing app={app} onRegister={() => go('register')} onDemo={() => { app.loadDemo(); go('agent'); }} />}
+      {shown === 'register' && <Register app={app} onDone={() => go('agent')} onExit={() => go('home')} />}
+      {shown === 'agent' && <VoiceAgent app={app} onNavigate={(v) => (v === 'new' ? registerNew() : go(v))} />}
+      {(shown === 'family' || shown === 'report') && <FamilyPage app={app} view={shown} onNavigate={go} />}
+      {registered && <DemoPanel app={app} />}
     </>
   );
 }

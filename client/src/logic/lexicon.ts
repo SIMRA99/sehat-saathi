@@ -44,4 +44,18 @@ export const WORDS: Array<[string, string]> = [
   ['आंखें', 'aankhen'], ['बंद', 'band'], ['करके', 'karke'], ['सांस', 'saans'], ['लगे', 'lage'], ['लग', 'lag'], ['कैसा', 'kaisa'], ['आ', 'aa'], ['रही', 'rahi'], ['मदद', 'madad'],
   ['साढ़े', 'saadhe'], ['साढे', 'saadhe'], ['खाती', 'khati'], ['नहाती', 'nahati'], ['वाले', 'wale'],
   ['खबर', 'khabar'], ['घबराइए', 'ghabraiye'], ['सुन', 'sun'], ['रही', 'rahi'], ['लेकिन', 'lekin'], ['आधे', 'aadhe'], ['बार', 'baar'], ['चुकी', 'chuki'],
+  // Devanagari safety, medical, and dose terms (kept after first entries to preserve toDevanagari)
+  ['गैस', 'gas'], ['चीनी', 'cheeni'], ['हलवा', 'halwa'], ['पेनिसिलिन', 'penicillin'],
+  ['पैरासिटामोल', 'paracetamol'], ['पैरासीटामोल', 'paracetamol'], ['क्रोसिन', 'crocin'], ['डिस्प्रिन', 'disprin'],
+  ['एस्पिरिन', 'aspirin'], ['इबुप्रोफेन', 'ibuprofen'], ['आइबुप्रोफेन', 'ibuprofen'], ['कॉम्बिफ्लैम', 'combiflam'],
+  ['इंसुलिन', 'insulin'], ['सॉर्बिट्रेट', 'sorbitrate'], ['डाइजीन', 'digene'], ['ईनो', 'eno'], ['डोलो', 'dolo'],
+  ['पेनकिलर', 'painkiller'], ['एंटीबायोटिक', 'antibiotic'], ['एंटासिड', 'antacid'],
+  ['डबल', 'double'], ['दुगनी', 'dugni'], ['दोगुनी', 'dugni'], ['एक्स्ट्रा', 'extra'], ['ज्यादा', 'zyada'], ['ज़्यादा', 'zyada'],
+  ['डोज', 'dose'], ['डोज़', 'dose'], ['खुराक', 'dose'], ['एमजी', 'mg'], ['मिलीग्राम', 'mg'], ['एमएल', 'ml'],
+  ['पीजिए', 'pijiye'], ['खाइए', 'khaiye'], ['लगाइए', 'lagaiye'], ['दें', 'dein'], ['लें', 'lein'],
+  ['दूं', 'doon'], ['लूं', 'loon'], ['खाऊं', 'khaun'], ['पियूं', 'piyun'],
+  ['जुकाम', 'zukam'], ['ज़ुकाम', 'zukam'], ['बुखार', 'bukhar'], ['खांसी', 'khansi'],
+  ['साइड', 'side'], ['इफेक्ट', 'effect'], ['इफ़ेक्ट', 'effect'], ['ओवरडोज', 'overdose'], ['ओवरडोज़', 'overdose'],
+  ['नॉर्मल', 'normal'], ['प्रेशर', 'pressure'], ['रीडिंग', 'reading'], ['ब्लड', 'blood'], ['हाई', 'high'], ['लो', 'low'],
+  ['सकती', 'sakti'], ['सकता', 'sakta'], ['सकते', 'sakte'], ['मेरा', 'mera'], ['मेरी', 'meri'],
 ];

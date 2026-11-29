@@ -1,50 +1,103 @@
-export type Anchor = 'breakfast' | 'lunch' | 'dinner' | 'bath';
+export type Anchor = 'breakfast' | 'lunch' | 'dinner' | 'bath' | 'wake' | 'prayer' | 'sleep';
 export type DoseStatus = 'pending' | 'taken' | 'missed' | 'unclear' | 'unsure';
 export type AlertLevel = 'calm' | 'watch' | 'emergency';
 export type Route = 'reflex' | 'habit' | 'deliberate';
 
 export interface Elder {
-  name: string; age: number; language: 'hi-IN' | 'en-IN'; addressAs: string; address: string;
+  name: string; age: number; language: 'hi-IN' | 'en-IN' | 'kn-IN'; addressAs: string; address: string;
   conditions: string[]; allergies: string[]; avoid: string[]; hasGlucometer: boolean; canTakePhotos: boolean;
+  /** foods the family has said are fine */
+  allowed?: string[]; hasBpMachine?: boolean;
+  /** used for the verb forms in the registration conversation */
+  gender?: 'female' | 'male';
+  /** ids of `proof` photos: prescriptions, reports, discharge papers */
+  proofPhotoIds?: string[];
 }
 export interface Slot { time: string; anchor: Anchor }
+/**
+ * How risky an extra or doubled dose is, as told by the doctor.
+ * Anything but "low" is treated as high: Saathi never decides on its own whether to take it.
+ */
+export type ExtraDoseRisk = 'high' | 'low' | 'unknown';
 export interface Medicine {
   id: string; name: string; purpose: string; description: string; unit: 'goli' | 'capsule';
-  quantity: number; schedule: Slot[]; flexMin: number;
+  quantity: number; schedule: Slot[];
+  /** minutes either side of the prescribed time that the doctor allows */
+  flexMin: number;
+  /** id of a `tablet` photo */
+  photoId?: string;
+  /** where it is usually kept, in their words: "rasoi ki almari" */
+  storage?: string;
+  extraDoseRisk?: ExtraDoseRisk;
 }
-export interface ComfortEntry { symptom: string; steps: string[]; lowSugarStep?: string; lowSugarBelow?: number }
+export interface Declaration { accurate: boolean; doctorReviewed: boolean; terms: boolean }
+export interface ComfortEntry { id?: string; symptom: string; steps: string[]; lowSugarStep?: string; lowSugarBelow?: number }
 export interface Contact { name: string; relation: string; phone: string }
-export interface Combination { a: string; b: string; note: string }
+export interface Combination { id?: string; a: string; b: string; note: string }
 export interface Settings { homeListening: boolean; confidenceThreshold: number; wakeWord: string }
 
 /** Safety-critical data. Only the Family screens write it; Saathi's logic only reads it. */
 export interface ProtectedItem {
   elder: Elder; medicines: Medicine[]; combinations: Combination[]; comfortPlan: ComfortEntry[];
+  /** `family` is the main trusted person (any relation); `guardian` is an optional second, nearby person */
   contacts: { family: Contact; guardian: Contact; emergency: Contact };
   settings: Settings; declarationAccepted: boolean; activated: boolean; prescriptionPhotoId?: string;
+  /** the three parts of the declaration; `declarationAccepted` is true only when all are ticked */
+  declaration?: Declaration;
 }
 
 export interface StockRecord { medicineId: string; count: number; /** sequence number of the count */ seq: number; lowAlerted?: boolean }
 export interface Dose {
   id: string; medicineId: string; date: string; slot: string; scheduled: number; status: DoseStatus;
   confirmedAt?: number; takenSeq?: number; attempts: number; callbacks: number; rung: boolean; transcript: string; note?: string;
+  /** "I'll take it" check-ins already made for this dose */
+  followUps?: number;
+  /** rings nobody answered */
+  missedRings?: number;
 }
-export type TaskKind = 'callback' | 'ring_again' | 'checkback' | 'watch_ack' | 'daily_summary';
+export type TaskKind = 'callback' | 'follow_up' | 'ring_again' | 'checkback' | 'watch_ack' | 'daily_summary';
 export interface Task { id: string; kind: TaskKind; due: number; done: boolean; doseId?: string; symptom?: string; alertId?: string }
 export type EpisodeType =
   | 'distress' | 'comfort_step' | 'better' | 'alert' | 'dose_taken' | 'dose_missed' | 'dose_unsure' | 'dose_unclear'
-  | 'correction' | 'routine' | 'med_name' | 'stock' | 'note';
+  | 'correction' | 'routine' | 'med_name' | 'stock' | 'note' | 'forgot' | 'consult';
 export interface Episode {
   id: string; ts: number; type: EpisodeType; text: string; confidence: number; salience: number;
   data?: { key?: string; value?: string; explicit?: boolean };
 }
-export interface Belief { key: string; value: string; confidence: number; evidence_episode_ids: string[]; next_check: number }
+export type MemorySource = 'registration' | 'family' | 'elder' | 'ai';
+export type HealthFieldKey = 'allowed' | 'hasBpMachine' | 'proofPhotoIds' | 'prescriptionPhotoId' | 'tabletPhoto';
+
+export interface Belief {
+  key: string; value: string; confidence: number; evidence_episode_ids: string[]; next_check: number;
+  /** how many times she has confirmed it in chat; sets the gap to the next check */
+  checks?: number;
+  /** provenance and date for versioned long-term memory */
+  source?: MemorySource;
+  date?: string;
+  ts?: number;
+}
 export type Severity = 'info' | 'watch' | 'urgent' | 'emergency';
 export interface Alert { id: string; ts: number; severity: Severity; title: string; message: string; acknowledged: boolean }
+export interface ApprovalPayload {
+  allowed?: string[];
+  hasBpMachine?: boolean;
+  proofPhotoIds?: string[];
+  prescriptionPhotoId?: string;
+  tabletPhotoId?: string;
+  medicineId?: string;
+}
 export interface Approval {
   id: string; ts: number; medicineId: string; slot: string; to: string; reason: string;
   /** set for a one-day shift; omitted for a standing change */
   date?: string; status: 'pending' | 'approved' | 'rejected';
+  /** omitted for routine shifts; 'health' for elder/AI health-field updates */
+  kind?: 'routine' | 'health';
+  field?: HealthFieldKey;
+  fromValue?: string;
+  toValue?: string;
+  payload?: ApprovalPayload;
+  source?: MemorySource;
+  photoId?: string;
 }
 export interface Reminder { medicineId: string; slot: string; time: string; date?: string }
 export interface GuardrailCheck { rule: string; passed: boolean; detail?: string }
@@ -55,15 +108,37 @@ export interface Decision {
 }
 export interface TranscriptLine { id: string; ts: number; who: 'amma' | 'saathi'; text: string; context: 'dose' | 'chat' | 'distress' }
 export interface Summary { date: string; text: string; generatedAt: number }
-export interface Photo { id: string; ts: number; kind: 'prescription' | 'strip'; medicineId?: string; dataUrl: string }
+export interface Photo { id: string; ts: number; kind: 'prescription' | 'strip' | 'tablet' | 'proof'; medicineId?: string; dataUrl: string }
 export interface CallCard { id: string; ts: number; name: string; relation: string; phone: string; script: string }
+
+/** What the family can tell Saathi to do about a dose it would not decide on alone. */
+export type ConsultChoice = 'take_now' | 'skip' | 'will_call';
+export type ConsultKind = 'unsure' | 'late' | 'question' | 'blocked' | 'record_conflict';
+/** A question Saathi could not safely answer itself, waiting for the family. */
+export interface Consult {
+  id: string; ts: number; kind: ConsultKind; doseId?: string;
+  /** her words */
+  heard: string;
+  /** one line for the family */
+  summary: string;
+  options: ConsultChoice[];
+  status: 'open' | 'answered';
+  answer?: { choice?: ConsultChoice; text?: string; ts: number };
+  /** Saathi has passed the answer on to her */
+  relayed?: boolean;
+}
+
+/** What she said in the confirmation conversation at the end of registration. */
+export interface MeetResult { done: boolean; flags: string[]; lines: Array<{ who: 'saathi' | 'elder'; text: string }> }
 export interface AppState {
   clock: { sim: number; real: number }; alertLevel: AlertLevel; callCards: CallCard[]; learningStart: string; learnIndex: number; lastConsolidated?: string; seq: number;
+  /** registration progress: the stage reached (1-4) and the conversation result */
+  onboarding?: { stage: number; meet?: MeetResult };
 }
 
 export interface Tables {
   protected_item: ProtectedItem; stock: StockRecord[]; dose: Dose[]; task: Task[]; episode: Episode[]; belief: Belief[];
   alert: Alert[]; approval: Approval[]; reminder: Reminder[]; decision: Decision[]; transcript: TranscriptLine[];
-  summary: Summary[]; photo: Photo[]; state: AppState;
+  summary: Summary[]; photo: Photo[]; consult: Consult[]; state: AppState;
 }
 export type TableName = keyof Tables;

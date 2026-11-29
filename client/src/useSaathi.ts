@@ -1,21 +1,31 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
-import type { LlmCall, LlmResponse } from './logic/deliberate';
+import { AGENT_TIMEOUT_MS, type LlmCall, type LlmResponse } from './logic/deliberate';
 import { Saathi } from './logic/engine';
 import { Db } from './store/db';
-import { seedTables } from './store/seed';
+import { blankTables, seedTables } from './store/seed';
 import { ListeningLoop } from './voice/listeningLoop';
 import { Speaker } from './voice/speaker';
 import { playRing } from './voice/tone';
 
-const askAi: LlmCall = async (request) => {
-  const res = await fetch('/api/chat', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request), signal: AbortSignal.timeout(9000),
-  });
-  return res.ok ? ((await res.json()) as LlmResponse) : { status: 'error' };
+const askAi: LlmCall = async (request, opts) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AGENT_TIMEOUT_MS);
+  const onAbort = () => controller.abort();
+  opts?.signal?.addEventListener('abort', onAbort, { once: true });
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request), signal: controller.signal,
+    });
+    return res.ok ? ((await res.json()) as LlmResponse) : { status: 'error' };
+  } finally {
+    clearTimeout(timer);
+    opts?.signal?.removeEventListener('abort', onAbort);
+  }
 };
 
 function create(onChange: () => void) {
-  const db = new Db(window.localStorage, seedTables);
+  // A first visit starts with nothing registered; the demo loads the sample data on request.
+  const db = new Db(window.localStorage, blankTables);
   const speaker = new Speaker();
   const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi);
   const loop = new ListeningLoop(speaker, saathi, onChange);
@@ -30,8 +40,26 @@ export function useSaathi() {
 
   useEffect(() => {
     fetch('/api/health')
-      .then((r) => r.json() as Promise<{ llm: 'key_set' | 'key_not_set' }>)
-      .then((h) => { app.saathi.aiStatus = h.llm; bump(); })
+      .then((r) => r.json() as Promise<{
+        llm: 'key_set' | 'key_not_set';
+        llmProvider?: 'openai' | 'anthropic' | 'azure' | null;
+        stt?: 'ok' | 'off';
+        sttModel?: string;
+        sttEngine?: 'sarvam' | 'whisper' | 'browser';
+        tts?: 'sarvam' | 'browser';
+        ttsEngine?: 'sarvam' | 'browser';
+      }>)
+      .then((h) => {
+        app.saathi.aiStatus = h.llm;
+        app.saathi.aiProvider = h.llmProvider ?? null;
+        app.speaker.setServerTts(h.ttsEngine === 'sarvam' || h.tts === 'sarvam');
+        // Sarvam or local Whisper if available; otherwise the browser's own speech recognition.
+        if (h.stt === 'ok') {
+          app.loop.recognizer.model = h.sttModel ?? '';
+          app.loop.recognizer.setEngine(h.sttEngine === 'sarvam' ? 'sarvam' : 'whisper');
+        }
+        bump();
+      })
       .catch(() => {});
   }, [app]);
 
@@ -58,9 +86,19 @@ export function useSaathi() {
 
   const enableVoice = () => {
     app.loop.enable();
-    if (!voiceOn && !app.saathi.call) app.speaker.say(`Namaste ${app.saathi.p.elder.addressAs}.`);
+    const lang = app.saathi.p.elder.language;
+    if (!voiceOn && !app.saathi.call) {
+      app.speaker.say(lang === 'kn-IN' ? `ನಮಸ್ಕಾರ ${app.saathi.p.elder.addressAs}.` : `Namaste ${app.saathi.p.elder.addressAs}.`, { lang });
+    }
     setVoiceOn(true);
   };
-  return { ...app, voiceOn, enableVoice, version };
+  const replaceData = (tables: ReturnType<typeof seedTables>) => {
+    app.saathi.forget();
+    app.db.replaceAll(tables);
+    bump();
+  };
+  const loadDemo = () => replaceData(seedTables());
+  const startFresh = () => replaceData(blankTables());
+  return { ...app, voiceOn, enableVoice, version, loadDemo, startFresh };
 }
 export type App = ReturnType<typeof useSaathi>;

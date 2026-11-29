@@ -1,0 +1,126 @@
+import express from 'express';
+import path from 'node:path';
+import { callAgentLlm, callPhotoLlm, readConfig, sanitizeAgentRequest, sanitizePhotoRequest } from './llm';
+import {
+  callSarvamStt,
+  callSarvamTts,
+  normalizeSttLang,
+  readSarvamKey,
+  SARVAM_STT_MODEL,
+  SARVAM_TTS_MODEL,
+  sanitizeTtsRequest,
+} from './sarvam';
+import { createRateLimiter, sameOriginOnly } from './security';
+
+export interface CreateAppOptions {
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  clientDir?: string;
+}
+
+export function createApp(opts: CreateAppOptions = {}) {
+  const env = opts.env ?? process.env;
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const now = opts.now ?? Date.now;
+  const llm = readConfig(env);
+  const sarvamKey = readSarvamKey(env);
+  /** Local Whisper service URL (disabled when STT_URL is explicitly empty). */
+  const sttUrl = env.STT_URL === '' ? '' : (env.STT_URL || 'http://127.0.0.1:8765').replace(/\/$/, '');
+  const clientDir = opts.clientDir ?? path.resolve(process.cwd(), 'client/dist');
+
+  const app = express();
+  app.disable('x-powered-by');
+
+  const ttsLimit = createRateLimiter({ max: 40, now });
+  const sttLimit = createRateLimiter({ max: 30, now });
+  const chatLimit = createRateLimiter({ max: 40, now });
+  const photoLimit = createRateLimiter({ max: 10, now });
+
+  /** Is local Whisper up? Checked at most every 10 seconds. */
+  let stt = { status: 'off' as 'ok' | 'off', model: '', checked: 0 };
+  async function sttStatus() {
+    if (!sttUrl) return { status: 'off' as const, model: '' };
+    if (now() - stt.checked < 10_000) return stt;
+    try {
+      const res = await fetchImpl(`${sttUrl}/health`, { signal: AbortSignal.timeout(1500) });
+      const body = (await res.json()) as { model?: string };
+      stt = { status: res.ok ? 'ok' : 'off', model: body.model ?? '', checked: now() };
+    } catch {
+      stt = { status: 'off', model: '', checked: now() };
+    }
+    return stt;
+  }
+
+  app.get('/api/health', sameOriginOnly, async (_req, res) => {
+    const s = await sttStatus();
+    const hasSarvam = Boolean(sarvamKey);
+    const sttEngine = hasSarvam ? 'sarvam' : s.status === 'ok' ? 'whisper' : 'browser';
+    const ttsEngine = hasSarvam ? 'sarvam' : 'browser';
+    res.json({
+      ok: true,
+      llm: llm ? 'key_set' : 'key_not_set',
+      llmProvider: llm?.provider ?? null,
+      stt: hasSarvam || s.status === 'ok' ? 'ok' : 'off',
+      sttModel: hasSarvam ? SARVAM_STT_MODEL : s.model,
+      sttEngine,
+      tts: ttsEngine,
+      ttsEngine,
+      ttsModel: hasSarvam ? SARVAM_TTS_MODEL : null,
+    });
+  });
+
+  app.post('/api/tts', sameOriginOnly, ttsLimit, express.json({ limit: '16kb' }), async (req, res) => {
+    if (!sarvamKey) return void res.status(503).json({ status: 'tts_off' });
+    const ttsReq = sanitizeTtsRequest(req.body);
+    if (!ttsReq) return void res.status(400).json({ status: 'error' });
+    const audio = await callSarvamTts(sarvamKey, ttsReq, fetchImpl);
+    if (!audio) return void res.status(502).json({ status: 'error' });
+    res.status(200).type('audio/wav').send(audio);
+  });
+
+  // One spoken clip as WAV -> text, via Sarvam STT when configured, else local Whisper.
+  app.post('/api/stt', sameOriginOnly, sttLimit, express.raw({ type: ['audio/wav', 'audio/x-wav', 'application/octet-stream'], limit: '8mb' }), async (req, res) => {
+    const lang = normalizeSttLang(req.query.lang);
+    if (!Buffer.isBuffer(req.body) || !req.body.length) return void res.status(400).json({ status: 'error' });
+    if (sarvamKey) {
+      const result = await callSarvamStt(sarvamKey, req.body, lang, fetchImpl);
+      if (!result) return void res.status(502).json({ status: 'error' });
+      res.json({ status: 'ok', ...result, engine: 'sarvam' });
+      return;
+    }
+    if (!sttUrl) return void res.status(503).json({ status: 'stt_off' });
+    try {
+      const r = await fetchImpl(`${sttUrl}/transcribe?lang=${lang}`, {
+        method: 'POST', headers: { 'content-type': 'audio/wav' }, body: new Uint8Array(req.body), signal: AbortSignal.timeout(30_000),
+      });
+      if (!r.ok) return void res.status(502).json({ status: 'error' });
+      res.json({ status: 'ok', ...((await r.json()) as Record<string, unknown>), engine: 'whisper' });
+    } catch {
+      stt = { status: 'off', model: '', checked: now() };
+      res.status(503).json({ status: 'stt_off' });
+    }
+  });
+
+  app.post('/api/read-photo', sameOriginOnly, photoLimit, express.json({ limit: '4mb' }), async (req, res) => {
+    if (!llm) return void res.json({ status: 'key_not_set' });
+    const photo = sanitizePhotoRequest(req.body);
+    if (!photo) return void res.status(400).json({ status: 'error' });
+    const extracted = await callPhotoLlm(llm, photo, fetchImpl);
+    res.json(extracted ? { status: 'ok', extracted } : { status: 'error' });
+  });
+
+  app.post('/api/chat', sameOriginOnly, chatLimit, express.json({ limit: '48kb' }), async (req, res) => {
+    if (!llm) return void res.json({ status: 'key_not_set' });
+    const context = sanitizeAgentRequest(req.body);
+    if (!context) return void res.status(400).json({ status: 'error' });
+    const reply = await callAgentLlm(llm, context, fetchImpl);
+    res.json(reply ? { status: 'ok', ...reply } : { status: 'error' });
+  });
+
+  app.use('/api', (_req, res) => res.status(404).json({ status: 'not_found' }));
+  app.use(express.static(clientDir));
+  app.get('*', (_req, res) => res.sendFile(path.join(clientDir, 'index.html')));
+
+  return app;
+}

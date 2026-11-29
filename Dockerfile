@@ -11,7 +11,7 @@ RUN npm run build
 # Runtime stage: only the bundled server and the static client (no node_modules).
 FROM node:20-alpine
 WORKDIR /app
-ENV NODE_ENV=production PORT=3000
+ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0
 COPY --from=build /app/dist-server ./dist-server
 COPY --from=build /app/client/dist ./client/dist
 USER node

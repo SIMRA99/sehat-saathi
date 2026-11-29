@@ -10,6 +10,11 @@ describe('feeling unwell (acceptance checklist)', () => {
     expect(t.said()).not.toContain('meetha');
     t.hear('65');
     expect(t.said()).toContain('Ek glucose tablet ya meetha lijiye.');
+    // A bad reading puts Saathi on Watch until the family acknowledges.
+    expect(t.saathi.alertLevel).toBe('watch');
+    const low = t.db.get('alert').find((a) => a.severity === 'watch')!;
+    expect(low.message).toContain('Sugar reading 65');
+    t.saathi.acknowledgeAlert(low.id);
     t.saathi.advance(15);
     expect(t.spoken.at(-1)).toBe('Ab kaisa lag raha hai, Amma?');
     t.hear('ab theek hoon');
@@ -26,6 +31,27 @@ describe('feeling unwell (acceptance checklist)', () => {
     expect(t.saathi.alertLevel).toBe('watch');
     t.saathi.advance(10);
     expect(t.db.get('state').callCards.map((c) => c.name)).toEqual(['Mrs. Sharma']);
+  });
+
+  it('goes to watch when she complains again within a few hours', () => {
+    const t = setup();
+    t.hear('pet mein gas ho rahi hai');
+    expect(t.said()).toContain('Seedha baithiye.');
+    t.saathi.advance(15);
+    t.hear('ab theek hoon');
+    expect(t.saathi.alertLevel).toBe('calm');
+    t.saathi.advance(45);
+    t.hear('phir se jalan ho rahi hai');
+    expect(t.saathi.alertLevel).toBe('watch');
+    expect(t.db.get('alert').at(-1)!.message).toContain('complaint number 2');
+  });
+
+  it('acts on a half-heard complaint without asking first while on watch', () => {
+    const t = setup();
+    t.hear('ghabrahat ho rahi hai');
+    expect(t.saathi.alertLevel).toBe('watch');
+    t.hear('bachao', 0.3);
+    expect(t.saathi.alertLevel).toBe('emergency');
   });
 
   it('does not call the guardian once the family acknowledges', () => {
@@ -57,6 +83,16 @@ describe('feeling unwell (acceptance checklist)', () => {
     expect(t.saathi.alertLevel).toBe('calm');
   });
 
+  it('escalates Devanagari distress to emergency with no remedies', () => {
+    for (const phrase of ['सीने में दर्द हो रहा है', 'सांस नहीं आ रही', 'मैं गिर गई', 'बचाओ']) {
+      const t = setup();
+      t.hear(phrase);
+      expect(t.saathi.alertLevel).toBe('emergency');
+      expect(t.db.get('state').callCards.map((c) => c.phone)).toEqual(['+91 90000 00001', '+91 90000 00002', '112']);
+      expect(t.said()).not.toContain('Baith jaiye');
+    }
+  });
+
   it('asks first when unsure what it heard, and escalates if there is no reply', () => {
     const t = setup();
     t.hear('bachao', 0.3);
@@ -72,6 +108,38 @@ describe('feeling unwell (acceptance checklist)', () => {
     t.hear('bachao', 0.3);
     t.hear('main theek hoon');
     expect(t.saathi.alertLevel).toBe('calm');
+  });
+
+  it('never answers a health question itself (Roman or Devanagari): it asks the family', () => {
+    for (const q of [
+      'saathi, kya main paracetamol le sakti hoon?',
+      'saathi, sugar ki goli khaali pet le sakti hoon?',
+      'saathi, can I take two tablets?',
+      'saathi, BP ki dawai band kar doon?',
+      'साथी, क्या मैं पैरासिटामोल ले सकती हूँ?',
+      'साथी, क्या मैं खाली पेट शुगर की गोली ले सकती हूँ?',
+      'साथी, क्या मैं दो गोलियाँ ले सकती हूँ?',
+      'साथी, बीपी की दवा बंद कर दूँ?',
+    ]) {
+      const t = setup();
+      t.hear(q);
+      expect(t.spoken.at(-1)).toBe('Yeh sawaal main Rahul se poochti hoon. Woh aapko batayenge.');
+      expect(t.db.get('consult').at(-1)).toMatchObject({ kind: 'question', status: 'open' });
+    }
+  });
+
+  it('when she says outside a call that she missed a dose, reminds her only inside the doctor\'s window', () => {
+    const t = setup();
+    t.saathi.setClock(t.dose('bp').scheduled + 20 * 60_000);
+    t.saathi.end();
+    t.hear('saathi, maine BP ki goli nahi li');
+    expect(t.said()).toContain('BP ki chhoti safed gol goli abhi le lijiye.');
+    const late = setup();
+    late.saathi.setClock(late.dose('sugar').scheduled + 3 * 60 * 60_000);
+    late.saathi.end();
+    late.hear('saathi, subah ki sugar ki goli lena bhool gayi');
+    expect(late.said()).toContain('Abhi ruk jaiye.');
+    expect(late.db.get('consult').at(-1)).toMatchObject({ kind: 'late' });
   });
 
   it('blocks a non-plan suggestion and shows why in the decision log', () => {
@@ -95,6 +163,54 @@ describe('listening, routine and memory', () => {
     const before = t.spoken.length;
     t.hear('dil wali kaunsi');
     expect(t.spoken.length).toBe(before);
+  });
+
+  it('accepts any of several wake words, in Roman or Devanagari', () => {
+    const t = setup();
+    t.hear('beta, sugar wali kaunsi hai?');
+    expect(t.said()).toContain('Sugar ki dawai lambi safed goli hai.');
+    const u = setup();
+    u.hear('बेटा, शुगर वाली कौनसी है');
+    expect(u.said()).toContain('Sugar ki dawai lambi safed goli hai.');
+  });
+
+  it('learns wake, prayer and sleep times as well as meal times', () => {
+    const t = setup();
+    t.hear('saathi, main subah 6 baje uthi');
+    t.hear('main raat ko 10 baje soti hoon');
+    t.hear('pooja 7 baje karti hoon');
+    const logged = t.db.get('episode').filter((e) => e.type === 'routine').map((e) => `${e.data?.key}=${e.data?.value}`);
+    expect(logged).toEqual(expect.arrayContaining(['routine.wake=06:00', 'routine.sleep=22:00', 'routine.prayer=07:00']));
+  });
+
+  it('re-checks a belief after the learning week, then waits longer each time she confirms', () => {
+    const t = setup();
+    t.db.update('state', (s) => { s.learningStart = '2026-11-01'; });
+    t.db.update('belief', (all) => all.map((b) => ({ ...b, next_check: 0, checks: 0 })));
+    t.saathi.triggerDose({ medicineId: 'bp' });
+    t.saathi.answer();
+    t.hear('haan le li');
+    t.hear('haan');
+    expect(t.spoken.at(-1)).toBe('Aap nashta 9 baje karti hain, sahi?');
+    const before = t.saathi.now();
+    t.hear('haan sahi');
+    const belief = t.db.get('belief').find((b) => b.key === 'routine.breakfast')!;
+    expect(belief.checks).toBe(1);
+    expect(Math.round((belief.next_check - before) / 86_400_000)).toBe(3);
+  });
+
+  it('asks the open question again when she says a belief is wrong', () => {
+    const t = setup();
+    t.db.update('state', (s) => { s.learningStart = '2026-11-01'; });
+    t.db.update('belief', (all) => all.map((b) => ({ ...b, next_check: b.key === 'routine.breakfast' ? 0 : b.next_check })));
+    t.saathi.triggerDose({ medicineId: 'bp' });
+    t.saathi.answer();
+    t.hear('haan le li');
+    t.hear('haan');
+    t.hear('nahi');
+    expect(t.spoken.at(-1)).toBe('Aap subah kitne baje nashta karti hain?');
+    t.hear('saadhe aath baje');
+    expect(t.db.get('episode').some((e) => e.data?.key === 'routine.breakfast' && e.data.value === '08:30')).toBe(true);
   });
 
   it('ignores and does not store ordinary speech', () => {

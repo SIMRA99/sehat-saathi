@@ -1,14 +1,27 @@
 import { hasPhrase, normalize } from '../logic/normalize';
-import { isEcho, Recognizer, type MicStatus, type Utterance, echoOverlap } from './recognizer';
+import { isEcho, SpeechInput, type MicStatus, type Utterance, echoOverlap } from './recognizer';
 import type { Speaker } from './speaker';
 
 export const FOLLOW_UP_MS = 15_000;
 
-/** Returns the utterance without the wake word, or null if the wake word wasn't said. */
-export function stripWakeWord(text: string, wakeWord = 'saathi'): string | null {
+const WAKE_ALIASES: Record<string, string[]> = {
+  saathi: ['ಸಾಥಿ', 'ಸಾತಿ', 'sathi'],
+  beta: ['ಬೇಟಾ', 'ಮಗು'],
+};
+
+/**
+ * Returns the utterance without the wake word, or null if no wake word was said.
+ * `wakeWords` is a comma-separated list, e.g. "saathi, beta".
+ */
+export function stripWakeWord(text: string, wakeWords = 'saathi'): string | null {
   const norm = normalize(text);
-  const wake = normalize(wakeWord);
-  if (!hasPhrase(norm, wake)) return null;
+  const candidates = wakeWords
+    .split(',')
+    .map(normalize)
+    .filter(Boolean)
+    .flatMap((w) => [w, ...(WAKE_ALIASES[w] ?? [])]);
+  const wake = candidates.find((w) => hasPhrase(norm, w));
+  if (!wake) return null;
   return ` ${norm} `.replace(` ${wake} `, ' ').trim();
 }
 
@@ -27,7 +40,7 @@ export interface Brain {
 
 /** Wires mic, voice and brain: always-listening, auto-listen, barge-in, echo guard, silence timer. */
 export class ListeningLoop {
-  readonly recognizer: Recognizer;
+  readonly recognizer: SpeechInput;
   interim = '';
   private enabled = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -37,12 +50,12 @@ export class ListeningLoop {
   private wasSpeaking = false;
 
   constructor(private speaker: Speaker, private brain: Brain, private onChange: () => void) {
-    this.recognizer = new Recognizer({
+    this.recognizer = new SpeechInput({
       onFinal: (u) => this.final(u),
       onInterim: (t) => this.partial(t),
       onSpeechStart: () => this.speechStart(),
       onStatus: () => this.onChange(),
-    });
+    }, () => !!speaker.echoText()); // Whisper ignores the mic while Saathi talks, and just after
     speaker.subscribe(() => {
       if (this.wasSpeaking && !speaker.speaking) brain.spoke();
       this.wasSpeaking = speaker.speaking;

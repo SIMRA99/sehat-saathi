@@ -1,10 +1,11 @@
 import { clockText, dateKey } from './time';
-import type { Dose, ProtectedItem } from '../store/types';
+import type { Dose, Elder, ProtectedItem } from '../store/types';
 
 export const CHECKBACK_MIN = 15;
 export const WATCH_ACK_MIN = 10;
 export const REASSURE_MS = 30_000;
-export const REASSURANCE = (elder: string) => `Madad aa rahi hai, ${elder}. Main yahin hoon.`;
+export const REASSURANCE = (elder: string, lang: Elder['language'] = 'hi-IN') =>
+  lang === 'kn-IN' ? `ಸಹಾಯ ಬರುತ್ತಿದೆ, ${elder}. ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ.` : `Madad aa rahi hai, ${elder}. Main yahin hoon.`;
 
 export const SYMPTOM_ENGLISH: Record<string, string> = {
   dizzy: 'dizziness', anxiety: 'anxiety', acidity: 'acidity', sleep: 'trouble sleeping', weakness: 'weakness',

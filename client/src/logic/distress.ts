@@ -4,25 +4,49 @@ export type DistressSeverity = 'severe' | 'mild';
 export interface Distress { severity: DistressSeverity; symptom: string; phrase: string }
 
 const SEVERE: Record<string, string[]> = {
-  'chest pain': ['seene mein dard', 'chhati mein dard', 'seene dard', 'chest mein dard', 'chest pain', 'pain in my chest', 'seene mein bhari'],
-  'trouble breathing': ['saans nahi aa', 'saans nahi', 'saans lene mein dikkat', 'dam ghut', 'cant breathe', 'cannot breathe'],
-  'a fall': ['gir gayi', 'gir gaya', 'gir padi', 'gir pada', 'i fell', 'fallen down'],
-  'a call for help': ['bachao', 'madad karo', 'help me', 'help'],
+  'chest pain': [
+    'seene mein dard', 'chhati mein dard', 'seene dard', 'chest mein dard', 'chest pain', 'pain in my chest', 'seene mein bhari',
+    'ಎದೆ ನೋವು', 'ಎದೆಯಲ್ಲಿ ನೋವು', 'ಎದೆ ನೋಯುತ್ತಿದೆ', 'ಎದೆ ಭಾರ', 'ಎದೆಯಲ್ಲಿ ಭಾರ', 'ಹೃದಯದಲ್ಲಿ ನೋವು', 'ಛಾತಿಯಲ್ಲಿ ನೋವು', 'ede novu', 'edeyalli novu', 'chest novu',
+  ],
+  'trouble breathing': [
+    'saans nahi aa', 'saans nahi', 'saans lene mein dikkat', 'dam ghut', 'cant breathe', 'cannot breathe',
+    'ಉಸಿರಾಡಲು ಕಷ್ಟ', 'ಉಸಿರು ಬರುತ್ತಿಲ್ಲ', 'ಉಸಿರು ಕಟ್ಟುತ್ತಿದೆ', 'ಉಸಿರಾಟದ ತೊಂದರೆ', 'ಉಸಿರು ನಿಂತಂತಿದೆ', 'ದಮ್ಮು ಕಟ್ಟುತ್ತಿದೆ', 'usiradalu kashta', 'usiru baruttilla', 'usiru kattuttide',
+  ],
+  'a fall': [
+    'gir gayi', 'gir gaya', 'gir padi', 'gir pada', 'i fell', 'fallen down',
+    'ಬಿದ್ದೆ', 'ಬಿದ್ದುಹೋದೆ', 'ಬಿದ್ದು ಹೋದೆ', 'ಬಿದ್ದಿದ್ದೇನೆ', 'ಕೆಳಗೆ ಬಿದ್ದೆ', 'ಜಾರಿ ಬಿದ್ದೆ', 'bidde', 'biddu hode', 'kelage bidde',
+  ],
+  'a call for help': [
+    'bachao', 'madad karo', 'madad kijiye', 'madad kariye', 'help me', 'help',
+    'ಕಾಪಾಡಿ', 'ರಕ್ಷಿಸಿ', 'ಸಹಾಯ ಮಾಡಿ', 'ಸಹಾಯ ಬೇಕು', 'ಬೇಗ ಬನ್ನಿ', 'kaapadi', 'kapadi', 'sahaya madi',
+  ],
 };
 const MILD: Record<string, string[]> = {
-  dizzy: ['chakkar', 'sir ghoom', 'dizzy', 'giddy'],
-  anxiety: ['ghabrahat', 'ghabra'],
-  acidity: ['acidity', 'jalan', 'pet mein gas', 'gas ho'],
-  sleep: ['neend nahi', 'nind nahi', 'cant sleep', 'cannot sleep'],
-  weakness: ['kamzori', 'weakness', 'tabiyat kharab', 'tabiyat theek nahi', 'tabiyat thik nahi'],
+  dizzy: ['chakkar', 'sir ghoom', 'dizzy', 'giddy', 'ತಲೆ ಸುತ್ತು', 'ತಲೆ ಸುತ್ತುತ್ತಿದೆ', 'ತಲೆ ತಿರುಗುತ್ತಿದೆ', 'ತಲೆ ಸುತ್ತಿ ಬರುತ್ತಿದೆ', 'tale suttu', 'tale suttuttide', 'tale tiruguttide'],
+  anxiety: ['ghabrahat', 'ghabra', 'ಗಾಬರಿ', 'ಗಾಬರಿಯಾಗುತ್ತಿದೆ', 'ಭಯವಾಗುತ್ತಿದೆ', 'ಮನಸ್ಸು ಆತಂಕ', 'ಆತಂಕವಾಗುತ್ತಿದೆ', 'gaabari', 'gabari'],
+  acidity: ['acidity', 'jalan', 'pet mein gas', 'gas ho', 'ಎಸಿಡಿಟಿ', 'ಹೊಟ್ಟೆ ಉರಿ', 'ಎದೆ ಉರಿ', 'ಗ್ಯಾಸ್', 'ಗ್ಯಾಸ್ಟ್ರಿಕ್', 'ಹೊಟ್ಟೆಯಲ್ಲಿ ಉರಿ', 'hotte uri', 'ede uri'],
+  sleep: ['neend nahi', 'nind nahi', 'cant sleep', 'cannot sleep', 'ನಿದ್ದೆ ಬರುತ್ತಿಲ್ಲ', 'ನಿದ್ರೆ ಬರುತ್ತಿಲ್ಲ', 'ನಿದ್ದೆ ಬರ್ತಿಲ್ಲ', 'ನಿದ್ರೆ ಬರ್ತಿಲ್ಲ', 'nidde baruttilla', 'nidre baruttilla'],
+  weakness: ['kamzori', 'weakness', 'tabiyat kharab', 'tabiyat theek nahi', 'tabiyat thik nahi', 'ಸುಸ್ತು', 'ಸುಸ್ತಾಗುತ್ತಿದೆ', 'ಬಲಹೀನತೆ', 'ಆಯಾಸ', 'ಆಯಾಸವಾಗುತ್ತಿದೆ', 'ಹುಷಾರಿಲ್ಲ', 'ಆರೋಗ್ಯ ಸರಿ ಇಲ್ಲ', 'ಮೈ ಸರಿ ಇಲ್ಲ', 'sustu', 'sustaguttide', 'husharilla'],
 };
 /** Words that may sit inside a phrase: "seene mein bahut tez dard". */
-const FILLERS = new Set(['bahut', 'bohot', 'thoda', 'thodi', 'tez', 'zyada', 'sa', 'si', 'mere', 'mujhe', 'bhi', 'phir', 'se', 'very']);
-const THINGS = ['goli', 'dawai', 'dawa', 'capsule', 'tablet', 'chashma', 'glass'];
+const FILLERS = new Set([
+  'bahut', 'bohot', 'thoda', 'thodi', 'tez', 'zyada', 'sa', 'si', 'mere', 'mujhe', 'bhi', 'phir', 'se', 'very',
+  'ತುಂಬಾ', 'ತುಂಬ', 'ಬಹಳ', 'ಸ್ವಲ್ಪ', 'ಜೋರಾಗಿ', 'ಜಾಸ್ತಿ', 'ನನಗೆ', 'ನನ್ನ', 'ಕೂಡ', 'ಮತ್ತೆ', 'tumba', 'bahala', 'swalpa', 'nanage',
+]);
+const THINGS = ['goli', 'dawai', 'dawa', 'capsule', 'tablet', 'chashma', 'glass', 'ಮಾತ್ರೆ', 'ಗೋಲಿ', 'ಔಷಧಿ', 'ಕ್ಯಾಪ್ಸೂಲ್', 'ಟ್ಯಾಬ್ಲೆಟ್', 'ಕನ್ನಡಕ', 'ಲೋಟ', 'ಫೋನ್'];
 
 function negated(norm: string, phrase: string): boolean {
-  if (phrase.includes('nahi')) return false;
-  return hasPhrase(norm, `${phrase} nahi`) || hasPhrase(norm, `${phrase} aa nahi`) || hasPhrase(norm, `no ${phrase}`) || hasPhrase(norm, `koi ${phrase} nahi`);
+  if (phrase.includes('nahi') || phrase.includes('ಇಲ್ಲ') || phrase.includes('ಬರುತ್ತಿಲ್ಲ')) return false;
+  return (
+    hasPhrase(norm, `${phrase} nahi`) ||
+    hasPhrase(norm, `${phrase} aa nahi`) ||
+    hasPhrase(norm, `no ${phrase}`) ||
+    hasPhrase(norm, `koi ${phrase} nahi`) ||
+    hasPhrase(norm, `${phrase} ಇಲ್ಲ`) ||
+    hasPhrase(norm, `${phrase} ಬರುತ್ತಿಲ್ಲ`) ||
+    hasPhrase(norm, `${phrase} ಆಗುತ್ತಿಲ್ಲ`) ||
+    hasPhrase(norm, `${phrase} ಆಗ್ತಿಲ್ಲ`)
+  );
 }
 
 /** Reflex route: needs no wake word and no network. Severe wins over mild. */
@@ -50,14 +74,25 @@ export function worstDistress(texts: string[]): Distress | null {
   return found.find((d) => d.severity === 'severe') ?? found[0] ?? null;
 }
 
-const UNWELL = ['theek nahi', 'accha nahi', 'acchi nahi', 'not fine', 'not ok', 'not good', 'not better', 'waisa hi', 'vaisa hi', 'abhi bhi', 'kharab', 'zyada ho', 'worse', 'same'];
+const UNWELL = [
+  'theek nahi', 'accha nahi', 'acchi nahi', 'not fine', 'not ok', 'not good', 'not better', 'waisa hi', 'vaisa hi', 'abhi bhi', 'kharab', 'zyada ho', 'worse', 'same',
+  'ಸರಿ ಇಲ್ಲ', 'ಚೆನ್ನಾಗಿಲ್ಲ', 'ಹಾಗೇ ಇದೆ', 'ಇನ್ನೂ ಹಾಗೇ ಇದೆ', 'ಇನ್ನೂ ಇದೆ', 'ಕಡಿಮೆ ಆಗಿಲ್ಲ', 'ಜಾಸ್ತಿ ಆಗಿದೆ', 'ಹೆಚ್ಚಾಗಿದೆ', 'ಕೆಟ್ಟದಾಗಿದೆ',
+  'sari illa', 'chennagilla', 'haage ide', 'innu ide',
+];
 
 /** Answer to "aap theek hain?" */
 export function assessOk(text: string): 'fine' | 'unwell' | 'unclear' {
   const norm = tokens(text).join(' ');
   if (detectDistress(text) || findPhrase(norm, UNWELL)) return 'unwell';
-  if (findPhrase(norm, ['theek hoon', 'theek hai', 'theek', 'kuch nahi', 'fine', 'ok', 'okay', 'accha hoon', 'acchi hoon']) || ['haan', 'haan ji', 'yes', 'ji haan'].includes(norm)) return 'fine';
-  if (findPhrase(norm, ['nahi', 'no'])) return 'unwell';
+  if (
+    findPhrase(norm, [
+      'theek hoon', 'theek hai', 'theek', 'kuch nahi', 'fine', 'ok', 'okay', 'accha hoon', 'acchi hoon',
+      'ಚೆನ್ನಾಗಿದ್ದೇನೆ', 'ಚೆನ್ನಾಗಿದೆ', 'ಸರಿ ಇದ್ದೇನೆ', 'ಸರಿ ಇದೆ', 'ಪರವಾಗಿಲ್ಲ', 'ಏನೂ ಇಲ್ಲ', 'ಆರಾಮಾಗಿದ್ದೇನೆ',
+      'chennagiddene', 'sari iddene', 'paravagilla',
+    ]) ||
+    ['haan', 'haan ji', 'yes', 'ji haan', 'ಹೌದು', 'ಹೌದ್ರಿ', 'haudu', 'houdu'].includes(norm)
+  ) return 'fine';
+  if (findPhrase(norm, ['nahi', 'no', 'ಇಲ್ಲ', 'illa'])) return 'unwell';
   return 'unclear';
 }
 
@@ -65,7 +100,11 @@ export function assessOk(text: string): 'fine' | 'unwell' | 'unclear' {
 export function assessRecovery(text: string): 'better' | 'worse' | 'unclear' {
   const norm = tokens(text).join(' ');
   if (detectDistress(text) || findPhrase(norm, UNWELL)) return 'worse';
-  if (findPhrase(norm, ['behtar', 'theek', 'accha', 'acchi', 'aaram', 'better', 'fine', 'good', 'kam hai', 'kam ho gaya', 'chala gaya'])) return 'better';
-  if (findPhrase(norm, ['nahi', 'no'])) return 'worse';
+  if (findPhrase(norm, [
+    'behtar', 'theek', 'accha', 'acchi', 'aaram', 'better', 'fine', 'good', 'kam hai', 'kam ho gaya', 'chala gaya',
+    'ಪರವಾಗಿಲ್ಲ', 'ಕಡಿಮೆ ಆಗಿದೆ', 'ಕಡಿಮೆಯಾಗಿದೆ', 'ಸುಧಾರಿಸಿದೆ', 'ಚೆನ್ನಾಗಿದೆ', 'ಚೆನ್ನಾಗಿದ್ದೇನೆ', 'ಆರಾಮಾಗಿದೆ', 'ಹೋಗಿದೆ', 'ಸರಿ ಇದೆ', 'ವಾಸಿಯಾಗಿದೆ',
+    'paravagilla', 'kadime agide', 'chennagide', 'aaramagide',
+  ])) return 'better';
+  if (findPhrase(norm, ['nahi', 'no', 'ಇಲ್ಲ', 'illa'])) return 'worse';
   return 'unclear';
 }

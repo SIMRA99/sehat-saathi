@@ -1,0 +1,17 @@
+# Run Whisper on an NVIDIA graphics card (much faster). Use together with docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+services:
+  stt:
+    build:
+      context: ./stt
+      args:
+        WITH_CUDA: "true"
+    environment:
+      - WHISPER_DEVICE=cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

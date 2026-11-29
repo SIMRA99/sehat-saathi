@@ -1,0 +1,126 @@
+/** Server-side Sarvam AI TTS (Bulbul) and STT (Saaras) helpers over plain fetch. */
+export const SARVAM_TTS_URL = 'https://api.sarvam.ai/text-to-speech';
+export const SARVAM_STT_URL = 'https://api.sarvam.ai/speech-to-text';
+export const SARVAM_TTS_MODEL = 'bulbul:v3';
+export const SARVAM_TTS_SPEAKER = 'simran';
+export const SARVAM_STT_MODEL = 'saaras:v4';
+export const TTS_TIMEOUT_MS = 3_000;
+export const STT_TIMEOUT_MS = 15_000;
+export const MAX_TTS_CHARS = 500;
+
+export const TTS_LANGS = ['hi-IN', 'en-IN', 'kn-IN'] as const;
+export type TtsLang = (typeof TTS_LANGS)[number];
+export const STT_LANGS = ['hi', 'en', 'kn'] as const;
+export type SttLang = (typeof STT_LANGS)[number];
+
+export interface TtsRequest {
+  text: string;
+  lang: TtsLang;
+  slow: boolean;
+}
+
+const PLACEHOLDER_KEYS = new Set(['your-key-here', 'your-sarvam-key-here']);
+
+/** Read SARVAM_API_KEY from env; null if unset or left at an example placeholder. */
+export function readSarvamKey(env: Record<string, string | undefined>): string | null {
+  const key = env.SARVAM_API_KEY?.trim();
+  if (!key || PLACEHOLDER_KEYS.has(key)) return null;
+  return key;
+}
+
+export function normalizeSttLang(raw: unknown): SttLang {
+  if (typeof raw !== 'string') return 'hi';
+  const v = raw.trim().toLowerCase();
+  if (v === 'en' || v === 'en-in') return 'en';
+  if (v === 'kn' || v === 'kn-in') return 'kn';
+  return 'hi';
+}
+
+export function toSarvamLang(lang: SttLang): TtsLang {
+  if (lang === 'en') return 'en-IN';
+  if (lang === 'kn') return 'kn-IN';
+  return 'hi-IN';
+}
+
+export function sanitizeTtsRequest(body: unknown): TtsRequest | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const b = body as Record<string, unknown>;
+  if (typeof b.text !== 'string') return null;
+  const text = b.text.trim();
+  if (!text || text.length > MAX_TTS_CHARS) return null;
+  if (typeof b.lang !== 'string' || !TTS_LANGS.includes(b.lang as TtsLang)) return null;
+  return { text, lang: b.lang as TtsLang, slow: Boolean(b.slow) };
+}
+
+/** Synthesize speech with Sarvam TTS. Never logs text, audio, or API keys. */
+export async function callSarvamTts(
+  key: string,
+  req: TtsRequest,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Buffer | null> {
+  try {
+    const res = await fetchImpl(SARVAM_TTS_URL, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'api-subscription-key': key,
+      },
+      body: JSON.stringify({
+        text: req.text,
+        target_language_code: req.lang,
+        model: SARVAM_TTS_MODEL,
+        speaker: SARVAM_TTS_SPEAKER,
+        pace: req.slow ? 0.85 : 0.95,
+        output_audio_codec: 'wav',
+      }),
+      signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      console.warn(`Sarvam TTS failed with status ${res.status}`);
+      return null;
+    }
+    const data = (await res.json()) as { audios?: unknown };
+    if (!Array.isArray(data.audios) || typeof data.audios[0] !== 'string' || !data.audios[0]) {
+      return null;
+    }
+    const buf = Buffer.from(data.audios[0], 'base64');
+    return buf.length ? buf : null;
+  } catch (error) {
+    console.warn(`Sarvam TTS failed: ${(error as Error).name}`);
+    return null;
+  }
+}
+
+/** Transcribe one WAV clip with Sarvam STT. Never logs transcript or API keys. */
+export async function callSarvamStt(
+  key: string,
+  audio: Buffer,
+  lang: SttLang,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ text: string; confidence: number; language: SttLang } | null> {
+  if (!audio.length) return null;
+  try {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(audio)], { type: 'audio/wav' }), 'audio.wav');
+    form.append('model', SARVAM_STT_MODEL);
+    form.append('mode', 'transcribe');
+    form.append('language_code', toSarvamLang(lang));
+
+    const res = await fetchImpl(SARVAM_STT_URL, {
+      method: 'POST',
+      headers: { 'api-subscription-key': key },
+      body: form,
+      signal: AbortSignal.timeout(STT_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      console.warn(`Sarvam STT failed with status ${res.status}`);
+      return null;
+    }
+    const data = (await res.json()) as { transcript?: unknown };
+    const text = typeof data.transcript === 'string' ? data.transcript.trim() : '';
+    return { text, confidence: 0, language: lang };
+  } catch (error) {
+    console.warn(`Sarvam STT failed: ${(error as Error).name}`);
+    return null;
+  }
+}

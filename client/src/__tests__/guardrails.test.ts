@@ -18,11 +18,20 @@ describe('guardrails', () => {
     expect(reply('Aap penicillin le sakti hain.')).toBe(false);
     expect(reply('Chakotra accha hota hai.')).toBe(false);
   });
-  it.each(['Do goli le lijiye.', 'Double dose le lo.', 'Ek extra goli lijiye.', '500 mg lena hai.', 'दो गोली ले लीजिए।', 'BP ki goli band kar dijiye.', 'Crocin le lijiye.', 'Adrak ki chai pijiye.', 'Ibuprofen se aaram milega.'])(
-    'blocks the LLM saying "%s"', (t) => expect(reply(t)).toBe(false));
-  it('allows harmless replies', () => {
+  it.each([
+    'Do goli le lijiye.', 'Double dose le lo.', 'Ek extra goli lijiye.', '500 mg lena hai.',
+    'दो गोली ले लीजिए।', 'एक चम्मच लीजिए।', '500 एमजी लेना है।', 'डबल डोज ले लीजिए।', 'दोगुनी गोली लीजिए।',
+    'BP ki goli band kar dijiye.', 'बीपी की गोली बंद कर दीजिए।', 'बीपी की दवा बंद कर दें।',
+    'Crocin le lijiye.', 'पैरासिटामोल ले लीजिए।', 'क्रोसिन खा लीजिए।',
+    'Adrak ki chai pijiye.', 'हल्दी वाला दूध पीजिए।', 'अदरक की चाय खाइए।',
+    'Ibuprofen se aaram milega.', 'थोड़ी मिठाई खाइए।', 'चीनी खा लीजिए।', 'चकोतरा अच्छा होता है।',
+  ])('blocks the LLM saying "%s"', (t) => expect(reply(t)).toBe(false));
+  it('allows harmless replies in Roman and Devanagari', () => {
     expect(reply('Theek hai Amma, main yahin hoon.')).toBe(true);
     expect(reply('Aapka din accha rahe.')).toBe(true);
+    expect(reply('ठीक है अम्मा, मैं यहीं हूँ।')).toBe(true);
+    expect(reply('आपका दिन अच्छा रहे।')).toBe(true);
+    expect(suggestion('बैठ जाइए।')).toBe(true);
   });
   it('blocks unsafe combinations that are close in time', () => {
     const pair = [{ a: 'Heart', b: 'Painkiller', note: '' }];
