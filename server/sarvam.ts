@@ -4,7 +4,7 @@ export const SARVAM_STT_URL = 'https://api.sarvam.ai/speech-to-text';
 export const SARVAM_TTS_MODEL = 'bulbul:v3';
 export const SARVAM_TTS_SPEAKER = 'simran';
 export const SARVAM_STT_MODEL = 'saaras:v4';
-export const TTS_TIMEOUT_MS = 3_000;
+export const TTS_TIMEOUT_MS = 6_000;
 export const STT_TIMEOUT_MS = 15_000;
 export const MAX_TTS_CHARS = 500;
 

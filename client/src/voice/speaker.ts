@@ -22,7 +22,9 @@ export const splitSentences = (text: string): string[] => (text.match(/[^.?!редр
 
 /** How long after the last word we still treat the mic input as a possible echo. */
 const ECHO_TAIL_MS = 900;
-export const TTS_TIMEOUT_MS = 3_000;
+export const TTS_TIMEOUT_MS = 6_000;
+/** Emergency lines fall back to the browser voice sooner: they must not wait. */
+export const PRIORITY_TTS_TIMEOUT_MS = 3_000;
 const MAX_TTS_TEXT = 500;
 
 const PREFERRED_VOICE: Record<string, RegExp> = {
@@ -47,7 +49,9 @@ export function pickVoice(voices: SpeechSynthesisVoice[], lang: string): SpeechS
     const isGoogle = /google/i.test(v.name) ? 50 : 0;
     return langScore + isPref + isFemale + isGoogle;
   };
-  const ranked = [...voices]
+  const inLanguage = voices.filter((v) => v.lang.toLowerCase().startsWith(prefix));
+  const notMale = inLanguage.filter((v) => !MALE_VOICE.test(v.name) || /female/i.test(v.name));
+  const ranked = [...(notMale.length ? notMale : inLanguage)]
     .map((v) => ({ v, s: score(v) }))
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s);
@@ -73,6 +77,8 @@ export class Speaker {
   private fetchImpl: typeof fetch | undefined;
   private customPlayAudio?: (blob: Blob, opts: { slow?: boolean; signal: AbortSignal }) => Promise<void>;
   private ttsTimeoutMs: number;
+  /** Once a turn has fallen back to the browser voice it stays there, so one reply has one voice. */
+  private browserTurn = false;
 
   constructor(deps: SpeakerDeps = {}) {
     this.synth = deps.synth ?? (typeof window !== 'undefined' ? window.speechSynthesis : undefined);
@@ -104,7 +110,10 @@ export class Speaker {
   }
 
   say(text: string, opts: SayOptions = {}): void {
-    if (!this.speaking) this.turnText = '';
+    if (!this.speaking) {
+      this.turnText = '';
+      this.browserTurn = false;
+    }
     this.turnText += ` ${text}`;
     for (const sentence of splitSentences(text)) this.queue.push({ ...opts, text: sentence });
     if (!this.speaking) this.next();
@@ -150,7 +159,7 @@ export class Speaker {
       this.next();
     };
 
-    if (this.serverTts && this.fetchImpl) {
+    if (this.serverTts && this.fetchImpl && !this.browserTurn) {
       void this.speakServer(item, generation, done);
       return;
     }
@@ -167,7 +176,7 @@ export class Speaker {
 
     const abort = new AbortController();
     this.activeAbort = abort;
-    const timer = setTimeout(() => abort.abort(), this.ttsTimeoutMs);
+    const timer = setTimeout(() => abort.abort(), item.priority ? Math.min(this.ttsTimeoutMs, PRIORITY_TTS_TIMEOUT_MS) : this.ttsTimeoutMs);
     let blob: Blob | null = null;
     try {
       const res = await this.fetchImpl('/api/tts', {
@@ -189,6 +198,7 @@ export class Speaker {
     if (generation !== this.generation) return;
     if (!blob) {
       this.activeAbort = null;
+      this.browserTurn = true;
       this.speakBrowser(item, done);
       return;
     }
@@ -204,6 +214,7 @@ export class Speaker {
       if (generation !== this.generation) return;
       this.activeAbort = null;
       this.stopActiveAudio = null;
+      this.browserTurn = true;
       this.speakBrowser(item, done);
     }
   }
