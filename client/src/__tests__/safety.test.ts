@@ -16,7 +16,7 @@ describe('feeling unwell (acceptance checklist)', () => {
     expect(low.message).toContain('Sugar reading 65');
     t.saathi.acknowledgeAlert(low.id);
     t.saathi.advance(15);
-    expect(t.spoken.at(-1)).toBe('Ab kaisa lag raha hai, Amma?');
+    expect(t.spoken.at(-1)).toBe('पहले आपको चक्कर आ रहे थे, अब कैसा लग रहा है?');
     t.hear('ab theek hoon');
     expect(t.db.get('episode').some((e) => e.type === 'better')).toBe(true);
     expect(t.saathi.alertLevel).toBe('calm');
@@ -74,7 +74,7 @@ describe('feeling unwell (acceptance checklist)', () => {
     expect(cards.map((c) => c.phone)).toEqual(['+91 90000 00001', '+91 90000 00002', '112']);
     expect(cards[2].script).toMatch(/This is an automated call for Amma, 72, at .*Lucknow.*chest pain.*Allergies: penicillin.*Medicines today.*Family contact/);
     expect(t.said()).not.toContain('Baith jaiye');
-    expect(t.spoken.at(-1)).toBe('Madad aa rahi hai, Amma. Main yahin hoon.');
+    expect(t.spoken.at(-1)).toBe('मदद आ रही है, अम्मा। मैं यहीं हूँ।');
     t.saathi.advance(60);
     expect(t.saathi.call).toBeNull();
     t.saathi.end();
@@ -96,7 +96,7 @@ describe('feeling unwell (acceptance checklist)', () => {
   it('asks first when unsure what it heard, and escalates if there is no reply', () => {
     const t = setup();
     t.hear('bachao', 0.3);
-    expect(t.spoken.at(-1)).toBe('Amma, aap theek hain?');
+    expect(t.spoken.at(-1)).toBe('अम्मा, क्या आप ठीक हैं?');
     expect(t.saathi.alertLevel).toBe('calm');
     t.saathi.silence();
     t.saathi.silence();
@@ -123,7 +123,7 @@ describe('feeling unwell (acceptance checklist)', () => {
     ]) {
       const t = setup();
       t.hear(q);
-      expect(t.spoken.at(-1)).toBe('Yeh sawaal main Rahul se poochti hoon. Woh aapko batayenge.');
+      expect(t.spoken.at(-1)).toBe('यह सवाल मैं Rahul से पूछती हूँ। वह आपको बताएंगे।');
       expect(t.db.get('consult').at(-1)).toMatchObject({ kind: 'question', status: 'open' });
     }
   });
@@ -133,12 +133,12 @@ describe('feeling unwell (acceptance checklist)', () => {
     t.saathi.setClock(t.dose('bp').scheduled + 20 * 60_000);
     t.saathi.end();
     t.hear('saathi, maine BP ki goli nahi li');
-    expect(t.said()).toContain('BP ki chhoti safed gol goli abhi le lijiye.');
+    expect(t.said()).toContain('बीपी की छोटी सफेद गोल गोली अभी ले लीजिए।');
     const late = setup();
     late.saathi.setClock(late.dose('sugar').scheduled + 3 * 60 * 60_000);
     late.saathi.end();
     late.hear('saathi, subah ki sugar ki goli lena bhool gayi');
-    expect(late.said()).toContain('Abhi ruk jaiye.');
+    expect(late.said()).toContain('अभी रुक जाइए।');
     expect(late.db.get('consult').at(-1)).toMatchObject({ kind: 'late' });
   });
 
@@ -155,9 +155,9 @@ describe('listening, routine and memory', () => {
   it('answers after the wake word, and keeps a 15 second follow-up window', () => {
     const t = setup();
     t.hear('Saathi, sugar wali kaunsi hai?');
-    expect(t.said()).toContain('Sugar ki dawai lambi safed goli hai.');
+    expect(t.said()).toContain('शुगर की दवाई लंबी सफेद गोली है।');
     t.hear('aur BP wali kaunsi');
-    expect(t.said()).toContain('BP ki dawai chhoti safed gol goli hai.');
+    expect(t.said()).toContain('बीपी की दवाई छोटी सफेद गोल गोली है।');
     t.saathi.spoke();
     t.wait(20_000);
     const before = t.spoken.length;
@@ -168,10 +168,10 @@ describe('listening, routine and memory', () => {
   it('accepts any of several wake words, in Roman or Devanagari', () => {
     const t = setup();
     t.hear('beta, sugar wali kaunsi hai?');
-    expect(t.said()).toContain('Sugar ki dawai lambi safed goli hai.');
+    expect(t.said()).toContain('शुगर की दवाई लंबी सफेद गोली है।');
     const u = setup();
     u.hear('बेटा, शुगर वाली कौनसी है');
-    expect(u.said()).toContain('Sugar ki dawai lambi safed goli hai.');
+    expect(u.said()).toContain('शुगर की दवाई लंबी सफेद गोली है।');
   });
 
   it('learns wake, prayer and sleep times as well as meal times', () => {
@@ -191,7 +191,7 @@ describe('listening, routine and memory', () => {
     t.saathi.answer();
     t.hear('haan le li');
     t.hear('haan');
-    expect(t.spoken.at(-1)).toBe('Aap nashta 9 baje karti hain, sahi?');
+    expect(t.spoken.at(-1)).toBe('आप नाश्ता 9 बजे करती हैं, सही?');
     const before = t.saathi.now();
     t.hear('haan sahi');
     const belief = t.db.get('belief').find((b) => b.key === 'routine.breakfast')!;
@@ -208,7 +208,7 @@ describe('listening, routine and memory', () => {
     t.hear('haan le li');
     t.hear('haan');
     t.hear('nahi');
-    expect(t.spoken.at(-1)).toBe('Aap subah kitne baje nashta karti hain?');
+    expect(t.spoken.at(-1)).toBe('आप सुबह कितने बजे नाश्ता करती हैं?');
     t.hear('saadhe aath baje');
     expect(t.db.get('episode').some((e) => e.data?.key === 'routine.breakfast' && e.data.value === '08:30')).toBe(true);
   });
@@ -241,7 +241,7 @@ describe('listening, routine and memory', () => {
     t.saathi.runConsolidation();
     t.saathi.triggerDose({ medicineId: 'bp' });
     t.saathi.answer();
-    expect(t.said()).toContain('nashte ke baad wali chhoti goli ka time');
+    expect(t.said()).toContain('नाश्ते के बाद वाली छोटी गोली का समय');
   });
 
   it('writes the daily summary and the 7-day records survive a reload', () => {
@@ -265,5 +265,24 @@ describe('listening, routine and memory', () => {
     t.db.update('protected_item', (p) => { p.activated = false; }, 'family');
     t.saathi.advance(15);
     expect(t.saathi.call).toBeNull();
+  });
+
+  it('refers back to the reported symptom in check-backs across Hindi, English, and Kannada', () => {
+    const tEn = setup();
+    tEn.db.update('protected_item', (p) => { p.elder.language = 'en-IN'; }, 'family');
+    tEn.hear('i feel dizzy');
+    tEn.hear('110');
+    tEn.saathi.advance(15);
+    expect(tEn.spoken.at(-1)).toBe('Amma, earlier you were feeling dizzy — how are you feeling now?');
+
+    const tKn = setup();
+    tKn.db.update('protected_item', (p) => {
+      p.elder.language = 'kn-IN';
+      p.elder.addressAs = 'ಅಮ್ಮ';
+      p.comfortPlan = [{ symptom: 'acidity', steps: ['ಬೆಚ್ಚಗಿನ ನೀರು ಕುಡಿಯಿರಿ.'] }];
+    }, 'family');
+    tKn.hear('ಹೊಟ್ಟೆ ಉರಿ');
+    tKn.saathi.advance(15);
+    expect(tKn.spoken.at(-1)).toBe('ಮೊದಲು ನಿಮಗೆ ಹೊಟ್ಟೆ ಉರಿ ಇತ್ತು, ಈಗ ಹೇಗನಿಸುತ್ತಿದೆ, ಅಮ್ಮ?');
   });
 });

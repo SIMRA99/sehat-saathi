@@ -1,7 +1,8 @@
+import { hasFamilyMentioned } from './agent';
 import { assessOk, assessRecovery, detectDistress, type Distress } from './distress';
 import { CHECKBACK_MIN, emergencyScript, familyScript, guardianScript, REASSURANCE, REASSURE_MS, symptomLabel, WATCH_ACK_MIN } from './escalation';
 import { checkSuggestion, guard } from './guardrails';
-import { parseNumber } from './normalize';
+import { normalize, parseNumber, toDevanagari } from './normalize';
 import { newId, type Records } from './records';
 import { MINUTE } from './time';
 import type { CallCard, ProtectedItem, Route } from '../store/types';
@@ -11,7 +12,44 @@ type Phase = 'confirm_ok' | 'sugar' | 'checkback';
 const SUGAR_TIMEOUT_MS = 60_000;
 /** A second complaint within this time is "repeated" and goes straight to Watch. */
 const REPEAT_WINDOW_MIN = 6 * 60;
-export interface CareHost { p: ProtectedItem; rec: Records; say(text: string, opts?: SayOptions): void; setDistressContext(): void }
+export interface PhrasePrompt {
+  action: string;
+  facts: Record<string, unknown>;
+  fallback: string;
+  require?: (text: string) => boolean;
+  opts?: SayOptions;
+  timeoutMs?: number;
+  intent?: string;
+}
+export interface CareHost {
+  p: ProtectedItem;
+  rec: Records;
+  say(text: string, opts?: SayOptions): void;
+  sayAi?(spec: PhrasePrompt): void;
+  setDistressContext(): void;
+}
+
+const CHECKBACK_HI: Record<string, string> = {
+  dizzy: 'पहले आपको चक्कर आ रहे थे, अब कैसा लग रहा है?',
+  anxiety: 'पहले आपको घबराहट हो रही थी, अब कैसा लग रहा है?',
+  acidity: 'पहले आपको एसिडिटी हो रही थी, अब कैसा लग रहा है?',
+  sleep: 'पहले आपको नींद नहीं आ रही थी, अब कैसा लग रहा है?',
+  weakness: 'पहले आपको कमज़ोरी लग रही थी, अब कैसा लग रहा है?',
+};
+const CHECKBACK_EN: Record<string, string> = {
+  dizzy: 'earlier you were feeling dizzy — how are you feeling now?',
+  anxiety: 'earlier you were feeling anxious — how are you feeling now?',
+  acidity: 'earlier you had acidity — how are you feeling now?',
+  sleep: 'earlier you were having trouble sleeping — how are you feeling now?',
+  weakness: 'earlier you were feeling weak — how are you feeling now?',
+};
+const CHECKBACK_KN: Record<string, string> = {
+  dizzy: 'ಮೊದಲು ನಿಮಗೆ ತಲೆ ಸುತ್ತುತ್ತಿತ್ತು',
+  anxiety: 'ಮೊದಲು ನಿಮಗೆ ಗಾಬರಿಯಾಗುತ್ತಿತ್ತು',
+  acidity: 'ಮೊದಲು ನಿಮಗೆ ಹೊಟ್ಟೆ ಉರಿ ಇತ್ತು',
+  sleep: 'ಮೊದಲು ನಿಮಗೆ ನಿದ್ದೆ ಬರುತ್ತಿರಲಿಲ್ಲ',
+  weakness: 'ಮೊದಲು ನಿಮಗೆ ಸುಸ್ತಾಗುತ್ತಿತ್ತು',
+};
 
 /** Feeling unwell: Comfort, Watch and Emergency. */
 export class Care {
@@ -26,19 +64,29 @@ export class Care {
 
   private get rec() { return this.host.rec; }
   private get elder() { return this.host.p.elder.addressAs; }
+  private get elderSpoken() { return this.kn || this.en ? this.elder : toDevanagari(this.elder); }
   private get family() { return this.host.p.contacts.family.name; }
   private get lang() { return this.host.p.elder.language; }
   private get kn() { return this.lang === 'kn-IN'; }
+  private get en() { return this.lang === 'en-IN'; }
   get level() { return this.rec.db.get('state').alertLevel; }
   private setLevel(level: 'calm' | 'watch' | 'emergency'): void { this.rec.db.update('state', (s) => { s.alertLevel = level; }); }
 
   get timeoutMs(): number | null { return this.phase ? (this.phase === 'sugar' ? SUGAR_TIMEOUT_MS : 8000) : null; }
 
-  private ask(phase: Phase, text: string): void {
+  private speak(spec: PhrasePrompt): void {
+    if (this.level === 'emergency' || !this.host.sayAi) {
+      this.host.say(spec.fallback, spec.opts);
+      return;
+    }
+    this.host.sayAi(spec);
+  }
+
+  private ask(phase: Phase, spec: PhrasePrompt): void {
     this.phase = phase;
     this.retries = 0;
-    this.lastLine = text;
-    this.host.say(text);
+    this.lastLine = spec.fallback;
+    this.speak(spec);
   }
 
   /** Something that sounds like distress was heard. */
@@ -46,12 +94,22 @@ export class Care {
     this.host.setDistressContext();
     this.symptom = d.symptom;
     this.severity = d.severity;
-    this.rec.episode('distress', `Reported ${symptomLabel(d.symptom)}: "${heard}"`, { confidence: lowConfidence ? 0.5 : 0.9 });
+    this.rec.episode('distress', `Reported ${symptomLabel(d.symptom)}: "${heard}"`, {
+      confidence: lowConfidence ? 0.5 : 0.9,
+      data: { value: d.symptom, said: heard },
+    });
     if (this.level === 'emergency') return this.reassure(true);
     // On Watch the threshold is lower: a half-heard complaint is acted on without asking first.
     if (lowConfidence && this.level !== 'watch') {
       this.rec.decision({ heard, route: 'reflex', intent: `DISTRESS_${d.severity.toUpperCase()}_UNSURE`, chosen: 'Ask "are you all right?"', options: ['Ask first', 'Escalate now', 'Ignore'] });
-      return this.ask('confirm_ok', this.kn ? `${this.elder}, ನೀವು ಚೆನ್ನಾಗಿದ್ದೀರಾ?` : `${this.elder}, aap theek hain?`);
+      const fallback = this.kn ? `${this.elderSpoken}, ನೀವು ಚೆನ್ನಾಗಿದ್ದೀರಾ?` : this.en ? `${this.elderSpoken}, are you all right?` : `${this.elderSpoken}, क्या आप ठीक हैं?`;
+      return this.ask('confirm_ok', {
+        action: 'care_confirm_ok',
+        facts: { elderName: this.elder, symptom: d.symptom },
+        fallback,
+        require: (r) => /[?？]/.test(r),
+        intent: 'CARE_CONFIRM_OK',
+      });
     }
     this.escalate(heard);
   }
@@ -67,10 +125,16 @@ export class Care {
   }
 
   /** Mild: only comfort-plan steps, each checked, then a check-back. */
-  comfort(symptom: string, heard: string, route: Route = 'reflex'): void {
+  comfort(symptom: string, heard: string, route: Route = 'reflex', opts: { skipAi?: boolean; spokenOverride?: string } = {}): void {
     this.host.setDistressContext();
     this.symptom = symptom;
     this.severity = 'mild';
+    if (route === 'deliberate') {
+      this.rec.episode('distress', `Reported ${symptomLabel(symptom)}: "${heard}"`, {
+        confidence: 0.9,
+        data: { value: symptom, said: heard },
+      });
+    }
     const { p } = this.host;
     const entry = p.comfortPlan.find((e) => e.symptom === symptom);
     const checked = (entry?.steps ?? []).map((step) => ({ step, ...guard('suggestion', checkSuggestion(step, p.comfortPlan, p.elder)) }));
@@ -89,11 +153,39 @@ export class Care {
       return this.watch(symptom, heard);
     }
     if (blocked.length) this.rec.alert('urgent', 'A comfort step was blocked', blocked.map((b) => b.step).join(' '));
-    this.host.say(this.kn ? `ಭಯಪಡಬೇಡಿ, ${this.elder}.` : `Ghabraiye mat, ${this.elder}.`);
-    safe.forEach((s) => this.host.say(s));
     this.rec.episode('comfort_step', safe.join(' '));
-    if (entry?.lowSugarStep && p.elder.hasGlucometer) this.ask('sugar', this.kn ? 'ಶುಗರ್ ಎಷ್ಟು ಬಂದಿದೆ?' : 'Sugar kitni aayi?');
-    else this.phase = null;
+    const askSugar = Boolean(entry?.lowSugarStep && p.elder.hasGlucometer);
+    const dontWorry = this.kn ? `ಭಯಪಡಬೇಡಿ, ${this.elderSpoken}.` : this.en ? `Don't worry, ${this.elderSpoken}.` : `घबराइए मत, ${this.elderSpoken}।`;
+    const sugarQ = this.kn ? 'ಶುಗರ್ ಎಷ್ಟು ಬಂದಿದೆ?' : this.en ? 'What is your sugar reading?' : 'शुगर कितनी आई?';
+    const fallback = [dontWorry, ...safe, ...(askSugar ? [sugarQ] : [])].join(' ');
+    const spec: PhrasePrompt = {
+      action: 'care_comfort',
+      facts: { elderName: this.elder, symptom, comfortSteps: safe, askSugar, checkbackMin: CHECKBACK_MIN },
+      fallback,
+      require: (r) => safe.every((s) => normalize(r).includes(normalize(s))) && (!askSugar || /[?？]/.test(r)),
+      intent: 'CARE_COMFORT',
+    };
+    const speakComfort = () => {
+      if (opts.spokenOverride) {
+        this.lastLine = opts.spokenOverride;
+        this.host.say(opts.spokenOverride, spec.opts);
+      } else if (opts.skipAi) {
+        this.lastLine = fallback;
+        this.host.say(fallback, spec.opts);
+      } else {
+        this.speak(spec);
+      }
+    };
+    if (askSugar) {
+      this.phase = 'sugar';
+      this.retries = 0;
+      this.lastLine = fallback;
+      speakComfort();
+    } else {
+      this.phase = null;
+      this.lastLine = fallback;
+      speakComfort();
+    }
   }
 
   private sugarReading(value: number, heard: string): void {
@@ -101,28 +193,53 @@ export class Care {
     const entry = p.comfortPlan.find((e) => e.symptom === this.symptom);
     const below = entry?.lowSugarBelow ?? 70;
     this.phase = null;
-    this.rec.episode('note', `Sugar reading ${value}`, { salience: 0.8 });
+    this.rec.episode('note', `Sugar reading ${value}`, { salience: 0.8, data: { key: 'reading.sugar', value: String(value), said: heard } });
     if (!entry?.lowSugarStep || value >= below) {
       this.rec.decision({ heard, route: 'reflex', intent: 'SUGAR_READING', chosen: `Sugar ${value} is not below ${below}: nothing more to suggest` });
-      return this.host.say(this.kn ? `ಸರಿ, ${this.elder}. ನಾನು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಕೇಳುತ್ತೇನೆ.` : `Theek hai, ${this.elder}. Main thodi der mein phir poochungi.`);
+      const fallback = this.kn
+        ? `ಸರಿ, ${this.elderSpoken}. ನಾನು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಕೇಳುತ್ತೇನೆ.`
+        : this.en
+          ? `Okay, ${this.elderSpoken}. I will check on you again shortly.`
+          : `ठीक है, ${this.elderSpoken}। मैं थोड़ी देर में फिर पूछूंगी।`;
+      return this.speak({
+        action: 'care_sugar_ok',
+        facts: { elderName: this.elder, reading: value },
+        fallback,
+        intent: 'CARE_SUGAR_OK',
+      });
     }
     const result = guard('suggestion', checkSuggestion(entry.lowSugarStep, p.comfortPlan, p.elder, true));
     this.rec.decision({
       heard, route: 'reflex', intent: 'LOW_SUGAR', guardrails: result.checks, contacted: [this.family],
       chosen: result.allowed ? `Suggest: ${entry.lowSugarStep}` : 'Suggest nothing, alert the family',
     });
-    if (result.allowed) { this.host.say(entry.lowSugarStep); this.rec.episode('comfort_step', entry.lowSugarStep); }
-    // A bad reading is a Watch matter: the family must acknowledge, or the guardian is called.
-    this.watch(this.symptom, heard, `Sugar reading ${value}, below ${below}.`);
+    const notifyLine = this.kn ? `ನಾನು ${this.family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am letting ${this.family} know.` : `मैं ${this.family} को खबर कर रही हूँ।`;
+    if (result.allowed) this.rec.episode('comfort_step', entry.lowSugarStep);
+    const lowStep = result.allowed ? entry.lowSugarStep : undefined;
+    const fallback = lowStep ? `${lowStep} ${notifyLine}` : notifyLine;
+    this.watch(this.symptom, heard, `Sugar reading ${value}, below ${below}.`, false);
+    this.speak({
+      action: 'care_sugar_low',
+      facts: { elderName: this.elder, familyName: this.family, ...(lowStep ? { lowSugarStep: lowStep } : {}) },
+      fallback,
+      require: (r) => hasFamilyMentioned(r, this.family) && (!lowStep || normalize(r).includes(normalize(lowStep))),
+      intent: 'CARE_LOW_SUGAR',
+    });
   }
 
   reply(text: string, lowConfidence: boolean): void {
     if (this.phase === 'confirm_ok') {
       if (!lowConfidence && assessOk(text) === 'fine') {
         this.phase = null;
-        this.rec.episode('note', `Said she is fine: "${text}"`);
+        this.rec.episode('note', `Said she is fine: "${text}"`, { data: { key: 'mood.fine', said: text } });
         this.rec.decision({ heard: text, route: 'reflex', intent: 'IS_FINE', chosen: 'Log it and stay calm' });
-        return this.host.say(this.kn ? `ಸರಿ, ${this.elder}. ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ.` : `Theek hai, ${this.elder}. Main yahin hoon.`);
+        const fallback = this.kn ? `ಸರಿ, ${this.elderSpoken}. ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ.` : this.en ? `Okay, ${this.elderSpoken}. I am right here.` : `ठीक है, ${this.elderSpoken}। मैं यहीं हूँ।`;
+        return this.speak({
+          action: 'care_fine',
+          facts: { elderName: this.elder, symptom: this.symptom },
+          fallback,
+          intent: 'CARE_FINE',
+        });
       }
       this.phase = null;
       return this.escalate(text);
@@ -131,24 +248,64 @@ export class Care {
       const value = parseNumber(text);
       if (value !== null && value > 20 && !lowConfidence) return this.sugarReading(value, text);
       this.phase = null;
-      return this.host.say(this.kn ? 'ಸರಿ. ನಾನು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಕೇಳುತ್ತೇನೆ.' : 'Theek hai. Main thodi der mein phir poochungi.');
+      const fallback = this.kn
+        ? 'ಸರಿ. ನಾನು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಕೇಳುತ್ತೇನೆ.'
+        : this.en
+          ? 'Okay. I will check on you again shortly.'
+          : 'ठीक है। मैं थोड़ी देर में फिर पूछूंगी।';
+      return this.speak({
+        action: 'care_sugar_ok',
+        facts: { elderName: this.elder },
+        fallback,
+        intent: 'CARE_SUGAR_SKIP',
+      });
     }
     const state = lowConfidence ? 'unclear' : assessRecovery(text);
     if (state === 'better') {
       this.phase = null;
-      this.rec.episode('better', `Felt better after ${symptomLabel(this.symptom)}`);
+      this.rec.episode('better', `Felt better after ${symptomLabel(this.symptom)}`, { data: { value: this.symptom, said: text } });
       this.rec.decision({ heard: text, route: 'reflex', intent: 'FEELS_BETTER', chosen: 'Note it in the daily summary' });
-      return this.host.say(this.kn ? `ತುಂಬಾ ಒಳ್ಳೆಯದು, ${this.elder}. ವಿಶ್ರಾಂತಿ ತೆಗೆದುಕೊಳ್ಳಿ.` : `Bahut accha, ${this.elder}. Aaraam kijiyega.`);
+      const fallback = this.kn
+        ? `ತುಂಬಾ ಒಳ್ಳೆಯದು, ${this.elderSpoken}. ವಿಶ್ರಾಂತಿ ತೆಗೆದುಕೊಳ್ಳಿ.`
+        : this.en
+          ? `Very good, ${this.elderSpoken}. Please take rest.`
+          : `बहुत अच्छा, ${this.elderSpoken}। आराम कीजिएगा।`;
+      return this.speak({
+        action: 'care_better',
+        facts: { elderName: this.elder, symptom: this.symptom },
+        fallback,
+        intent: 'CARE_BETTER',
+      });
     }
-    if (state === 'unclear' && this.retries++ === 0) return this.host.say(this.lastLine, { slow: true });
+    if (state === 'unclear' && this.retries++ === 0) {
+      return this.speak({
+        action: 'repeat_last',
+        facts: { repeatContent: this.lastLine },
+        fallback: this.lastLine,
+        opts: { slow: true },
+        require: (r) => /[?？]/.test(r),
+        intent: 'CARE_REPEAT',
+      });
+    }
     this.phase = null;
-    this.watch(detectDistress(text)?.symptom ?? this.symptom, text);
+    const nextSymptom = detectDistress(text)?.symptom ?? this.symptom;
+    this.rec.episode('note', `Still feeling ${symptomLabel(nextSymptom)}: "${text}"`, { salience: 0.7, data: { key: 'mood.worse', value: nextSymptom, said: text } });
+    this.watch(nextSymptom, text);
   }
 
   silence(): void {
     if (!this.phase) return;
     if (this.phase === 'sugar') { this.phase = null; return; }
-    if (this.retries++ === 0) return this.host.say(this.lastLine, { slow: true });
+    if (this.retries++ === 0) {
+      return this.speak({
+        action: 'repeat_last',
+        facts: { repeatContent: this.lastLine },
+        fallback: this.lastLine,
+        opts: { slow: true },
+        require: (r) => /[?？]/.test(r),
+        intent: 'CARE_REPEAT',
+      });
+    }
     this.phase = null;
     this.emergency([this.symptom, 'silence'], '(no reply)');
   }
@@ -157,10 +314,27 @@ export class Care {
     this.host.setDistressContext();
     this.symptom = symptom;
     this.severity = 'mild';
-    this.ask('checkback', this.kn ? `ಈಗ ಹೇಗನಿಸುತ್ತಿದೆ, ${this.elder}?` : `Ab kaisa lag raha hai, ${this.elder}?`);
+    let prompt: string;
+    if (this.kn) {
+      const lead = CHECKBACK_KN[symptom];
+      prompt = lead ? `${lead}, ಈಗ ಹೇಗನಿಸುತ್ತಿದೆ, ${this.elderSpoken}?` : `ಈಗ ಹೇಗನಿಸುತ್ತಿದೆ, ${this.elderSpoken}?`;
+    } else if (this.en) {
+      const rest = CHECKBACK_EN[symptom] ?? (symptom ? `earlier you mentioned ${symptom} — how are you feeling now?` : 'how are you feeling now?');
+      prompt = `${this.elderSpoken}, ${rest}`;
+    } else {
+      prompt = CHECKBACK_HI[symptom] ?? (symptom ? `${this.elderSpoken}, पहले आपकी तबीयत ठीक नहीं थी, अब कैसा लग रहा है?` : `${this.elderSpoken}, अब कैसा लग रहा है?`);
+    }
+    this.ask('checkback', {
+      action: 'care_checkback',
+      facts: { elderName: this.elder, topic: symptomLabel(symptom) || 'how you are feeling' },
+      fallback: prompt,
+      require: (r) => /[?？]/.test(r),
+      timeoutMs: 3_000,
+      intent: 'CARE_CHECKBACK',
+    });
   }
 
-  watch(symptom: string, heard: string, detail = ''): void {
+  watch(symptom: string, heard: string, detail = '', speak = true): void {
     if (this.level === 'emergency') return;
     this.setLevel('watch');
     const alert = this.rec.alert('watch', `${this.host.p.elder.name} needs attention`, `${this.host.p.elder.name} reports ${symptomLabel(symptom)}. ${detail ? `${detail} ` : ''}Please call her and acknowledge this alert.`);
@@ -169,7 +343,15 @@ export class Care {
       heard, route: 'reflex', intent: 'WATCH', guardrails: guard('alert_family', []).checks, contacted: [this.family],
       options: ['Alert family', 'Call guardian'], chosen: `Alert the family; call the guardian if not acknowledged in ${WATCH_ACK_MIN} minutes`,
     });
-    this.host.say(this.kn ? `ನಾನು ${this.family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : `Main ${this.family} ko khabar kar rahi hoon.`);
+    if (!speak) return;
+    const fallback = this.kn ? `ನಾನು ${this.family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am letting ${this.family} know.` : `मैं ${this.family} को खबर कर रही हूँ।`;
+    this.speak({
+      action: 'care_watch',
+      facts: { elderName: this.elder, familyName: this.family, symptom },
+      fallback,
+      require: (r) => hasFamilyMentioned(r, this.family),
+      intent: 'CARE_WATCH',
+    });
   }
 
   /** The family did not acknowledge a watch alert in time. */

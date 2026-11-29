@@ -58,4 +58,7 @@ export const WORDS: Array<[string, string]> = [
   ['साइड', 'side'], ['इफेक्ट', 'effect'], ['इफ़ेक्ट', 'effect'], ['ओवरडोज', 'overdose'], ['ओवरडोज़', 'overdose'],
   ['नॉर्मल', 'normal'], ['प्रेशर', 'pressure'], ['रीडिंग', 'reading'], ['ब्लड', 'blood'], ['हाई', 'high'], ['लो', 'low'],
   ['सकती', 'sakti'], ['सकता', 'sakta'], ['सकते', 'sakte'], ['मेरा', 'mera'], ['मेरी', 'meri'],
+  ['लाल', 'laal'], ['नीली', 'neeli'], ['हरी', 'hari'], ['दादी', 'dadi'], ['नानी', 'nani'],
+  ['पच्चीस', 'pachees'], ['पैंतालीस', 'paitalees'], ['मिनटों', 'minute'], ['मिनिट', 'minute'], ['घंटों', 'ghante'],
+  ['उठने', 'uthne'], ['पूजा', 'pooja'], ['सोने', 'sone'], ['पहले', 'pehle'],
 ];

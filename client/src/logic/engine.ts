@@ -1,12 +1,12 @@
 import type { Db } from '../store/db';
-import type { Anchor, Approval, ApprovalPayload, Consult, ConsultChoice, ConsultKind, Dose, HealthFieldKey, MemorySource, ProtectedItem, TranscriptLine } from '../store/types';
+import type { Anchor, Approval, ApprovalPayload, Consult, ConsultChoice, ConsultKind, Dose, HealthFieldKey, MemorySource, ProtectedItem, Task, TranscriptLine } from '../store/types';
 import { canRemindNow, deadline, FOLLOW_UP_MIN, isHighRisk, isMedicalQuestion } from './dosePolicy';
 import { FOLLOW_UP_MS, stripWakeWord } from '../voice/listeningLoop';
 import type { Utterance } from '../voice/recognizer';
 import type { SayOptions } from '../voice/speaker';
-import { runAgentLoop, type AgentLoopOutcome } from './agent';
-import { Care } from './care';
-import { buildRequest, vetReply, type LlmCall, type LlmResponse } from './deliberate';
+import { hasFamilyMentioned, hasMedicineInHerWords, hasMinutesMentioned, hasQuestionPrompt, runAgentLoop, type AgentLoopOutcome } from './agent';
+import { Care, type PhrasePrompt } from './care';
+import { AGENT_TIMEOUT_MS, buildRequest, MAX_AGENT_STEPS, PROACTIVE_TIMEOUT_MS, vetReply, type BuildRequestExtra, type LlmCall, type LlmResponse } from './deliberate';
 import { cleanName, consolidate, findUsedName, learningDay, LEARNING_DAYS, parseNameStatement, type BeliefChange } from './consolidation';
 import { detectBpReading, detectElderHealthChange, isAskingAllowedFoods, syncHealthBeliefs } from './healthMemory';
 import type { PhotoExtraction } from './photoRead';
@@ -14,23 +14,39 @@ import { checkQuestion, parseTimeAnswer, questionBank, recheckDays, type Questio
 import { worstDistress } from './distress';
 import { CHECKBACK_MIN } from './escalation';
 import { allPassed, checkCombination, checkDoseStatus, checkSuggestion, guard } from './guardrails';
-import { anchorPhrase, describePill, FINAL_STATES, LOW_STOCK, PURPOSE_LABEL, PURPOSE_LABEL_KN, startCall, transition, type Call, type CallDose, type CallEffect, type CallEvent } from './doseCall';
+import { anchorPhrase, describePill, FINAL_STATES, LOW_STOCK, PURPOSE_LABEL_EN, PURPOSE_LABEL_HI, PURPOSE_LABEL_KN, startCall, transition, type Call, type CallDose, type CallEffect, type CallEvent } from './doseCall';
 import { extractPurpose, matchIntent, NEGATED_TAKEN, parseYesNo } from './intents';
-import { findPhrase, normalize, parseNumber } from './normalize';
+import { findPhrase, normalize, parseNumber, toDevanagari } from './normalize';
 import { newId, Records } from './records';
 import { ANCHORS, parseRoutine, planRoutineShift, withReminder } from './routine';
 import { dailySummary } from './summary';
 import { dueDoses, dueTasks, expiredDoses, RING_AGAIN_MIN, stockLeft, syncDoses } from './scheduler';
 import { clockText, dateKey, DAY, hhmm, MINUTE, minutesOf, partOfDay } from './time';
+import { buildTodayContext } from './today';
 
 export const REPLY_TIMEOUT_MS = 8_000;
 const RING_TIMEOUT_MS = 30_000;
-export const FALLBACK_LINE = 'Main samajh nahi paayi. Kya aap dawai ke baare mein pooch rahi hain?';
+export const FALLBACK_LINE = 'मैं समझ नहीं पाई। क्या आप दवाई के बारे में पूछ रही हैं?';
+export const FALLBACK_LINE_EN = "I didn't quite catch that. Are you asking about your medicine?";
 export const FALLBACK_LINE_KN = 'ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ. ನೀವು ಮಾತ್ರೆಯ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಾ?';
 const CONSULT_OPTIONS: Record<ConsultKind, ConsultChoice[]> = {
   unsure: ['skip', 'take_now', 'will_call'], late: ['skip', 'take_now', 'will_call'], record_conflict: ['skip', 'take_now', 'will_call'],
   question: ['will_call'], blocked: ['will_call'],
 };
+
+function isSafeConsultReply(reply: string): boolean {
+  const norm = normalize(reply);
+  const lower = reply.toLowerCase();
+  return !(
+    /\b(haan|yes|nahi|no)\b[,!.\s]+(aap|you|it|this|that|take|eat|drink|stop|skip|safe|fine|ok|okay|normal|le|kha|pi|mat)\b/.test(norm) ||
+    /\b(it is|it's|this is|that is|that's)\s+(?:completely\s+|totally\s+|perfectly\s+|very\s+)?(safe|unsafe|fine|ok|okay|normal|abnormal|high|low|harmful|dangerous|harmless|allowed|not safe|not allowed|not normal)\b/.test(lower) ||
+    /\b(you\s+(?:should|can|may|could|must|need\s+to|do\s+not|don't|shouldn't|cannot|can't)|please)\s+(?:not\s+|never\s+|avoid\s+)?(take|taking|eat|eating|drink|drinking|stop|stopping|skip|skipping|avoid|continue)\b/.test(lower) ||
+    /\b(side effects?|reaction|overdose|dosage|empty stomach|with food|before food|after food|before meals?|after meals?|with meals?)\b/.test(lower) ||
+    /\b(le\s+(?:sakti|sakta|sakte|lijiye|lo|lena|len|leni chahiye)|kha\s+(?:sakti|sakta|sakte|lijiye|lo|khana)|pi\s+(?:sakti|sakta|sakte|pijiye|piyo)|band\s+kar|mat\s+(?:lijiye|lo|khao|khaiye|piyo|pijiye)|chhod\s+(?:do|dijiye))\b/.test(norm) ||
+    /\b(surakshit|nuksaan|nuksan|khatarnak|khali pet|khaali pet|khaane ke baad|khaane se pehle)\b/.test(norm) ||
+    /(?:ತೆಗೆದುಕೊಳ್ಳಬಹುದು|ತಗೊಳ್ಳಬಹುದು|ತಿನ್ನಬಹುದು|ಕುಡಿಯಬಹುದು|ನಿಲ್ಲಿಸಿ|ತೆಗೆದುಕೊಳ್ಳಬೇಡಿ|ತಗೋಬೇಡಿ|ತಿನ್ನಬೇಡಿ|ಖಾಲಿ ಹೊಟ್ಟೆ|ಊಟದ ನಂತರ|ಊಟಕ್ಕೆ ಮುಂಚೆ|ನಾರ್ಮಲ್|ಸುರಕ್ಷಿತ|ಅಡ್ಡಪರಿಣಾಮ)/.test(norm)
+  );
+}
 
 export interface Voice { say(text: string, opts?: SayOptions): void; stop(): void }
 
@@ -64,14 +80,63 @@ export class Saathi {
     this.rec = new Records(db, realNow);
     const engine = this;
     this.care = new Care({
-      get p() { return engine.p; }, rec: this.rec, say: (t, o) => this.say(t, o), setDistressContext: () => { this.context = 'distress'; },
+      get p() { return engine.p; },
+      rec: this.rec,
+      say: (t, o) => this.say(t, o),
+      sayAi: (spec) => this.sayAi(spec),
+      setDistressContext: () => { this.context = 'distress'; },
     }, realNow);
     this.sync();
+    this.restoreActiveCall();
     this.recoverInterruptedCall();
   }
 
-  /** If the page was reloaded during a call, ring those doses again. */
+  /** Restore an unfinished dose call saved before a page refresh. */
+  private restoreActiveCall(): void {
+    const saved = this.db.get('state').activeCall;
+    if (!saved || FINAL_STATES.includes(saved.call.state)) return;
+    const doses = this.db.get('dose');
+    const remaining = saved.call.doses.slice(saved.call.index);
+    const activeDose = saved.call.doses[saved.call.index];
+    const valid = saved.call.state === 'STOCK_ASK'
+      ? Boolean(activeDose && doses.some((d) => d.id === activeDose.doseId))
+      : remaining.some((r) => doses.find((d) => d.id === r.doseId)?.status === 'pending');
+    if (!valid) {
+      this.db.update('state', (s) => { s.activeCall = null; });
+      return;
+    }
+    this.call = saved.call;
+    this.ringStarted = {
+      sim: saved.ringStarted.sim,
+      real: saved.call.state === 'RINGING' ? this.realNow() : saved.ringStarted.real,
+    };
+    this.lastLine = saved.lastLine ?? saved.call.lastLine ?? '';
+    this.lastHeard = saved.lastHeard ?? '';
+    this.heardFor = saved.heardFor ?? '';
+    this.context = 'dose';
+  }
+
+  /** Persist or clear unfinished call state so it survives a page refresh. */
+  private setCall(next: Call | null): void {
+    this.call = next;
+    const activeCall = next && !FINAL_STATES.includes(next.state)
+      ? {
+        call: structuredClone(next),
+        ringStarted: { ...this.ringStarted },
+        ...(this.lastLine ? { lastLine: this.lastLine } : {}),
+        ...(this.lastHeard ? { lastHeard: this.lastHeard } : {}),
+        ...(this.heardFor ? { heardFor: this.heardFor } : {}),
+      }
+      : null;
+    const prev = this.db.get('state').activeCall ?? null;
+    if (JSON.stringify(prev) !== JSON.stringify(activeCall)) {
+      this.db.update('state', (s) => { s.activeCall = activeCall; });
+    }
+  }
+
+  /** If the page was reloaded during a call without activeCall saved, ring those doses again. */
   private recoverInterruptedCall(): void {
+    if (this.call) return;
     const waiting = new Set(this.db.get('task').filter((t) => !t.done).map((t) => t.doseId));
     for (const d of this.db.get('dose')) {
       if (d.status === 'pending' && d.rung && !waiting.has(d.id)) this.rec.task({ kind: 'ring_again', due: this.now(), doseId: d.id });
@@ -109,7 +174,170 @@ export class Saathi {
     this.voice.say(text, { lang: this.p.elder.language, ...opts });
   }
   private get kn(): boolean { return this.p.elder.language === 'kn-IN'; }
+  private get en(): boolean { return this.p.elder.language === 'en-IN'; }
+  private get elderSpoken(): string { return this.kn || this.en ? this.p.elder.addressAs : toDevanagari(this.p.elder.addressAs); }
+  private fallbackLine(): string { return this.kn ? FALLBACK_LINE_KN : this.en ? FALLBACK_LINE_EN : FALLBACK_LINE; }
   private aiEnabled(): boolean { return Boolean(this.llm && this.aiStatus !== 'key_not_set'); }
+
+  private buildAgentReq(text: string, extra: BuildRequestExtra = {}) {
+    return buildRequest(this.p, this.db.get('belief'), this.db.get('transcript'), text, {
+      alertLevel: this.alertLevel,
+      learningDay: this.learningDay,
+      doses: this.db.get('dose'),
+      tasks: this.db.get('task'),
+      episodes: this.db.get('episode'),
+      consults: this.db.get('consult'),
+      summaries: this.db.get('summary'),
+      now: this.now(),
+      ...extra,
+    });
+  }
+
+  /**
+   * Phrase a code-decided action through the AI (when key is set and not emergency),
+   * vetting with guardrails and required-content checks, falling back to `spec.fallback`.
+   */
+  private sayAi(spec: PhrasePrompt & { text?: string; heard?: string; skipAi?: boolean }): void {
+    const budgetExhausted = this.turnAiFailed || this.turnAiCalls >= MAX_AGENT_STEPS || Boolean(spec.skipAi);
+    if (this.alertLevel === 'emergency' || !this.aiEnabled() || budgetExhausted) {
+      this.say(spec.fallback, spec.opts);
+      if (this.call && !FINAL_STATES.includes(this.call.state)) {
+        this.call.lastLine = spec.fallback;
+        this.setCall(this.call);
+      }
+      if (this.llm && this.alertLevel !== 'emergency' && !budgetExhausted) {
+        this.rec.decision({
+          heard: spec.heard ?? spec.text ?? spec.action,
+          route: 'habit',
+          intent: spec.intent ?? spec.action.toUpperCase(),
+          chosen: `Scripted fallback (key_not_set): ${spec.fallback}`,
+        });
+      }
+      return;
+    }
+
+    const turn = this.turn;
+    const timeoutMs = spec.timeoutMs ?? PROACTIVE_TIMEOUT_MS;
+    this.thinking = true;
+    this.turnAiCalls++;
+    const activeCall = this.call;
+    const activeDose = activeCall ? activeCall.doses[activeCall.index] : undefined;
+    const callExtra = activeCall && activeDose
+      ? {
+        state: activeCall.state,
+        doseId: activeDose.doseId,
+        medicineId: activeDose.medicineId,
+        medicineName: this.medName(activeDose.medicineId),
+        unit: activeDose.unit,
+        partOfDay: activeDose.partOfDay,
+        notTaken: activeCall.notTaken,
+        boxChecked: activeCall.boxChecked,
+        followUp: activeDose.followUp,
+        callbacks: activeDose.callbacks,
+        followUps: activeDose.followUps,
+        stock: activeDose.stock,
+      }
+      : undefined;
+
+    const req = this.buildAgentReq(spec.text ?? `Phrase ${spec.action}`, {
+      call: callExtra,
+      question: this.question ? { key: this.question.key, text: this.question.text } : undefined,
+      phrase: { action: spec.action, facts: spec.facts },
+    });
+
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    let checkTimer: ReturnType<typeof setTimeout> | undefined;
+    const run = Promise.race([
+      this.llm!(req, { signal: controller.signal }).catch((): LlmResponse => ({ status: 'error' })),
+      new Promise<LlmResponse>((resolve) => {
+        checkTimer = setTimeout(() => resolve({ status: 'error' }), timeoutMs + 5);
+        controller.signal.addEventListener('abort', () => { clearTimeout(checkTimer); resolve({ status: 'error' }); }, { once: true });
+      }),
+    ]).finally(() => {
+      if (checkTimer !== undefined) clearTimeout(checkTimer);
+    });
+
+    void run.then((res) => {
+      clearTimeout(timer);
+      // Drop stale AI line if something newer happened (new utterance, end, or emergency).
+      if (this.turn !== turn || this.alertLevel === 'emergency') {
+        if (this.turn === turn) this.thinking = false;
+        return;
+      }
+      this.thinking = false;
+      this.turnOpen = false;
+
+      let chosenLine = spec.fallback;
+      let route: 'deliberate' | 'habit' = 'habit';
+      let reason = 'scripted fallback';
+      let checks = [] as ReturnType<typeof vetReply>['checks'];
+
+      if (!res || typeof res !== 'object') {
+        reason = 'invalid_output';
+      } else if (res.status === 'key_not_set') {
+        this.aiStatus = 'key_not_set';
+        reason = 'key_not_set';
+      } else if (timedOut) {
+        reason = `timeout (${timeoutMs}ms)`;
+      } else if (res.status !== 'ok' || typeof res.reply !== 'string') {
+        reason = 'invalid_output';
+      } else {
+        const candidate = res.reply.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!candidate) {
+          reason = 'empty_output';
+        } else {
+          const vetted = vetReply({ status: 'ok', reply: candidate }, this.p);
+          checks = vetted.checks;
+          if (!vetted.allowed) {
+            reason = 'guardrail_rejected';
+            this.rec.alert('info', 'An AI reply was blocked', `Saathi did not say: "${candidate}". ${vetted.checks.filter((c) => !c.passed).map((c) => c.detail).join('; ')}`);
+          } else if (spec.require && !spec.require(candidate)) {
+            reason = 'missing_required_content';
+            checks = [...checks, { rule: 'Keeps required content', passed: false, detail: 'Omitted required facts; used scripted fallback' }];
+          } else {
+            chosenLine = candidate;
+            route = 'deliberate';
+            reason = 'ai_worded';
+          }
+        }
+      }
+
+      this.say(chosenLine, spec.opts);
+      if (this.call && !FINAL_STATES.includes(this.call.state)) {
+        this.call.lastLine = chosenLine;
+        this.setCall(this.call);
+      }
+      this.rec.decision({
+        heard: spec.heard ?? spec.text ?? spec.action,
+        route,
+        intent: spec.intent ?? spec.action.toUpperCase(),
+        guardrails: checks,
+        options: ['Use AI wording', 'Fall back to scripted line'],
+        chosen: route === 'deliberate' ? `AI-worded: ${chosenLine}` : `Scripted fallback (${reason}): ${chosenLine}`,
+      });
+      this.emit();
+    });
+  }
+
+  /** Greeting when voice is enabled from the elder screen. */
+  greetOnVoiceEnable(): void {
+    if (this.call || this.care.phase) return;
+    this.newTurn();
+    this.context = 'chat';
+    const fallback = this.kn ? `ನಮಸ್ಕಾರ ${this.elderSpoken}.` : `Namaste ${this.elderSpoken}.`;
+    this.sayAi({
+      action: 'voice_enable_greeting',
+      facts: { elderName: this.p.elder.addressAs },
+      fallback,
+      intent: 'GREETING',
+    });
+  }
 
   private isDoseLowConfidence(u: Utterance, text: string): boolean {
     const intent = matchIntent(text);
@@ -121,7 +349,18 @@ export class Saathi {
   private heardFor = '';
   /** true while one reply is being built up from several sentences */
   private turnOpen = false;
-  private newTurn(): void { this.turn++; this.turnOpen = false; this.note = ''; }
+  private turnAiCalls = 0;
+  private turnAiFailed = false;
+  private newTurn(preserveBudget = false): void {
+    this.turn++;
+    this.turnOpen = false;
+    this.note = '';
+    this.thinking = false;
+    if (!preserveBudget) {
+      this.turnAiCalls = 0;
+      this.turnAiFailed = false;
+    }
+  }
 
   // ---------- clock ----------
   sync(): void {
@@ -144,7 +383,7 @@ export class Saathi {
     const now = this.now();
     if (this.call && this.ringing && (now - this.ringStarted.sim >= RING_AGAIN_MIN * MINUTE || this.realNow() - this.ringStarted.real >= RING_TIMEOUT_MS)) {
       this.unanswered(this.call.doses.map((d) => d.doseId));
-      this.call = null;
+      this.setCall(null);
       this.emit();
     }
     for (const d of expiredDoses(this.db.get('dose'), this.db.get('task'), now)) this.markMissed(d.id, 'The time passed without a reminder being answered');
@@ -156,9 +395,13 @@ export class Saathi {
       const ids = new Set(tasks.map((t) => t.id));
       this.rec.finishTasks((t) => ids.has(t.id));
       const followUps = new Set(tasks.filter((t) => t.kind === 'follow_up').map((t) => t.doseId));
+      const promises = new Map<string, Task>();
+      for (const t of tasks) {
+        if (t.doseId && (t.kind === 'callback' || t.kind === 'follow_up')) promises.set(t.doseId, t);
+      }
       const doses = this.db.get('dose').filter((d) => d.status === 'pending' && tasks.some((t) => t.doseId === d.id));
       const kind = followUps.size ? '10-minute check' : 'Callback';
-      if (doses.length) return this.ring(doses, `${kind} due at ${clockText(now)}`, followUps);
+      if (doses.length) return this.ring(doses, `${kind} due at ${clockText(now)}`, followUps, promises);
     }
     const due = dueDoses(this.db.get('dose'), now);
     if (due.length) this.ring(due, `Clock reached ${clockText(due[0].scheduled)}`);
@@ -181,7 +424,7 @@ export class Saathi {
   }
 
   acknowledgeAlert(id: string): void { this.care.acknowledge(id); this.emit(); }
-  resolveEmergency(): void { this.voice.stop(); this.care.resolve(); this.emit(); }
+  resolveEmergency(): void { this.voice.stop(); this.newTurn(); this.care.resolve(); this.emit(); }
 
   /** Any comfort suggestion that doesn't come from the plan itself must pass here. */
   suggest(text: string, heard = text, route: 'habit' | 'deliberate' = 'habit'): boolean {
@@ -202,19 +445,23 @@ export class Saathi {
   }
 
   // ---------- dose call ----------
-  private callDose(d: Dose, followUp = false): CallDose {
+  private callDose(d: Dose, followUp = false, promise?: Task): CallDose {
     const med = this.p.medicines.find((m) => m.id === d.medicineId)!;
     const slot = med.schedule.find((s) => s.time === d.slot);
     const learned = this.db.get('belief').find((b) => b.key === `name.${med.id}`)?.value;
+    const promised = promise && (promise.kind === 'callback' || promise.kind === 'follow_up')
+      ? { kind: promise.kind, minutes: promise.promisedMin, at: promise.promisedAt, said: promise.said }
+      : undefined;
     return {
       doseId: d.id, medicineId: med.id, name: learned ?? med.description, anchorPhrase: anchorPhrase(slot?.anchor ?? '', this.p.elder.language),
       unit: med.unit, partOfDay: partOfDay(d.slot), callbacks: d.callbacks,
       stock: stockLeft(med, this.db.get('stock').find((s) => s.medicineId === med.id), this.db.get('dose')),
       deadline: deadline(med, d), highRisk: isHighRisk(med), followUp, followUps: d.followUps ?? 0,
+      ...(promised ? { promised } : {}),
     };
   }
 
-  ring(doses: Dose[], reason: string, followUps = new Set<string | undefined>()): void {
+  ring(doses: Dose[], reason: string, followUps = new Set<string | undefined>(), promises = new Map<string, Task>()): void {
     if (this.call || this.alertLevel === 'emergency') return;
     doses = doses.filter((d) => this.p.medicines.some((m) => m.id === d.medicineId));
     const safe = doses.filter((d) => this.safeToRemind(d, doses));
@@ -222,15 +469,17 @@ export class Saathi {
     doses = safe;
     const ids = new Set(doses.map((d) => d.id));
     this.db.update('dose', (all) => all.map((d) => (ids.has(d.id) ? { ...d, rung: true, status: 'pending' } : d)));
-    const callDoses = doses.map((d) => this.callDose(this.db.get('dose').find((x) => x.id === d.id)!, followUps.has(d.id)));
-    this.call = startCall(callDoses);
+    const callDoses = doses.map((d) => this.callDose(this.db.get('dose').find((x) => x.id === d.id)!, followUps.has(d.id), promises.get(d.id)));
     this.question = null;
+    this.newTurn();
     this.ringStarted = { sim: this.now(), real: this.realNow() };
     this.context = 'dose';
     this.note = '';
     this.lastLine = '';
     this.lastHeard = '';
+    this.heardFor = '';
     this.turnOpen = false;
+    this.setCall(startCall(callDoses));
     this.rec.decision({
       heard: reason, route: 'habit', intent: 'REMINDER',
       chosen: `Ring a dose call for ${callDoses.map((d) => this.medName(d.medicineId)).join(', ')}`,
@@ -242,7 +491,7 @@ export class Saathi {
   // ---------- routine shifts and approvals ----------
   /** A routine time was logged. `standing` changes every day; otherwise only today. */
   logRoutine(anchor: Anchor, time: string, heard = `${anchor} at ${time}`, standing = false): void {
-    if (!standing) this.rec.episode('routine', `${anchor} at ${time}`, { data: { key: `routine.${anchor}`, value: time } });
+    if (!standing) this.rec.episode('routine', `${anchor} at ${time}`, { data: { key: `routine.${anchor}`, value: time, said: heard } });
     this.applyRoutine(anchor, time, heard, standing);
     this.emit();
   }
@@ -401,7 +650,7 @@ export class Saathi {
   get learningDay(): number { return learningDay(this.db.get('state').learningStart, dateKey(this.now())); }
 
   private noteName(medicineId: string, name: string, explicit: boolean, heard: string): void {
-    this.rec.episode('med_name', `Called the ${this.medName(medicineId)} medicine "${name}": "${heard}"`, { data: { key: `name.${medicineId}`, value: name, explicit } });
+    this.rec.episode('med_name', `Called the ${this.medName(medicineId)} medicine "${name}": "${heard}"`, { data: { key: `name.${medicineId}`, value: name, explicit, said: heard } });
   }
 
   private askLearningQuestion(): void {
@@ -412,7 +661,22 @@ export class Saathi {
     this.db.update('state', (s) => { s.learnIndex++; });
     this.question = { ...bank[learnIndex % bank.length] };
     this.context = 'dose';
-    this.say(this.question.text);
+    if (this.turnOpen) this.newTurn(true);
+    const [kind, id] = this.question.key.split('.');
+    const med = kind === 'name' ? this.p.medicines.find((m) => m.id === id) : undefined;
+    this.sayAi({
+      action: 'learning_question',
+      facts: {
+        elderName: this.p.elder.addressAs,
+        questionKey: this.question.key,
+        questionText: this.question.text,
+        ...(med ? { medicineName: med.name, medicineDescription: med.description, unit: med.unit } : { anchor: id }),
+      },
+      fallback: this.question.text,
+      require: (r) => /[?？]/.test(r),
+      timeoutMs: PROACTIVE_TIMEOUT_MS,
+      intent: 'LEARNING_QUESTION',
+    });
   }
 
   /** After the learning week: re-check one belief that is due, at 1, 3, 7, 14 and then every 30 days. */
@@ -423,7 +687,15 @@ export class Saathi {
     if (!due) return;
     this.question = due;
     this.context = 'dose';
-    this.say(due.text);
+    if (this.turnOpen) this.newTurn(true);
+    this.sayAi({
+      action: 'belief_check',
+      facts: { elderName: this.p.elder.addressAs, questionKey: due.key, questionText: due.text },
+      fallback: due.text,
+      require: (r) => /[?？]/.test(r),
+      timeoutMs: PROACTIVE_TIMEOUT_MS,
+      intent: 'BELIEF_CHECK_ASK',
+    });
   }
 
   private answerBeliefCheck(key: string, text: string, lowConfidence: boolean): void {
@@ -441,12 +713,26 @@ export class Saathi {
     });
     // "No" leads straight to the open question, so she can give the right answer.
     const open = yesNo === 'no' ? questionBank(this.p.medicines, this.p.elder.language).find((q) => q.key === key) : undefined;
-    if (open) { this.question = { ...open }; return this.say(open.text); }
-    this.say(
-      yesNo === 'yes'
-        ? (this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : 'Theek hai, dhanyavaad.')
-        : (this.kn ? `ಪರವಾಗಿಲ್ಲ, ${this.p.elder.addressAs}.` : `Koi baat nahi, ${this.p.elder.addressAs}.`),
-    );
+    if (open) {
+      this.question = { ...open };
+      return this.sayAi({
+        action: 'learning_question',
+        facts: { elderName: this.p.elder.addressAs, questionKey: open.key, questionText: open.text },
+        fallback: open.text,
+        require: (r) => /[?？]/.test(r),
+        intent: 'LEARNING_QUESTION',
+      });
+    }
+    const fallback = yesNo === 'yes'
+      ? (this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : this.en ? 'Okay, thank you.' : 'ठीक है, धन्यवाद।')
+      : (this.kn ? `ಪರವಾಗಿಲ್ಲ, ${this.elderSpoken}.` : this.en ? `No problem, ${this.elderSpoken}.` : `कोई बात नहीं, ${this.elderSpoken}।`);
+    this.sayAi({
+      action: 'question_ack',
+      facts: { elderName: this.p.elder.addressAs, confirmed: yesNo === 'yes' },
+      fallback,
+      text,
+      intent: 'BELIEF_CHECK_ACK',
+    });
   }
 
   private answerQuestion(text: string, lowConfidence: boolean): void {
@@ -456,8 +742,24 @@ export class Saathi {
     const [kind, id] = q.key.split('.');
     const time = kind === 'routine' && !lowConfidence ? parseTimeAnswer(text, id as Anchor) : null;
     const name = kind === 'name' && !lowConfidence ? parseNameStatement(text)?.name ?? cleanName(text) : null;
-    if (!time && !name) return this.say(this.kn ? `ಪರವಾಗಿಲ್ಲ, ${this.p.elder.addressAs}.` : `Koi baat nahi, ${this.p.elder.addressAs}.`);
-    this.say(this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : 'Theek hai, dhanyavaad.');
+    if (!time && !name) {
+      const fallback = this.kn ? `ಪರವಾಗಿಲ್ಲ, ${this.elderSpoken}.` : this.en ? `No problem, ${this.elderSpoken}.` : `कोई बात नहीं, ${this.elderSpoken}।`;
+      return this.sayAi({
+        action: 'question_ack',
+        facts: { elderName: this.p.elder.addressAs, understood: false },
+        fallback,
+        text,
+        intent: 'QUESTION_ACK',
+      });
+    }
+    const fallback = this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : this.en ? 'Okay, thank you.' : 'ठीक है, धन्यवाद।';
+    this.sayAi({
+      action: 'question_ack',
+      facts: { elderName: this.p.elder.addressAs, understood: true, ...(time ? { routine: id, time } : {}), ...(name ? { medicineName: name } : {}) },
+      fallback,
+      text,
+      intent: 'QUESTION_ACK',
+    });
     if (time) this.logRoutine(id as Anchor, time, text);
     if (name) this.noteName(id, name, true, text);
   }
@@ -558,10 +860,55 @@ export class Saathi {
     if (this.ringing) {
       const ids = new Set(this.call!.doses.map((d) => d.doseId));
       this.db.update('dose', (all) => all.map((d) => (ids.has(d.id) ? { ...d, attempts: d.attempts + 1 } : d)));
-      this.dispatch({ type: 'answer' }, '');
+      if (!this.aiEnabled()) {
+        this.dispatch({ type: 'answer' }, '');
+      } else {
+        const p = this.p;
+        const { call, effects } = transition(this.call!, { type: 'answer' }, {
+          elder: p.elder.addressAs, familyName: p.contacts.family.name, canTakePhotos: p.elder.canTakePhotos, medicines: p.medicines, now: this.now(), language: p.elder.language,
+        });
+        this.setCall(call);
+        const dose = call.doses[call.index];
+        const learned = dose ? this.db.get('belief').find((b) => b.key === `name.${dose.medicineId}`)?.value : undefined;
+        const med = dose ? p.medicines.find((m) => m.id === dose.medicineId) : undefined;
+        const medWords = learned ?? med?.description ?? dose?.name ?? '';
+        const sayLines = effects.filter((e): e is Extract<CallEffect, { type: 'say' }> => e.type === 'say').map((e) => e.text);
+        const isPromise = Boolean(dose?.promised || dose?.followUp || (dose?.callbacks ?? 0) > 0);
+        const fallback = isPromise ? (sayLines.at(-1) ?? '') : sayLines.join(' ');
+        const action = dose?.promised?.kind === 'callback' || (dose?.callbacks ?? 0) > 0
+          ? 'callback_reminder'
+          : dose?.followUp
+            ? 'follow_up_reminder'
+            : 'ring_greeting_reminder';
+        this.sayAi({
+          action,
+          facts: {
+            elderName: p.elder.addressAs,
+            medicineInHerWords: dose?.name ?? medWords,
+            anchorPhrase: dose?.anchorPhrase ?? '',
+            unit: dose?.unit ?? 'goli',
+            partOfDay: dose?.partOfDay ?? '',
+            ...(dose?.promised ? { promised: dose.promised } : {}),
+            callbacks: dose?.callbacks ?? 0,
+            followUp: dose?.followUp ?? false,
+          },
+          fallback,
+          require: (r) => (!medWords || hasMedicineInHerWords(r, medWords))
+            && hasQuestionPrompt(r)
+            && (!dose?.promised?.minutes || hasMinutesMentioned(r, dose.promised.minutes)),
+          timeoutMs: PROACTIVE_TIMEOUT_MS,
+          intent: 'REMINDER_GREETING',
+        });
+      }
     } else if (!this.call && !this.care.phase) {
       this.openConversation();
-      this.say(this.kn ? `ಹೇಳಿ ${this.p.elder.addressAs}.` : `Haan ${this.p.elder.addressAs}, boliye.`);
+      const fallback = this.kn ? `ಹೇಳಿ ${this.elderSpoken}.` : this.en ? `Yes ${this.elderSpoken}, please tell me.` : `हाँ ${this.elderSpoken}, बोलिए।`;
+      this.sayAi({
+        action: 'open_greeting',
+        facts: { elderName: this.p.elder.addressAs },
+        fallback,
+        intent: 'OPEN_GREETING',
+      });
     }
     this.emit();
   }
@@ -569,7 +916,8 @@ export class Saathi {
   /** Drop everything in progress, e.g. before the data is replaced. */
   forget(): void {
     this.voice.stop();
-    this.call = null;
+    this.newTurn();
+    this.setCall(null);
     this.question = null;
     this.care.phase = null;
     this.photoSuggestions = {};
@@ -581,6 +929,7 @@ export class Saathi {
 
   end(): void {
     if (this.alertLevel === 'emergency') return; // only the family can end an emergency
+    const wasActive = Boolean(this.call || this.care.phase || this.question || this.inConversation);
     this.voice.stop();
     this.newTurn();
     this.care.phase = null;
@@ -591,19 +940,33 @@ export class Saathi {
       // Ending after "le li" but before confirming must not lead to a second prompt.
       if (this.call.state === 'CONFIRM') this.logDose(remaining.shift()!.doseId, 'unclear', 'Call ended before confirmation');
       this.unanswered(remaining.map((d) => d.doseId), this.ringing);
-      this.call = null;
+      this.setCall(null);
+    }
+    if (wasActive && this.aiEnabled()) {
+      const fallback = this.kn
+        ? `ಸರಿ ${this.elderSpoken}, ಮತ್ತೆ ಮಾತನಾಡೋಣ.`
+        : this.en
+          ? `Take care ${this.elderSpoken}, talk to you soon.`
+          : `ठीक है ${this.elderSpoken}, फिर बात करेंगे।`;
+      this.sayAi({
+        action: 'goodbye',
+        facts: { elderName: this.p.elder.addressAs },
+        fallback,
+        timeoutMs: PROACTIVE_TIMEOUT_MS,
+        intent: 'GOODBYE',
+      });
     }
     this.emit();
   }
 
-  private dispatch(event: CallEvent, heard: string): void {
+  private dispatch(event: CallEvent, heard: string, opts: { skipAi?: boolean } = {}): void {
     if (!this.call) return;
     const p = this.p;
     const before = this.call.state;
     const { call, effects } = transition(this.call, event, {
       elder: p.elder.addressAs, familyName: p.contacts.family.name, canTakePhotos: p.elder.canTakePhotos, medicines: p.medicines, now: this.now(), language: p.elder.language,
     });
-    this.call = call;
+    this.setCall(call);
     if (event.type === 'reply') {
       const done = effects.filter((e) => e.type !== 'say' && e.type !== 'end').map((e) => e.type);
       this.rec.decision({
@@ -613,36 +976,106 @@ export class Saathi {
         contacted: effects.some((e) => e.type === 'alert') ? [p.contacts.family.name] : [],
       });
     }
-    effects.forEach((e) => this.apply(e));
+    if (!this.aiEnabled() || opts.skipAi || this.turnAiFailed || effects.some((e) => e.type === 'deliberate')) {
+      effects.forEach((e) => {
+        if (e.type === 'deliberate' && (opts.skipAi || this.turnAiFailed)) this.fallback(heard, 'AI fallback');
+        else this.apply(e);
+      });
+      return;
+    }
+    const sayEffects = effects.filter((e): e is Extract<CallEffect, { type: 'say' }> => e.type === 'say');
+    for (const e of effects) {
+      if (e.type !== 'say' && e.type !== 'end') this.apply(e);
+    }
+    const endEffect = effects.find((e) => e.type === 'end');
+    if (sayEffects.length) {
+      const slow = sayEffects.some((e) => e.slow);
+      const fallback = sayEffects.map((e) => e.text).join(' ');
+      const activeDose = call.doses[call.index];
+      const familyName = p.contacts.family.name;
+      const needsFamily = effects.some((e) => e.type === 'consult' || e.type === 'alert');
+      const action = event.type === 'photo'
+        ? 'stock_photo_received'
+        : event.type === 'silence'
+          ? (call.state === 'UNCLEAR' || call.state === 'UNSURE' ? 'dose_unclear_family' : 'repeat_last')
+          : event.type === 'reply' && event.intent.intent === 'REPEAT'
+            ? 'repeat_last'
+            : event.type === 'reply' && event.lowConfidence
+              ? (call.state === 'UNCLEAR' ? 'dose_unclear_family' : 'dose_unclear_retry')
+              : 'dose_call_step';
+      this.sayAi({
+        action,
+        facts: {
+          elderName: p.elder.addressAs,
+          familyName,
+          callState: call.state,
+          ...(activeDose ? { medicineInHerWords: activeDose.name, unit: activeDose.unit } : {}),
+          repeatContent: fallback,
+        },
+        fallback,
+        opts: slow ? { slow: true } : undefined,
+        require: (r) => (!needsFamily || hasFamilyMentioned(r, familyName))
+          && (call.state !== 'WAIT_REPLY' && call.state !== 'CONFIRM' || hasQuestionPrompt(r)),
+        timeoutMs: PROACTIVE_TIMEOUT_MS,
+        text: heard || undefined,
+        intent: action.toUpperCase(),
+      });
+    }
+    if (endEffect) {
+      const outcome = this.call?.state;
+      if (this.call && FINAL_STATES.includes(this.call.state)) this.setCall(null);
+      if (outcome === 'DONE' && !sayEffects.length) this.askLearningQuestion();
+      else this.context = 'chat';
+    }
   }
 
   private apply(e: CallEffect): void {
     switch (e.type) {
       case 'say': return this.say(e.text, { slow: e.slow });
       case 'log': return this.logDose(e.doseId, e.status, e.note);
-      case 'callback':
+      case 'callback': {
+        this.rec.finishTasks((t) => !t.done && t.doseId === e.doseId && (t.kind === 'callback' || t.kind === 'follow_up' || t.kind === 'ring_again'));
         this.db.update('dose', (all) => all.map((d) => (d.id === e.doseId ? { ...d, callbacks: d.callbacks + 1 } : d)));
-        return this.rec.task({ kind: 'callback', due: this.now() + e.minutes * MINUTE, doseId: e.doseId });
+        const promisedAt = this.now();
+        const said = this.lastHeard || undefined;
+        this.rec.task({ kind: 'callback', due: promisedAt + e.minutes * MINUTE, doseId: e.doseId, promisedMin: e.minutes, promisedAt, said });
+        const d = this.db.get('dose').find((x) => x.id === e.doseId);
+        this.rec.episode('note', `Promised to take ${d ? this.medName(d.medicineId) : 'medicine'} in ${e.minutes} min`, {
+          salience: 0.6,
+          data: { key: 'promise.callback', value: String(e.minutes), minutes: e.minutes, doseId: e.doseId, medicineId: d?.medicineId, said },
+        });
+        return;
+      }
       case 'alert': return this.doseAlert(e.doseId, e.reason);
       case 'stock_out': return this.setStock(e.medicineId, 0);
       case 'stock_count': return this.setStock(e.medicineId, e.count);
       case 'unanswered': return this.unanswered(e.doseIds);
       case 'deliberate': return this.deliberate(e.text);
-      case 'follow_up':
+      case 'follow_up': {
+        this.rec.finishTasks((t) => !t.done && t.doseId === e.doseId && (t.kind === 'callback' || t.kind === 'follow_up' || t.kind === 'ring_again'));
         this.db.update('dose', (all) => all.map((d) => (d.id === e.doseId ? { ...d, followUps: (d.followUps ?? 0) + 1 } : d)));
-        return this.rec.task({ kind: 'follow_up', due: this.now() + e.minutes * MINUTE, doseId: e.doseId });
+        const promisedAt = this.now();
+        const said = this.lastHeard || undefined;
+        this.rec.task({ kind: 'follow_up', due: promisedAt + e.minutes * MINUTE, doseId: e.doseId, promisedMin: e.minutes, promisedAt, said });
+        const d = this.db.get('dose').find((x) => x.id === e.doseId);
+        this.rec.episode('note', `Will take ${d ? this.medName(d.medicineId) : 'medicine'} now (check in ${e.minutes} min)`, {
+          salience: 0.5,
+          data: { key: 'promise.follow_up', value: String(e.minutes), minutes: e.minutes, doseId: e.doseId, medicineId: d?.medicineId, said },
+        });
+        return;
+      }
       case 'consult': return this.consultDose(e.doseId, e.reason, this.lastHeard);
       case 'incident': {
         const d = this.db.get('dose').find((x) => x.id === e.doseId)!;
         const what = `${this.medName(d.medicineId)} (${d.slot})`;
-        this.rec.episode('forgot', `Forgot to take ${what}`);
+        this.rec.episode('forgot', `Forgot to take ${what}`, { data: { medicineId: d.medicineId, doseId: d.id, said: this.lastHeard || undefined } });
         this.rec.alert('info', `${this.p.elder.addressAs} forgot the ${what} dose`, `She said she forgot. Saathi reminded her and will check again in ${FOLLOW_UP_MIN} minutes, if it is still inside the doctor's window. Otherwise you will be asked what to do.`);
         return;
       }
       case 'end': {
         const outcome = this.call?.state;
-        if (this.call && FINAL_STATES.includes(this.call.state)) this.call = null;
-        if (outcome === 'DONE' || outcome === 'CALLBACK_SCHEDULED') this.askLearningQuestion();
+        if (this.call && FINAL_STATES.includes(this.call.state)) this.setCall(null);
+        if (outcome === 'DONE') this.askLearningQuestion();
         else this.context = 'chat';
         return;
       }
@@ -722,13 +1155,14 @@ export class Saathi {
   }
 
   // ---------- asking the family ----------
-  /** One line naming a dose for her: "BP ki chhoti safed gol goli". */
+  /** One line naming a dose for her: "बीपी की छोटी सफेद गोल गोली". */
   private spokenDose(medicineId: string): string {
     const m = this.p.medicines.find((x) => x.id === medicineId);
-    if (!m) return this.kn ? 'ಮಾತ್ರೆ' : 'dawai';
+    if (!m) return this.kn ? 'ಮಾತ್ರೆ' : this.en ? 'medicine' : 'दवाई';
     const learned = this.db.get('belief').find((b) => b.key === `name.${m.id}`)?.value;
     if (this.kn) return `${PURPOSE_LABEL_KN[m.purpose] ?? m.name} ${learned ?? m.description}`;
-    return `${PURPOSE_LABEL[m.purpose] ?? m.name} ki ${learned ?? m.description}`;
+    if (this.en) return `${PURPOSE_LABEL_EN[m.purpose] ?? m.name} ${learned ?? m.description}`;
+    return `${PURPOSE_LABEL_HI[m.purpose] ?? toDevanagari(m.name)} की ${toDevanagari(learned ?? m.description)}`;
   }
 
   private openConsult(kind: ConsultKind, summary: string, heard: string, doseId?: string): Consult {
@@ -765,7 +1199,7 @@ export class Saathi {
   }
 
   /** A health question Saathi must not answer. */
-  private consultQuestion(heard: string, kind: 'question' | 'blocked' = 'question', why = 'A question about medicines or health'): void {
+  private consultQuestion(heard: string, kind: 'question' | 'blocked' = 'question', why = 'A question about medicines or health', speak = true): void {
     const family = this.p.contacts.family.name;
     this.openConsult(kind, `${this.p.elder.addressAs} asked: "${heard}"`, heard);
     this.rec.decision({
@@ -773,11 +1207,30 @@ export class Saathi {
       guardrails: [{ rule: 'No medical advice', passed: false, detail: why }],
       options: ['Answer it', 'Ask the family'], chosen: 'Do not answer; ask the family', contacted: [family],
     });
-    this.say(
-      this.kn
-        ? `ಈ ಪ್ರಶ್ನೆಯನ್ನು ನಾನು ${family} ಅವರನ್ನು ಕೇಳುತ್ತೇನೆ. ಅವರು ನಿಮಗೆ ಹೇಳುತ್ತಾರೆ.`
-        : `Yeh sawaal main ${family} se poochti hoon. Woh aapko batayenge.`,
-    );
+    if (!speak) return;
+    const fallback = this.kn
+      ? `ಈ ಪ್ರಶ್ನೆಯನ್ನು ನಾನು ${family} ಅವರನ್ನು ಕೇಳುತ್ತೇನೆ. ಅವರು ನಿಮಗೆ ಹೇಳುತ್ತಾರೆ.`
+      : this.en
+        ? `I will ask ${family} this question. They will let you know.`
+        : `यह सवाल मैं ${family} से पूछती हूँ। वह आपको बताएंगे।`;
+    if (kind === 'blocked') {
+      this.say(fallback);
+      return;
+    }
+    this.sayAi({
+      action: 'consult_family',
+      facts: {
+        elderName: this.p.elder.addressAs,
+        familyName: family,
+        familyRelation: this.p.contacts.family.relation,
+        message: `I will ask ${family} this question. They will let you know.`,
+      },
+      fallback,
+      require: (r) => hasFamilyMentioned(r, family) && isSafeConsultReply(r),
+      text: `Warmly tell ${this.p.elder.addressAs} that you will ask ${family} this question and they will let her know.`,
+      heard,
+      intent: 'CONSULT_FAMILY_REPLY',
+    });
   }
 
   /** The family answered on the dashboard. */
@@ -797,35 +1250,89 @@ export class Saathi {
     if (!c) return false;
     this.db.update('consult', (all) => all.map((x) => (x.id === c.id ? { ...x, relayed: true } : x)));
     const family = this.p.contacts.family.name;
-    const who = this.p.elder.addressAs;
+    const who = this.elderSpoken;
     const dose = c.doseId ? this.db.get('dose').find((d) => d.id === c.doseId) : undefined;
-    const name = dose ? this.spokenDose(dose.medicineId) : (this.kn ? 'ಮಾತ್ರೆ' : 'dawai');
+    const med = dose ? this.p.medicines.find((m) => m.id === dose.medicineId) : undefined;
+    const learnedMed = dose ? this.db.get('belief').find((b) => b.key === `name.${dose.medicineId}`)?.value : undefined;
+    const medWords = learnedMed ?? med?.description ?? '';
+    const name = dose ? this.spokenDose(dose.medicineId) : (this.kn ? 'ಮಾತ್ರೆ' : this.en ? 'medicine' : 'दवाई');
     this.newTurn();
     this.context = 'chat';
     const choice = c.answer?.choice;
+    const lines: string[] = [];
     if (choice === 'take_now' && dose) {
       // The family's decision, passed on in their name. Saathi checks back as usual.
+      const now = this.now();
+      this.rec.finishTasks((t) => !t.done && t.doseId === dose.id && (t.kind === 'callback' || t.kind === 'follow_up' || t.kind === 'ring_again'));
       this.db.update('dose', (all) => all.map((d) => (d.id === dose.id ? { ...d, status: 'pending', rung: true, note: `${family} said: take it now`, followUps: 0, missedRings: 0 } : d)));
-      this.rec.task({ kind: 'follow_up', due: this.now() + FOLLOW_UP_MIN * MINUTE, doseId: dose.id });
-      this.say(this.kn ? `${who}, ${family} ಅವರು ಹೇಳಿದ್ದಾರೆ: ${name} ಈಗ ತೆಗೆದುಕೊಳ್ಳಿ.` : `${who}, ${family} ne kaha hai: ${name} abhi le lijiye.`);
-      this.say(this.kn ? `ನಾನು ${FOLLOW_UP_MIN} ನಿಮಿಷದ ನಂತರ ಕೇಳುತ್ತೇನೆ.` : `Main ${FOLLOW_UP_MIN} minute baad poochungi.`);
+      this.rec.task({ kind: 'follow_up', due: now + FOLLOW_UP_MIN * MINUTE, doseId: dose.id, promisedMin: FOLLOW_UP_MIN, promisedAt: now });
+      lines.push(
+        this.kn
+          ? `${who}, ${family} ಅವರು ಹೇಳಿದ್ದಾರೆ: ${name} ಈಗ ತೆಗೆದುಕೊಳ್ಳಿ.`
+          : this.en
+            ? `${who}, ${family} said: please take ${name} now.`
+            : `${who}, ${family} ने कहा है: ${name} अभी ले लीजिए।`,
+        this.kn
+          ? `ನಾನು ${FOLLOW_UP_MIN} ನಿಮಿಷದ ನಂತರ ಕೇಳುತ್ತೇನೆ.`
+          : this.en
+            ? `I will check back in ${FOLLOW_UP_MIN} minutes.`
+            : `मैं ${FOLLOW_UP_MIN} मिनट बाद पूछूंगी।`,
+      );
     } else if (choice === 'skip' && dose) {
       if (dose.status !== 'taken') this.logDose(dose.id, 'missed', `${family} said: skip this dose`);
-      this.say(
+      lines.push(
         this.kn
           ? `${who}, ${family} ಅವರು ಹೇಳಿದ್ದಾರೆ: ಈ ಬಾರಿ ${name} ತೆಗೆದುಕೊಳ್ಳಬೇಡಿ. ಮುಂದಿನ ಮಾತ್ರೆ ಅದರ ಸಮಯಕ್ಕೆ.`
-          : `${who}, ${family} ne kaha hai: is baar ${name} mat lijiye. Agli dawai apne samay par.`,
+          : this.en
+            ? `${who}, ${family} said: please skip ${name} this time. Take the next dose at its usual time.`
+            : `${who}, ${family} ने कहा है: इस बार ${name} मत लीजिए। अगली दवाई अपने समय पर।`,
       );
     } else if (choice === 'will_call') {
-      this.say(this.kn ? `${who}, ${family} ಅವರು ನಿಮಗೆ ಈಗ ಫೋನ್ ಮಾಡುತ್ತಾರೆ.` : `${who}, ${family} aapko abhi phone karenge.`);
+      lines.push(
+        this.kn
+          ? `${who}, ${family} ಅವರು ನಿಮಗೆ ಈಗ ಫೋನ್ ಮಾಡುತ್ತಾರೆ.`
+          : this.en
+            ? `${who}, ${family} will call you shortly.`
+            : `${who}, ${family} आपको अभी फोन करेंगे।`,
+      );
     }
-    if (c.answer?.text) this.say(this.kn ? `${who}, ${family} ಅವರು ಹೇಳಿದ್ದಾರೆ: ${c.answer.text}` : `${who}, ${family} ne kaha hai: ${c.answer.text}`);
+    if (c.answer?.text) {
+      lines.push(
+        this.kn
+          ? `${who}, ${family} ಅವರು ಹೇಳಿದ್ದಾರೆ: ${c.answer.text}`
+          : this.en
+            ? `${who}, ${family} said: ${c.answer.text}`
+            : `${who}, ${family} ने कहा है: ${c.answer.text}`,
+      );
+    }
     this.rec.episode('note', `Passed on ${family}'s answer: ${choice ?? ''} ${c.answer?.text ?? ''}`.trim());
     this.rec.decision({
       heard: c.heard, route: 'habit', intent: 'FAMILY_ANSWER',
       guardrails: [{ rule: 'Only the family decides', passed: true, detail: `Passed on word for word, in ${family}'s name` }],
       chosen: `Tell ${who} what ${family} decided: ${[choice, c.answer?.text].filter(Boolean).join(' / ')}`,
     });
+    const fallback = lines.join(' ');
+    if (fallback) {
+      const customText = c.answer?.text;
+      this.sayAi({
+        action: 'approval_relay',
+        facts: {
+          elderName: this.p.elder.addressAs,
+          familyName: family,
+          choice: choice ?? 'message',
+          ...(dose ? { medicineInHerWords: name } : {}),
+          ...(choice === 'take_now' ? { followUpMin: FOLLOW_UP_MIN } : {}),
+          ...(customText ? { familyMessage: customText } : {}),
+        },
+        fallback,
+        require: (r) => hasFamilyMentioned(r, family)
+          && (!medWords || hasMedicineInHerWords(r, medWords))
+          && (choice !== 'take_now' || hasMinutesMentioned(r, FOLLOW_UP_MIN))
+          && (!customText || normalize(r).includes(normalize(customText))),
+        timeoutMs: PROACTIVE_TIMEOUT_MS,
+        intent: 'APPROVAL_RELAY',
+      });
+    }
     this.emit();
     return true;
   }
@@ -849,7 +1356,7 @@ export class Saathi {
       .sort((a, b) => b.scheduled - a.scheduled);
     const family = this.p.contacts.family.name;
     if (!today.length) { this.consultQuestion(text, 'question', 'Could not tell which dose she means'); return true; }
-    if (kind === 'forgot') this.rec.episode('forgot', `Said she forgot: "${text}"`);
+    if (kind === 'forgot') this.rec.episode('forgot', `Said she forgot: "${text}"`, { data: { medicineId: today[0].medicineId, said: text } });
     // Several doses match ("subah ki goli" = BP and Sugar): handle each the same way.
     const doses = today.filter((d) => d.scheduled === today[0].scheduled);
     for (const d of doses) {
@@ -860,8 +1367,13 @@ export class Saathi {
         this.consultDose(d.id, 'unsure', text); continue;
       }
       if (canRemindNow(med, d, now).ok) {
+        this.rec.finishTasks((t) => !t.done && t.doseId === d.id && (t.kind === 'callback' || t.kind === 'follow_up' || t.kind === 'ring_again'));
         this.db.update('dose', (all) => all.map((x) => (x.id === d.id ? { ...x, rung: true, followUps: (x.followUps ?? 0) + 1 } : x)));
-        this.rec.task({ kind: 'follow_up', due: now + FOLLOW_UP_MIN * MINUTE, doseId: d.id });
+        this.rec.task({ kind: 'follow_up', due: now + FOLLOW_UP_MIN * MINUTE, doseId: d.id, promisedMin: FOLLOW_UP_MIN, promisedAt: now, said: text });
+        this.rec.episode('note', `Will take ${med.name} now (check in ${FOLLOW_UP_MIN} min)`, {
+          salience: 0.5,
+          data: { key: 'promise.follow_up', value: String(FOLLOW_UP_MIN), minutes: FOLLOW_UP_MIN, doseId: d.id, medicineId: d.medicineId, said: text },
+        });
         this.rec.decision({ heard: text, route: 'habit', intent: 'DOSE_NOT_TAKEN', guardrails: canRemindNow(med, d, now).checks, chosen: `Remind her to take ${med.name} and check in ${FOLLOW_UP_MIN} minutes` });
       } else {
         if (d.status === 'pending') this.logDose(d.id, 'missed', 'Not taken in time; family asked');
@@ -874,10 +1386,18 @@ export class Saathi {
     if (reminded.length) {
       this.say(
         this.kn
-          ? `ಪರವಾಗಿಲ್ಲ, ${this.p.elder.addressAs}. ${reminded.map((d) => this.spokenDose(d.medicineId)).join(' ಮತ್ತು ')} ಈಗ ತೆಗೆದುಕೊಳ್ಳಿ.`
-          : `Koi baat nahi, ${this.p.elder.addressAs}. ${reminded.map((d) => this.spokenDose(d.medicineId)).join(' aur ')} abhi le lijiye.`,
+          ? `ಪರವಾಗಿಲ್ಲ, ${this.elderSpoken}. ${reminded.map((d) => this.spokenDose(d.medicineId)).join(' ಮತ್ತು ')} ಈಗ ತೆಗೆದುಕೊಳ್ಳಿ.`
+          : this.en
+            ? `No problem, ${this.elderSpoken}. Please take ${reminded.map((d) => this.spokenDose(d.medicineId)).join(' and ')} now.`
+            : `कोई बात नहीं, ${this.elderSpoken}। ${reminded.map((d) => this.spokenDose(d.medicineId)).join(' और ')} अभी ले लीजिए।`,
       );
-      this.say(this.kn ? `ನಾನು ${FOLLOW_UP_MIN} ನಿಮಿಷದ ನಂತರ ಕೇಳುತ್ತೇನೆ.` : `Main ${FOLLOW_UP_MIN} minute baad poochungi.`);
+      this.say(
+        this.kn
+          ? `ನಾನು ${FOLLOW_UP_MIN} ನಿಮಿಷದ ನಂತರ ಕೇಳುತ್ತೇನೆ.`
+          : this.en
+            ? `I will check back in ${FOLLOW_UP_MIN} minutes.`
+            : `मैं ${FOLLOW_UP_MIN} मिनट बाद पूछूंगी।`,
+      );
     }
     if (held) {
       const taken = after.find((d) => d.status === 'taken');
@@ -885,11 +1405,19 @@ export class Saathi {
         this.say(
           this.kn
             ? `ನನ್ನ ದಾಖಲೆಯಲ್ಲಿ ${this.spokenDose(taken.medicineId)} ${clockText(taken.confirmedAt)} ಕ್ಕೆ ತೆಗೆದುಕೊಂಡಿದ್ದೀರಿ.`
-            : `Mere record mein ${this.spokenDose(taken.medicineId)} ${clockText(taken.confirmedAt)} par le li gayi thi.`,
+            : this.en
+              ? `My record shows you took ${this.spokenDose(taken.medicineId)} at ${clockText(taken.confirmedAt)}.`
+              : `मेरे रिकॉर्ड में ${this.spokenDose(taken.medicineId)} ${clockText(taken.confirmedAt)} पर ले ली गई थी।`,
         );
       }
-      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : 'Abhi ruk jaiye.');
-      this.say(this.kn ? `ನಾನು ${family} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.` : `Main ${family} se pooch kar aapko batati hoon.`);
+      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी रुक जाइए।');
+      this.say(
+        this.kn
+          ? `ನಾನು ${family} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.`
+          : this.en
+            ? `I will ask ${family} and let you know.`
+            : `मैं ${family} से पूछ कर आपको बताती हूँ।`,
+      );
     }
     return true;
   }
@@ -905,7 +1433,18 @@ export class Saathi {
     if (this.care.phase) this.care.silence();
     else if (this.question) {
       if (this.question.retried) this.question = null;
-      else { this.question.retried = true; this.say(this.question.text, { slow: true }); }
+      else {
+        this.question.retried = true;
+        this.sayAi({
+          action: 'repeat_last',
+          facts: { elderName: this.p.elder.addressAs, repeatContent: this.question.text },
+          fallback: this.question.text,
+          opts: { slow: true },
+          require: (r) => /[?？]/.test(r),
+          timeoutMs: PROACTIVE_TIMEOUT_MS,
+          intent: 'QUESTION_REPEAT',
+        });
+      }
     }
     else if (this.inCall) this.dispatch({ type: 'silence' }, '');
     this.emit();
@@ -981,7 +1520,7 @@ export class Saathi {
         this.rec.task({ kind: 'ring_again', due: this.now() + CHECKBACK_MIN * MINUTE, doseId: id });
       }
     }
-    this.call = null;
+    this.setCall(null);
   }
 
   private ignore(): void {
@@ -989,7 +1528,7 @@ export class Saathi {
     this.emit();
   }
 
-  private reply(u: Utterance, text: string, opts: { allowDeliberate?: boolean; skipTranscript?: boolean } = {}): void {
+  private reply(u: Utterance, text: string, opts: { allowDeliberate?: boolean; skipTranscript?: boolean; skipAi?: boolean } = {}): void {
     if (!opts.skipTranscript) {
       this.newTurn();
       this.rec.transcript('amma', u.text, 'dose');
@@ -1010,15 +1549,23 @@ export class Saathi {
       this.fallback(text, 'AI fallback did not match a dose intent');
       return;
     }
-    this.dispatch({ type: 'reply', intent, yesNo, lowConfidence, number: parseNumber(text), text }, u.text);
+    this.dispatch({ type: 'reply', intent, yesNo, lowConfidence, number: parseNumber(text), text }, u.text, { skipAi: opts.skipAi });
   }
 
   /** Open conversation after the wake word. */
   protected converse(text: string): void {
     const norm = normalize(text);
-    if (!norm) return this.say(this.kn ? `ಹೇಳಿ ${this.p.elder.addressAs}.` : `Haan ${this.p.elder.addressAs}, boliye.`);
+    if (!norm) {
+      const fallback = this.kn ? `ಹೇಳಿ ${this.elderSpoken}.` : this.en ? `Yes ${this.elderSpoken}, please tell me.` : `हाँ ${this.elderSpoken}, बोलिए।`;
+      return this.sayAi({
+        action: 'open_greeting',
+        facts: { elderName: this.p.elder.addressAs },
+        fallback,
+        intent: 'OPEN_GREETING',
+      });
+    }
     if (isAskingAllowedFoods(text)) return this.answerAllowedFoods(text);
-    // Health and medicine questions never reach the model: they go to the family.
+    // Health and medicine questions go to the family (AI may word the consult warmly, never answers them).
     if (isMedicalQuestion(text)) return this.consultQuestion(text);
     if (this.aiEnabled()) {
       this.runAiTurn('chat', { text, confidence: 1, alternatives: [text], source: 'typed' }, text);
@@ -1032,13 +1579,19 @@ export class Saathi {
     if (!allowed.length) return this.consultQuestion(text, 'question', 'No approved foods list is saved yet');
     const list = allowed.join(', ');
     this.rec.decision({ heard: text, route: 'habit', intent: 'ALLOWED_FOODS', chosen: `Repeat approved allowed foods: ${list}` });
-    this.say(
-      this.p.elder.language === 'en-IN'
-        ? `Your family has listed these foods: ${list}.`
-        : this.kn
-          ? `ನಿಮ್ಮ ಕುಟುಂಬದವರು ಈ ಆಹಾರಗಳನ್ನು ಅನುಮತಿಸಿದ್ದಾರೆ: ${list}.`
-          : `Aapke parivaar ne yeh khaane bataye hain: ${list}.`,
-    );
+    const fallback = this.en
+      ? `Your family has listed these foods: ${list}.`
+      : this.kn
+        ? `ನಿಮ್ಮ ಕುಟುಂಬದವರು ಈ ಆಹಾರಗಳನ್ನು ಅನುಮತಿಸಿದ್ದಾರೆ: ${list}.`
+        : `आपके परिवार ने यह खाने बताए हैं: ${list}।`;
+    this.sayAi({
+      action: 'allowed_foods',
+      facts: { elderName: this.p.elder.addressAs, familyName: this.p.contacts.family.name, allowedFoods: allowed },
+      fallback,
+      require: (r) => allowed.every((food) => normalize(r).includes(normalize(food))),
+      text,
+      intent: 'ALLOWED_FOODS',
+    });
   }
 
   private converseScripted(text: string, fallbackWhy = 'No AI route'): void {
@@ -1047,11 +1600,17 @@ export class Saathi {
     if (named && namedMed) {
       this.noteName(namedMed.id, named.name, true, text);
       this.rec.decision({ heard: text, route: 'habit', intent: 'MEDICINE_NAME', chosen: `Remember she calls the ${namedMed.name} medicine "${named.name}"` });
-      return this.say(this.kn ? `ಸರಿ, ${this.p.elder.addressAs}. ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.` : `Theek hai, ${this.p.elder.addressAs}. Yaad rakhungi.`);
+      return this.say(
+        this.kn
+          ? `ಸರಿ, ${this.elderSpoken}. ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.`
+          : this.en
+            ? `Okay, ${this.elderSpoken}. I will remember that.`
+            : `ठीक है, ${this.elderSpoken}। याद रखूंगी।`,
+      );
     }
     const routine = parseRoutine(text, this.now());
     if (routine) {
-      this.say(this.kn ? `ಸರಿ, ${this.p.elder.addressAs}.` : `Theek hai, ${this.p.elder.addressAs}.`);
+      this.say(this.kn ? `ಸರಿ, ${this.elderSpoken}.` : this.en ? `Okay, ${this.elderSpoken}.` : `ठीक है, ${this.elderSpoken}।`);
       return this.logRoutine(routine.anchor, routine.time, text);
     }
     const intent = matchIntent(text);
@@ -1068,30 +1627,36 @@ export class Saathi {
     if (intent.intent === 'STOCK_OUT') {
       this.rec.alert('urgent', 'A medicine has run out', `${this.p.elder.addressAs} said: "${text}"`);
       this.rec.decision({ heard: text, route: 'habit', intent: 'STOCK_OUT', chosen: 'Alert the family', contacted: [this.p.contacts.family.name] });
-      return this.say(this.kn ? `ಸರಿ. ನಾನು ${this.p.contacts.family.name} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ.` : `Theek hai. Main ${this.p.contacts.family.name} ko batati hoon.`);
+      return this.say(
+        this.kn
+          ? `ಸರಿ. ನಾನು ${this.p.contacts.family.name} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ.`
+          : this.en
+            ? `Okay. I will let ${this.p.contacts.family.name} know.`
+            : `ठीक है। मैं ${this.p.contacts.family.name} को बताती हूँ।`,
+      );
     }
     if (isAskingAllowedFoods(text)) return this.answerAllowedFoods(text);
     const healthProposal = detectElderHealthChange(text, this.p);
     if (healthProposal) {
       this.proposeHealthChange({ ...healthProposal, source: 'elder' });
       return this.say(
-        this.p.elder.language === 'en-IN'
-          ? `Okay, ${this.p.elder.addressAs}. I will ask ${this.p.contacts.family.name} before updating this.`
+        this.en
+          ? `Okay, ${this.elderSpoken}. I will ask ${this.p.contacts.family.name} before updating this.`
           : this.kn
-            ? `ಸರಿ, ${this.p.elder.addressAs}. ನಾನು ${this.p.contacts.family.name} ಅವರನ್ನು ಕೇಳಿ ಮಾತ್ರ ಬದಲಾಯಿಸುತ್ತೇನೆ.`
-            : `Theek hai, ${this.p.elder.addressAs}. Main ${this.p.contacts.family.name} se pooch kar hi update karungi.`,
+            ? `ಸರಿ, ${this.elderSpoken}. ನಾನು ${this.p.contacts.family.name} ಅವರನ್ನು ಕೇಳಿ ಮಾತ್ರ ಬದಲಾಯಿಸುತ್ತೇನೆ.`
+            : `ठीक है, ${this.elderSpoken}। मैं ${this.p.contacts.family.name} से पूछ कर ही अपडेट करूंगी।`,
       );
     }
     const bpReading = this.p.elder.hasBpMachine ? detectBpReading(text) : null;
     if (bpReading) {
-      this.rec.episode('note', `BP reading ${bpReading}`, { salience: 0.8 });
+      this.rec.episode('note', `BP reading ${bpReading}`, { salience: 0.8, data: { key: 'reading.bp', value: bpReading, said: text } });
       this.rec.decision({ heard: text, route: 'habit', intent: 'BP_READING', chosen: `Logged BP reading ${bpReading} (no interpretation)` });
       return this.say(
-        this.p.elder.language === 'en-IN'
-          ? `Okay, ${this.p.elder.addressAs}. I noted your BP reading.`
+        this.en
+          ? `Okay, ${this.elderSpoken}. I noted your BP reading.`
           : this.kn
-            ? `${this.p.elder.addressAs}, ನಾನು ನಿಮ್ಮ ಬಿಪಿ ರೀಡಿಂಗ್ ಬರೆದುಕೊಂಡಿದ್ದೇನೆ.`
-            : `${this.p.elder.addressAs}, maine aapki BP reading likh li hai.`,
+            ? `${this.elderSpoken}, ನಾನು ನಿಮ್ಮ ಬಿಪಿ ರೀಡಿಂಗ್ ಬರೆದುಕೊಂಡಿದ್ದೇನೆ.`
+            : `${this.elderSpoken}, मैंने आपकी बीपी रीडिंग लिख ली है।`,
       );
     }
     if (isMedicalQuestion(text)) return this.consultQuestion(text);
@@ -1128,6 +1693,20 @@ export class Saathi {
       }
       : undefined;
 
+    const today = buildTodayContext(
+      this.p,
+      {
+        doses: this.db.get('dose'),
+        tasks: this.db.get('task'),
+        episodes: this.db.get('episode'),
+        consults: this.db.get('consult'),
+      },
+      this.now(),
+    );
+
+    const remainingSteps = Math.max(0, MAX_AGENT_STEPS - this.turnAiCalls);
+    const maxSteps = Math.min(this.agentOpts.maxSteps ?? MAX_AGENT_STEPS, remainingSteps);
+
     void runAgentLoop(this.llm!, {
       heard: text,
       lowConfidence: false,
@@ -1139,22 +1718,43 @@ export class Saathi {
       stock: this.db.get('stock'),
       beliefs,
       reminders: this.db.get('reminder'),
+      episodes: this.db.get('episode'),
+      summaries: this.db.get('summary'),
       call: activeCall,
       question: this.question,
       extra: {
         alertLevel: this.alertLevel,
         learningDay: this.learningDay,
         turns: this.db.get('transcript').slice(0, -1),
+        today,
+        doses: this.db.get('dose'),
+        tasks: this.db.get('task'),
+        episodes: this.db.get('episode'),
+        consults: this.db.get('consult'),
+        summaries: this.db.get('summary'),
+        now: this.now(),
         call: callExtra,
         question: this.question ? { key: this.question.key, text: this.question.text } : undefined,
       },
-    }, this.agentOpts).then((outcome) => {
-      this.thinking = false;
+    }, {
+      ...this.agentOpts,
+      maxSteps,
+      onModelCall: () => { this.turnAiCalls++; },
+    }).catch((): AgentLoopOutcome => ({
+      outcome: 'fallback',
+      reason: 'error',
+      detail: 'AI loop threw an error',
+      checks: [],
+    })).then((outcome) => {
       // Something else happened while we waited (a new reply, an emergency): drop the answer.
-      if (this.turn !== turn || this.alertLevel === 'emergency') return this.emit();
+      if (this.turn !== turn || this.alertLevel === 'emergency') {
+        if (this.turn === turn) this.thinking = false;
+        return;
+      }
+      this.thinking = false;
       this.turnOpen = false;
-      this.handleAiOutcome(mode, u, text, outcome);
       this.turn++;
+      this.handleAiOutcome(mode, u, text, outcome);
       this.emit();
     });
   }
@@ -1163,9 +1763,11 @@ export class Saathi {
     switch (outcome.outcome) {
       case 'key_not_set':
         this.aiStatus = 'key_not_set';
+        this.turnAiFailed = true;
         this.runScriptedFallback(mode, u, text, 'AI key not set');
         return;
       case 'fallback':
+        this.turnAiFailed = true;
         this.rec.decision({
           heard: text,
           route: 'deliberate',
@@ -1177,6 +1779,7 @@ export class Saathi {
         this.runScriptedFallback(mode, u, text, outcome.detail);
         return;
       case 'guardrail_blocked_reply':
+        this.turnAiFailed = true;
         this.rec.decision({
           heard: text,
           route: 'deliberate',
@@ -1206,7 +1809,7 @@ export class Saathi {
 
   private runScriptedFallback(mode: 'dose' | 'question' | 'chat', u: Utterance, text: string, why: string): void {
     if (mode === 'dose' && this.call) {
-      this.reply(u, text, { allowDeliberate: false, skipTranscript: true });
+      this.reply(u, text, { allowDeliberate: false, skipTranscript: true, skipAi: true });
       return;
     }
     if (mode === 'question' && this.question) {
@@ -1224,6 +1827,7 @@ export class Saathi {
   ): void {
     let spokeAlready = false;
     let askedFollowUpQuestion = false;
+    let recordedObservation = false;
     const contacted: string[] = [];
 
     for (const action of res.staged) {
@@ -1237,39 +1841,59 @@ export class Saathi {
             const med = this.p.medicines.find((m) => m.id === activeDose.medicineId);
             if (used && med && used !== normalize(med.description)) this.noteName(med.id, used, false, u.text);
           }
-          this.call = action.nextCall;
+          this.setCall(action.nextCall);
           for (const e of action.effects) {
-            if (e.type !== 'say' && e.type !== 'end' && e.type !== 'deliberate') this.apply(e);
+            if (e.type !== 'say' && e.type !== 'end' && e.type !== 'deliberate') {
+              this.apply(e);
+              recordedObservation = true;
+            }
             if (e.type === 'alert' || e.type === 'consult') contacted.push(this.p.contacts.family.name);
           }
-          if (!res.reply || normalize(res.reply) === normalize(action.spoken.join(' '))) {
-            action.spoken.forEach((line) => this.say(line));
-          } else if (action.nextPrompt && !FINAL_STATES.includes(action.nextCall.state)) {
-            this.say(res.reply);
-            if (!normalize(res.reply).includes(normalize(action.nextPrompt))) this.say(action.nextPrompt);
-          } else {
-            this.say(res.reply);
+          if (!spokeAlready) {
+            if (res.reply) {
+              this.say(res.reply);
+              if (this.call && !FINAL_STATES.includes(this.call.state)) {
+                this.call.lastLine = res.reply;
+                this.setCall(this.call);
+              }
+              spokeAlready = true;
+            } else if (action.spoken.length) {
+              const combined = action.spoken.join(' ');
+              this.say(combined);
+              if (this.call && !FINAL_STATES.includes(this.call.state)) {
+                this.call.lastLine = combined;
+                this.setCall(this.call);
+              }
+              spokeAlready = true;
+            }
           }
-          spokeAlready = true;
           if (action.effects.some((e) => e.type === 'end')) this.apply({ type: 'end' });
           break;
         }
         case 'dose_statement':
-          this.commitDoseStatement(action.doseId, action.kind, text);
+          this.commitDoseStatement(action.doseId, action.kind, text, !spokeAlready && !res.reply);
+          if (!spokeAlready && res.reply) {
+            this.say(res.reply);
+          }
           spokeAlready = true;
+          recordedObservation = true;
           break;
         case 'stock_count':
           this.setStock(action.medicineId, action.count);
+          recordedObservation = true;
           break;
         case 'routine':
           this.logRoutine(action.anchor, action.time, text);
+          recordedObservation = true;
           break;
         case 'med_name':
           this.noteName(action.medicineId, action.name, action.explicit, text);
+          recordedObservation = true;
           break;
         case 'belief_check': {
-          const opened = this.commitBeliefCheck(action.key, action.confirmed, text);
+          const opened = this.commitBeliefCheck(action.key, action.confirmed, text, !spokeAlready && !res.reply);
           if (opened) askedFollowUpQuestion = true;
+          if (!spokeAlready && res.reply) this.say(res.reply);
           spokeAlready = true;
           break;
         }
@@ -1278,20 +1902,42 @@ export class Saathi {
           break;
         case 'comfort':
           this.pauseCall();
-          this.care.comfort(action.symptom, text, 'deliberate');
+          this.care.comfort(action.symptom, text, 'deliberate', { skipAi: true, spokenOverride: res.reply || undefined });
           spokeAlready = true;
+          recordedObservation = true;
           break;
         case 'health_change':
           this.proposeHealthChange({ ...action.proposal, source: 'elder' });
           contacted.push(this.p.contacts.family.name);
+          recordedObservation = true;
           break;
         case 'bp_reading':
-          this.rec.episode('note', `BP reading ${action.reading}`, { salience: 0.8 });
+          this.rec.episode('note', `BP reading ${action.reading}`, { salience: 0.8, data: { key: 'reading.bp', value: action.reading, said: text } });
+          recordedObservation = true;
           break;
+        case 'observation':
+          this.rec.episode('note', action.summary, {
+            salience: action.salience,
+            data: { key: `observation.${action.kind}`, value: action.summary, said: text },
+          });
+          recordedObservation = true;
+          break;
+        case 'checkin': {
+          const now = this.now();
+          this.rec.task({ kind: 'checkback', due: now + action.minutes * MINUTE, symptom: action.topic, promisedMin: action.minutes, promisedAt: now, said: text });
+          this.rec.episode('note', `Scheduled check-in in ${action.minutes} min: ${action.topic}`, {
+            salience: 0.5,
+            data: { key: 'promise.checkin', value: String(action.minutes), minutes: action.minutes, said: text },
+          });
+          recordedObservation = true;
+          break;
+        }
         case 'ask_family':
-          this.consultQuestion(text, 'blocked', action.reason);
+          this.consultQuestion(text, 'blocked', action.reason, !spokeAlready && !res.reply);
+          if (!spokeAlready && res.reply) this.say(res.reply);
           contacted.push(this.p.contacts.family.name);
           spokeAlready = true;
+          recordedObservation = true;
           break;
         case 'alert_family':
           this.rec.alert(action.severity, action.title, action.message);
@@ -1303,66 +1949,110 @@ export class Saathi {
     if (mode === 'question' && !askedFollowUpQuestion) this.question = null;
     if (!spokeAlready) {
       if (res.reply) this.say(res.reply);
-      else if (mode === 'question') this.say(this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : 'Theek hai, dhanyavaad.');
+      else if (mode === 'question') this.say(this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : this.en ? 'Okay, thank you.' : 'ठीक है, धन्यवाद।');
+    }
+    if (!recordedObservation && mode !== 'dose') {
+      this.rec.episode('note', `${this.p.elder.addressAs} said: "${text}"`, {
+        salience: 0.4,
+        data: { key: 'chat_observation', said: text },
+      });
     }
 
     const intent = res.toolsUsed.length ? `AI_${res.toolsUsed.join('_').toUpperCase().slice(0, 40)}` : 'AI_REPLY';
+    const chosenLine = spokeAlready && res.spokenPrompts.length ? res.spokenPrompts.join(' ') : (res.reply || res.spokenPrompts.join(' '));
     this.rec.decision({
       heard: text,
       route: 'deliberate',
       intent,
       guardrails: res.checks,
       options: ['Use AI agent', 'Fall back to scripted rules'],
-      chosen: res.reply || res.spokenPrompts.join(' ') || `Used tools: ${res.toolsUsed.join(', ')}`,
+      chosen: chosenLine || `Used tools: ${res.toolsUsed.join(', ')}`,
       contacted: [...new Set(contacted)],
     });
   }
 
-  private commitDoseStatement(doseId: string, kind: 'not_taken' | 'forgot' | 'unsure', heard: string): void {
+  private commitDoseStatement(doseId: string, kind: 'not_taken' | 'forgot' | 'unsure', heard: string, speak = true): void {
     const d = this.db.get('dose').find((x) => x.id === doseId);
     if (!d) return;
     const med = this.p.medicines.find((m) => m.id === d.medicineId);
     if (!med) return;
     const now = this.now();
-    if (kind === 'forgot') this.rec.episode('forgot', `Said she forgot: "${heard}"`);
+    if (kind === 'forgot') this.rec.episode('forgot', `Said she forgot: "${heard}"`, { data: { medicineId: d.medicineId, doseId: d.id, said: heard } });
     if (d.status === 'taken') {
       this.consultDose(d.id, 'record_conflict', heard);
+      if (!speak) return;
       if (d.confirmedAt) {
         this.say(
           this.kn
             ? `ನನ್ನ ದಾಖಲೆಯಲ್ಲಿ ${this.spokenDose(d.medicineId)} ${clockText(d.confirmedAt)} ಕ್ಕೆ ತೆಗೆದುಕೊಂಡಿದ್ದೀರಿ.`
-            : `Mere record mein ${this.spokenDose(d.medicineId)} ${clockText(d.confirmedAt)} par le li gayi thi.`,
+            : this.en
+              ? `My record shows you took ${this.spokenDose(d.medicineId)} at ${clockText(d.confirmedAt)}.`
+              : `मेरे रिकॉर्ड में ${this.spokenDose(d.medicineId)} ${clockText(d.confirmedAt)} पर ले ली गई थी।`,
         );
       }
-      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : 'Abhi ruk jaiye.');
-      this.say(this.kn ? `ನಾನು ${this.p.contacts.family.name} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.` : `Main ${this.p.contacts.family.name} se pooch kar aapko batati hoon.`);
+      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी रुक जाइए।');
+      this.say(
+        this.kn
+          ? `ನಾನು ${this.p.contacts.family.name} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.`
+          : this.en
+            ? `I will ask ${this.p.contacts.family.name} and let you know.`
+            : `मैं ${this.p.contacts.family.name} से पूछ कर आपको बताती हूँ।`,
+      );
       return;
     }
     if (kind === 'unsure' || d.status === 'unsure') {
       if (d.status === 'pending') this.logDose(d.id, 'unsure', 'She was not sure, said outside a call');
       this.consultDose(d.id, 'unsure', heard);
-      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : 'Abhi ruk jaiye.');
-      this.say(this.kn ? `ನಾನು ${this.p.contacts.family.name} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.` : `Main ${this.p.contacts.family.name} se pooch kar aapko batati hoon.`);
+      if (!speak) return;
+      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी रुक जाइए।');
+      this.say(
+        this.kn
+          ? `ನಾನು ${this.p.contacts.family.name} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.`
+          : this.en
+            ? `I will ask ${this.p.contacts.family.name} and let you know.`
+            : `मैं ${this.p.contacts.family.name} से पूछ कर आपको बताती हूँ।`,
+      );
       return;
     }
     if (canRemindNow(med, d, now).ok) {
+      this.rec.finishTasks((t) => !t.done && t.doseId === d.id && (t.kind === 'callback' || t.kind === 'follow_up' || t.kind === 'ring_again'));
       this.db.update('dose', (all) => all.map((x) => (x.id === d.id ? { ...x, rung: true, followUps: (x.followUps ?? 0) + 1 } : x)));
-      this.rec.task({ kind: 'follow_up', due: now + FOLLOW_UP_MIN * MINUTE, doseId: d.id });
+      this.rec.task({ kind: 'follow_up', due: now + FOLLOW_UP_MIN * MINUTE, doseId: d.id, promisedMin: FOLLOW_UP_MIN, promisedAt: now, said: heard });
+      this.rec.episode('note', `Will take ${med.name} now (check in ${FOLLOW_UP_MIN} min)`, {
+        salience: 0.5,
+        data: { key: 'promise.follow_up', value: String(FOLLOW_UP_MIN), minutes: FOLLOW_UP_MIN, doseId: d.id, medicineId: d.medicineId, said: heard },
+      });
+      if (!speak) return;
       this.say(
         this.kn
-          ? `ಪರವಾಗಿಲ್ಲ, ${this.p.elder.addressAs}. ${this.spokenDose(d.medicineId)} ಈಗ ತೆಗೆದುಕೊಳ್ಳಿ.`
-          : `Koi baat nahi, ${this.p.elder.addressAs}. ${this.spokenDose(d.medicineId)} abhi le lijiye.`,
+          ? `ಪರವಾಗಿಲ್ಲ, ${this.elderSpoken}. ${this.spokenDose(d.medicineId)} ಈಗ ತೆಗೆದುಕೊಳ್ಳಿ.`
+          : this.en
+            ? `No problem, ${this.elderSpoken}. Please take ${this.spokenDose(d.medicineId)} now.`
+            : `कोई बात नहीं, ${this.elderSpoken}। ${this.spokenDose(d.medicineId)} अभी ले लीजिए।`,
       );
-      this.say(this.kn ? `ನಾನು ${FOLLOW_UP_MIN} ನಿಮಿಷದ ನಂತರ ಕೇಳುತ್ತೇನೆ.` : `Main ${FOLLOW_UP_MIN} minute baad poochungi.`);
+      this.say(
+        this.kn
+          ? `ನಾನು ${FOLLOW_UP_MIN} ನಿಮಿಷದ ನಂತರ ಕೇಳುತ್ತೇನೆ.`
+          : this.en
+            ? `I will check back in ${FOLLOW_UP_MIN} minutes.`
+            : `मैं ${FOLLOW_UP_MIN} मिनट बाद पूछूंगी।`,
+      );
     } else {
       if (d.status === 'pending') this.logDose(d.id, 'missed', 'Not taken in time; family asked');
       this.consultDose(d.id, 'late', heard);
-      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : 'Abhi ruk jaiye.');
-      this.say(this.kn ? `ನಾನು ${this.p.contacts.family.name} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.` : `Main ${this.p.contacts.family.name} se pooch kar aapko batati hoon.`);
+      if (!speak) return;
+      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी रुक जाइए।');
+      this.say(
+        this.kn
+          ? `ನಾನು ${this.p.contacts.family.name} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.`
+          : this.en
+            ? `I will ask ${this.p.contacts.family.name} and let you know.`
+            : `मैं ${this.p.contacts.family.name} से पूछ कर आपको बताती हूँ।`,
+      );
     }
   }
 
-  private commitBeliefCheck(key: string, confirmed: boolean, text: string): boolean {
+  private commitBeliefCheck(key: string, confirmed: boolean, text: string, speak = true): boolean {
     const now = this.now();
     this.db.update('belief', (all) => all.map((b) => {
       if (b.key !== key) return b;
@@ -1373,14 +2063,16 @@ export class Saathi {
     const open = !confirmed ? questionBank(this.p.medicines, this.p.elder.language).find((q) => q.key === key) : undefined;
     if (open) {
       this.question = { ...open };
-      this.say(open.text);
+      if (speak) this.say(open.text);
       return true;
     }
-    this.say(
-      confirmed
-        ? (this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : 'Theek hai, dhanyavaad.')
-        : (this.kn ? `ಪರವಾಗಿಲ್ಲ, ${this.p.elder.addressAs}.` : `Koi baat nahi, ${this.p.elder.addressAs}.`),
-    );
+    if (speak) {
+      this.say(
+        confirmed
+          ? (this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : this.en ? 'Okay, thank you.' : 'ठीक है, धन्यवाद।')
+          : (this.kn ? `ಪರವಾಗಿಲ್ಲ, ${this.elderSpoken}.` : this.en ? `No problem, ${this.elderSpoken}.` : `कोई बात नहीं, ${this.elderSpoken}।`),
+      );
+    }
     void text;
     return false;
   }
@@ -1420,26 +2112,52 @@ export class Saathi {
   private deliberate(text: string): void {
     // Health questions never reach the model: they go to the family.
     if (isMedicalQuestion(text)) return this.consultQuestion(text);
-    if (!this.llm || this.aiStatus === 'key_not_set') return this.fallback(text, this.llm ? 'AI key not set' : 'No AI route');
+    if (!this.llm || this.aiStatus === 'key_not_set' || this.turnAiFailed || this.turnAiCalls >= MAX_AGENT_STEPS) {
+      return this.fallback(text, this.llm ? 'AI key not set or turn budget used' : 'No AI route');
+    }
     const turn = this.turn;
     this.thinking = true;
-    const request = buildRequest(this.p, this.db.get('belief'), this.db.get('transcript').slice(0, -1), text);
-    void this.llm(request).catch((): LlmResponse => ({ status: 'error' })).then((response) => {
-      this.thinking = false;
+    this.turnAiCalls++;
+    const request = this.buildAgentReq(text, { turns: this.db.get('transcript').slice(0, -1) });
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let checkTimer: ReturnType<typeof setTimeout> | undefined;
+    timer = setTimeout(() => {
+      controller.abort();
+    }, AGENT_TIMEOUT_MS);
+    const run = Promise.race([
+      this.llm(request, { signal: controller.signal }).catch((): LlmResponse => ({ status: 'error' })),
+      new Promise<LlmResponse>((resolve) => {
+        checkTimer = setTimeout(() => resolve({ status: 'error' }), AGENT_TIMEOUT_MS + 5);
+        controller.signal.addEventListener('abort', () => { clearTimeout(checkTimer); resolve({ status: 'error' }); }, { once: true });
+      }),
+    ]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+      if (checkTimer !== undefined) clearTimeout(checkTimer);
+    });
+    void run.then((response) => {
       // Something else happened while we waited (a new reply, an emergency): drop the answer.
-      if (this.turn !== turn || this.alertLevel === 'emergency') return this.emit();
+      if (this.turn !== turn || this.alertLevel === 'emergency') {
+        if (this.turn === turn) this.thinking = false;
+        return;
+      }
+      this.thinking = false;
       this.turnOpen = false;
-      if (response.status === 'key_not_set') this.aiStatus = 'key_not_set';
-      if (response.status === 'ok' && response.reply) this.act(text, response);
-      else this.fallback(text, response.status === 'key_not_set' ? 'AI key not set' : 'The AI route failed');
       this.turn++;
+      if (!response || typeof response !== 'object') {
+        this.fallback(text, 'The AI route returned invalid output');
+      } else {
+        if (response.status === 'key_not_set') this.aiStatus = 'key_not_set';
+        if (response.status === 'ok' && response.reply) this.act(text, response);
+        else this.fallback(text, response.status === 'key_not_set' ? 'AI key not set' : 'The AI route failed');
+      }
       this.emit();
     });
   }
 
   private fallback(text: string, why: string): void {
     this.rec.decision({ heard: text, route: 'deliberate', intent: 'UNKNOWN', chosen: `${why}: use the safe scripted reply` });
-    this.say(this.kn ? FALLBACK_LINE_KN : FALLBACK_LINE);
+    this.say(this.fallbackLine());
   }
 
   /** Nothing the LLM returns is spoken or done before the guardrails have passed it. */
@@ -1467,25 +2185,31 @@ export class Saathi {
         return this.care.emergency([params.symptom || 'a serious problem'], heard, 'deliberate');
       case 'comfort':
         this.pauseCall();
-        return this.care.comfort(params.symptom ?? '', heard, 'deliberate');
+        return this.care.comfort(params.symptom ?? '', heard, 'deliberate', { skipAi: true });
       case 'answer_pill':
         // The description always comes from our records, never from the model.
         return this.say(
           med
             ? describePill(med, this.db.get('belief').find((b) => b.key === `name.${med.id}`)?.value, p.elder.language)
-            : (this.kn ? FALLBACK_LINE_KN : FALLBACK_LINE),
+            : this.fallbackLine(),
         );
       case 'log_routine': {
-        this.say(r.reply!);
+        const reply = r.reply?.trim();
+        if (!reply) return this.fallback(heard, 'AI returned an empty reply');
+        this.say(reply);
         const valid = (ANCHORS as string[]).includes(params.anchor) && /^([01]\d|2[0-3]):[0-5]\d$/.test(params.time ?? '');
         if (valid) this.logRoutine(params.anchor as Anchor, params.time, heard);
         return;
       }
-      case 'alert_family':
+      case 'alert_family': {
+        const reply = r.reply?.trim();
         this.rec.alert('urgent', `${p.elder.name} may need you`, `${p.elder.addressAs} said: "${heard}"`);
-        return this.say(r.reply!);
-      default:
-        return this.say(r.reply!);
+        return reply ? this.say(reply) : this.fallback(heard, 'AI returned an empty reply');
+      }
+      default: {
+        const reply = r.reply?.trim();
+        return reply ? this.say(reply) : this.fallback(heard, 'AI returned an empty reply');
+      }
     }
   }
 }

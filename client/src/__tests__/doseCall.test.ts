@@ -8,14 +8,14 @@ describe('dose call (acceptance checklist)', () => {
     t.saathi.advance(15);
     expect(t.saathi.call?.state).toBe('RINGING');
     t.saathi.answer();
-    expect(t.said()).toContain('Amma, nashte ke baad wali chhoti safed gol goli ka time ho gaya. Le li?');
+    expect(t.said()).toContain('अम्मा, नाश्ते के बाद वाली छोटी सफेद गोल गोली का समय हो गया। ले ली?');
     t.hear('हाँ ले ली');
     expect(t.saathi.call?.state).toBe('CONFIRM');
     expect(t.dose('bp').status).toBe('pending');
     t.hear('हां सही');
     expect(t.dose('bp')).toMatchObject({ status: 'taken', transcript: 'हाँ ले ली · हां सही' });
     expect(t.db.get('dose').filter((d) => d.date === t.today && d.status === 'taken')).toHaveLength(1);
-    expect(t.said()).toContain('lambi safed goli');
+    expect(t.said()).toContain('लंबी सफेद गोली');
     t.hear('le li');
     t.hear('haan');
     expect(t.dose('sugar').status).toBe('taken');
@@ -49,12 +49,12 @@ describe('dose call (acceptance checklist)', () => {
     t.saathi.triggerDose({ medicineId: 'bp' });
     t.saathi.answer();
     t.hear('yaad nahi');
-    expect(t.said()).toContain('dabba dekhiye');
+    expect(t.said()).toContain('डिब्बा देखिए');
     t.hear('pata nahi');
     expect(t.dose('bp').status).toBe('unsure');
     expect(t.db.get('alert').at(-1)!.title).toContain('not sure');
     expect(t.db.get('consult').at(-1)).toMatchObject({ kind: 'unsure', status: 'open', doseId: t.dose('bp').id });
-    expect(t.said()).not.toMatch(/le lijiye/);
+    expect(t.said()).not.toMatch(/ले लीजिए/);
     t.saathi.question = null;
     t.saathi.advance(120);
     // Sugar is due and rings; the unsure BP dose is not in the call.
@@ -70,7 +70,7 @@ describe('dose call (acceptance checklist)', () => {
     t.startMorning();
     t.hear('yaad nahi');
     t.hear('haan goli dabbe mein hai');
-    expect(t.said()).toContain('Main 10 minute baad poochungi.');
+    expect(t.said()).toContain('मैं 10 मिनट बाद पूछूंगी।');
     expect(t.db.get('task').some((x) => x.kind === 'follow_up' && x.doseId === t.dose('bp').id && !x.done)).toBe(true);
   });
 
@@ -79,7 +79,7 @@ describe('dose call (acceptance checklist)', () => {
     t.saathi.triggerDose({ medicineId: 'sugar' });
     t.saathi.answer();
     t.hear('yaad nahi');
-    expect(t.said()).not.toContain('dabba dekhiye');
+    expect(t.said()).not.toContain('डिब्बा देखिए');
     expect(t.dose('sugar').status).toBe('unsure');
     expect(t.db.get('consult').at(-1)).toMatchObject({ kind: 'unsure', doseId: t.dose('sugar').id });
     expect(t.db.get('decision').at(-1)!.guardrails.some((g) => g.rule === 'Extra-dose risk' && !g.passed)).toBe(true);
@@ -90,13 +90,13 @@ describe('dose call (acceptance checklist)', () => {
     t.saathi.triggerDose({ medicineId: 'bp' });
     t.saathi.answer();
     t.hear('theek hai');
-    expect(t.said()).toContain('Main 10 minute baad poochungi.');
+    expect(t.said()).toContain('मैं 10 मिनट बाद पूछूंगी।');
     expect(t.saathi.call).toBeNull();
     t.saathi.question = null;
     t.saathi.advance(10);
     expect(t.saathi.ringing).toBe(true);
     t.saathi.answer();
-    expect(t.spoken.at(-1)).toBe('Amma, aapne nashte ke baad wali chhoti safed gol goli le li?');
+    expect(t.spoken.at(-1)).toBe('अम्मा, आपने कहा था कि आप नाश्ते के बाद वाली छोटी सफेद गोल गोली अभी लेंगी। क्या आपने ले ली?');
     t.hear('nahi');
     expect(t.dose('bp')).toMatchObject({ status: 'pending', followUps: 2 });
     t.saathi.question = null;
@@ -129,7 +129,7 @@ describe('dose call (acceptance checklist)', () => {
     t.hear('main bhool gayi');
     expect(t.db.get('episode').at(-1)!.type === 'forgot' || t.db.get('episode').some((e) => e.type === 'forgot' && e.text.includes('BP'))).toBe(true);
     expect(t.db.get('alert').some((a) => a.title.includes('forgot'))).toBe(true);
-    expect(t.said()).toContain('Abhi le lijiye.');
+    expect(t.said()).toContain('अभी ले लीजिए।');
   });
 
   it('past the doctor\'s window, gives no instruction and asks the family', () => {
@@ -142,8 +142,8 @@ describe('dose call (acceptance checklist)', () => {
     t.saathi.advance(120);
     t.saathi.answer();
     t.hear('abhi leti hoon');
-    expect(t.said()).toContain('Iska samay nikal gaya hai');
-    expect(t.said()).not.toMatch(/Theek hai, le lijiye/);
+    expect(t.said()).toContain('इसका समय निकल गया है');
+    expect(t.said()).not.toMatch(/ठीक है, ले लीजिए/);
     expect(t.db.get('consult').some((c) => c.kind === 'late')).toBe(true);
   });
 
@@ -154,7 +154,7 @@ describe('dose call (acceptance checklist)', () => {
     t.hear('yaad nahi');
     const c = t.db.get('consult').at(-1)!;
     t.saathi.answerConsult(c.id, { choice: 'skip' });
-    expect(t.spoken.at(-1)).toBe('Amma, Rahul ne kaha hai: is baar Sugar ki lambi safed goli mat lijiye. Agli dawai apne samay par.');
+    expect(t.spoken.at(-1)).toBe('अम्मा, Rahul ने कहा है: इस बार शुगर की लंबी सफेद गोली मत लीजिए। अगली दवाई अपने समय पर।');
     expect(t.db.get('consult').at(-1)).toMatchObject({ status: 'answered', relayed: true });
   });
 
@@ -162,9 +162,9 @@ describe('dose call (acceptance checklist)', () => {
     const t = setup();
     t.startMorning();
     t.hear('haan le li', 0.3);
-    expect(t.said()).toContain('phir se boliye');
+    expect(t.said()).toContain('फिर से बोलिए');
     t.hear('haan le li', 0.3);
-    expect(t.said()).toContain('TV thoda dheere');
+    expect(t.said()).toContain('टीवी थोड़ा धीरे');
     t.hear('haan le li', 0.3);
     expect(t.dose('bp').status).toBe('unclear');
   });
@@ -196,12 +196,62 @@ describe('dose call (acceptance checklist)', () => {
     t.saathi.triggerDose({ medicineId: 'heart' });
     t.saathi.answer();
     t.hear('sugar wali kaunsi hai');
-    expect(t.said()).toContain('Sugar ki dawai lambi safed goli hai.');
+    expect(t.said()).toContain('शुगर की दवाई लंबी सफेद गोली है।');
     t.hear('le liya');
     t.hear('haan');
     expect(t.saathi.call?.state).toBe('STOCK_ASK');
     expect(t.db.get('alert').some((a) => a.title.includes('running low'))).toBe(true);
     t.hear('teen');
     expect(t.stock('heart').count).toBe(3);
+  });
+
+  it('schedules a 5-minute callback on scripted path, fires at 5 minutes and not before, and refers back to the promise', () => {
+    for (const phrase of ['5 minute baad lungi', 'paanch minute mein']) {
+      const t = setup();
+      t.saathi.triggerDose({ medicineId: 'bp' });
+      t.saathi.answer();
+      t.hear(phrase);
+      expect(t.dose('bp')).toMatchObject({ status: 'pending', callbacks: 1 });
+      expect(t.spoken.at(-1)).toBe('ठीक है, 5 मिनट बाद याद दिलाऊंगी।');
+      expect(t.saathi.call).toBeNull();
+
+      // Not before 5 minutes
+      t.saathi.advance(4);
+      expect(t.saathi.ringing).toBe(false);
+
+      // Fires at exactly 5 minutes
+      t.saathi.advance(1);
+      expect(t.saathi.ringing).toBe(true);
+      t.saathi.answer();
+      expect(t.spoken.at(-1)).toBe('अम्मा, आपने कहा था 5 मिनट बाद नाश्ते के बाद वाली छोटी सफेद गोल गोली लेंगी। क्या अब ले ली?');
+    }
+  });
+
+  it('mentions the promise in English and Kannada callback follow-ups', () => {
+    const tEn = setup();
+    tEn.db.update('protected_item', (p) => { p.elder.language = 'en-IN'; }, 'family');
+    tEn.saathi.triggerDose({ medicineId: 'bp' });
+    tEn.saathi.answer();
+    tEn.hear('5 minutes later');
+    expect(tEn.spoken.at(-1)).toBe('Okay, I will remind you in 5 minutes.');
+    tEn.saathi.advance(4);
+    expect(tEn.saathi.ringing).toBe(false);
+    tEn.saathi.advance(1);
+    expect(tEn.saathi.ringing).toBe(true);
+    tEn.saathi.answer();
+    expect(tEn.spoken.at(-1)).toContain('you said you would take');
+    expect(tEn.spoken.at(-1)).toContain('in 5 minutes');
+
+    const tKn = setup();
+    tKn.db.update('protected_item', (p) => { p.elder.language = 'kn-IN'; p.elder.addressAs = 'ಅಮ್ಮ'; }, 'family');
+    tKn.saathi.triggerDose({ medicineId: 'bp' });
+    tKn.saathi.answer();
+    tKn.hear('5 ನಿಮಿಷ ಬಿಟ್ಟು');
+    expect(tKn.spoken.at(-1)).toBe('ಸರಿ, 5 ನಿಮಿಷ ನಂತರ ನೆನಪಿಸುತ್ತೇನೆ.');
+    tKn.saathi.advance(5);
+    expect(tKn.saathi.ringing).toBe(true);
+    tKn.saathi.answer();
+    expect(tKn.spoken.at(-1)).toContain('5 ನಿಮಿಷದ ನಂತರ');
+    expect(tKn.spoken.at(-1)).toContain('ಹೇಳಿದ್ದೀರಿ');
   });
 });

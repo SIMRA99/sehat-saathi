@@ -1,3 +1,5 @@
+import type { Call } from '../logic/doseCall';
+
 export type Anchor = 'breakfast' | 'lunch' | 'dinner' | 'bath' | 'wake' | 'prayer' | 'sleep';
 export type DoseStatus = 'pending' | 'taken' | 'missed' | 'unclear' | 'unsure';
 export type AlertLevel = 'calm' | 'watch' | 'emergency';
@@ -56,13 +58,17 @@ export interface Dose {
   missedRings?: number;
 }
 export type TaskKind = 'callback' | 'follow_up' | 'ring_again' | 'checkback' | 'watch_ack' | 'daily_summary';
-export interface Task { id: string; kind: TaskKind; due: number; done: boolean; doseId?: string; symptom?: string; alertId?: string }
+export interface Task {
+  id: string; kind: TaskKind; due: number; done: boolean; doseId?: string; symptom?: string; alertId?: string;
+  /** How many minutes the elder asked to wait, when she made the promise, and her words. */
+  promisedMin?: number; promisedAt?: number; said?: string;
+}
 export type EpisodeType =
   | 'distress' | 'comfort_step' | 'better' | 'alert' | 'dose_taken' | 'dose_missed' | 'dose_unsure' | 'dose_unclear'
   | 'correction' | 'routine' | 'med_name' | 'stock' | 'note' | 'forgot' | 'consult';
 export interface Episode {
   id: string; ts: number; type: EpisodeType; text: string; confidence: number; salience: number;
-  data?: { key?: string; value?: string; explicit?: boolean };
+  data?: { key?: string; value?: string; explicit?: boolean; minutes?: number; medicineId?: string; doseId?: string; said?: string };
 }
 export type MemorySource = 'registration' | 'family' | 'elder' | 'ai';
 export type HealthFieldKey = 'allowed' | 'hasBpMachine' | 'proofPhotoIds' | 'prescriptionPhotoId' | 'tabletPhoto';
@@ -134,6 +140,14 @@ export interface AppState {
   clock: { sim: number; real: number }; alertLevel: AlertLevel; callCards: CallCard[]; learningStart: string; learnIndex: number; lastConsolidated?: string; seq: number;
   /** registration progress: the stage reached (1-4) and the conversation result */
   onboarding?: { stage: number; meet?: MeetResult };
+  /** unfinished dose call persisted so it survives page refresh */
+  activeCall?: {
+    call: Call;
+    ringStarted: { sim: number; real: number };
+    lastLine?: string;
+    lastHeard?: string;
+    heardFor?: string;
+  } | null;
 }
 
 export interface Tables {

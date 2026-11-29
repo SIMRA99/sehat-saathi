@@ -17,6 +17,7 @@ export interface ChatContext {
 }
 
 export const TIMEOUT_MS = 6_000;
+export const PROACTIVE_TIMEOUT_MS = 3_000;
 export const PHOTO_TIMEOUT_MS = 15_000;
 export const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 export const PHOTO_KINDS = ['proof', 'prescription', 'tablet'] as const;
@@ -341,8 +342,46 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   },
   {
     name: 'read_approved_memory',
-    description: "Read family-approved memory: elder's addressAs name, language, allowed foods, device availability, comfort plan, medicines, and learned routines/names.",
+    description: "Read family-approved memory: elder's addressAs name, language, conditions, allergies, avoid list, combinations, allowed foods, device availability, comfort plan, medicines, and learned routines/names.",
     parameters: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'read_history_patterns',
+    description: 'Look up multi-day dose adherence patterns (late or missed doses), repeated symptoms, high-salience episodes, and recent daily summaries.',
+    parameters: {
+      type: 'object',
+      properties: {
+        days: { type: 'number', description: 'Lookback window in days (1-60, default 14)' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'record_observation',
+    description: "Record an observation about the elder's mood, symptoms, routine, adherence, or a general note (never logs a dose as taken).",
+    parameters: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['mood', 'symptom', 'routine', 'adherence', 'note'] },
+        summary: { type: 'string' },
+        salience: { type: 'number', description: 'Optional importance 0.2 to 0.8' },
+      },
+      required: ['kind', 'summary'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'schedule_checkin',
+    description: 'Schedule a gentle check-in later (5 to 180 minutes) to follow up on how she is feeling or resting.',
+    parameters: {
+      type: 'object',
+      properties: {
+        minutes: { type: 'number' },
+        topic: { type: 'string' },
+      },
+      required: ['minutes', 'topic'],
+      additionalProperties: false,
+    },
   },
   {
     name: 'propose_dose_status',
@@ -362,12 +401,12 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   },
   {
     name: 'schedule_callback',
-    description: 'Schedule a callback reminder for a pending dose when the elder wants to take it later.',
+    description: 'Schedule a callback reminder for a pending dose when the elder wants to take it later. Pass the exact number of minutes she asked for (e.g. 5 for "5 minute baad", 30 for "aadhe ghante baad"); omit or use 30 only when she did not mention a time.',
     parameters: {
       type: 'object',
       properties: {
         doseId: { type: 'string' },
-        minutes: { type: 'number', description: 'Minutes until callback (default 30)' },
+        minutes: { type: 'number', description: 'Exact minutes until callback requested by the elder (default 30 only when no time was mentioned)' },
       },
       required: ['doseId'],
       additionalProperties: false,
@@ -554,18 +593,65 @@ export interface AgentCallState {
   stock: number;
 }
 
+export interface AgentTodayContext {
+  date: string;
+  time: string;
+  doses: Array<{ medicine: string; slot: string; status: string; confirmedAt?: string; note?: string }>;
+  promises: Array<{
+    medicine: string;
+    kind: 'callback' | 'follow_up';
+    promisedAt: string;
+    dueAt: string;
+    minutes?: number;
+    said?: string;
+    pending: boolean;
+  }>;
+  symptomsAndComfort: Array<{ time: string; summary: string }>;
+  openQuestions: Array<{ time: string; kind: string; summary: string; heard: string }>;
+}
+
+export interface AgentPhraseSpec {
+  action: string;
+  facts: Record<string, unknown>;
+}
+
 export interface AgentRequest {
   text: string;
   elderName: string;
   language: 'hi-IN' | 'en-IN' | 'kn-IN';
   familyName: string;
+  familyRelation?: string;
   alertLevel: 'calm' | 'watch' | 'emergency';
   learningDay: number;
-  medicines: Array<{ id?: string; name: string; purpose: string; description: string; unit?: string; flexMin?: number }>;
+  conditions?: string[];
+  allergies?: string[];
+  avoid?: string[];
+  allowedFoods?: string[];
+  hasGlucometer?: boolean;
+  hasBpMachine?: boolean;
+  canTakePhotos?: boolean;
+  medicines: Array<{
+    id?: string;
+    name: string;
+    herName?: string;
+    purpose: string;
+    description: string;
+    times?: Array<{ time: string; anchor: string }>;
+    unit?: string;
+    flexMin?: number;
+    storage?: string;
+  }>;
+  combinations?: Array<{ a: string; b: string; note: string }>;
+  comfortPlan?: Array<{ symptom: string; steps: string[]; lowSugarStep?: string; lowSugarBelow?: number }>;
   routine: Record<string, string>;
+  medicineNames?: Record<string, string>;
   turns: Array<{ who: 'amma' | 'saathi'; text: string }>;
+  today?: AgentTodayContext;
+  importantEpisodes?: Array<{ date: string; time: string; type: string; text: string; salience: number }>;
+  dailySummaries?: Array<{ date: string; text: string }>;
   call?: AgentCallState;
   question?: { key: string; text: string };
+  phrase?: AgentPhraseSpec;
   steps?: AgentStep[];
 }
 
@@ -575,6 +661,12 @@ export interface AgentLlmReply {
 }
 
 const isPlainObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const stripPhones = (s: string) => s.replace(/(?:\+?\d[\d\s-]{5,}\d)/g, (m) => (m.replace(/\D/g, '').length >= 7 ? '[redacted]' : m));
+const safeStr = (v: unknown, max = 300) => stripPhones(str(v, max));
+const safeStrList = (v: unknown, maxItems = 25, maxLen = 80): string[] =>
+  (Array.isArray(v) ? v.slice(0, maxItems) : [])
+    .map((x) => safeStr(x, maxLen).trim())
+    .filter(Boolean);
 
 function sanitizeSteps(raw: unknown): AgentStep[] | null | undefined {
   if (raw === undefined) return undefined;
@@ -597,7 +689,7 @@ function sanitizeSteps(raw: unknown): AgentStep[] | null | undefined {
     for (const tr of s.toolResults) {
       if (!isPlainObj(tr) || typeof tr.id !== 'string' || !tr.id || tr.id.length > 80) return null;
       if (typeof tr.name !== 'string' || !TOOL_NAMES.has(tr.name)) return null;
-      if (JSON.stringify(tr.result ?? null).length > 2048) return null;
+      if (JSON.stringify(tr.result ?? null).length > 4096) return null;
       toolResults.push({ id: tr.id, name: tr.name, result: tr.result ?? null });
     }
     steps.push({
@@ -609,10 +701,63 @@ function sanitizeSteps(raw: unknown): AgentStep[] | null | undefined {
   return steps;
 }
 
-/** Strict request validation & privacy filter: strips addresses, phones, contacts, and medical history. */
+function sanitizeTodayContext(raw: unknown): AgentTodayContext | undefined {
+  if (!isPlainObj(raw)) return undefined;
+  return {
+    date: str(raw.date, 20),
+    time: str(raw.time, 20),
+    doses: (Array.isArray(raw.doses) ? raw.doses.slice(0, 20) : []).map((d) => {
+      const r = obj(d);
+      return {
+        medicine: safeStr(r.medicine, 60),
+        slot: str(r.slot, 10),
+        status: str(r.status, 20),
+        ...(str(r.confirmedAt, 20) ? { confirmedAt: str(r.confirmedAt, 20) } : {}),
+        ...(safeStr(r.note, 120) ? { note: safeStr(r.note, 120) } : {}),
+      };
+    }),
+    promises: (Array.isArray(raw.promises) ? raw.promises.slice(0, 20) : []).map((p) => {
+      const r = obj(p);
+      return {
+        medicine: safeStr(r.medicine, 60),
+        kind: r.kind === 'follow_up' ? 'follow_up' : 'callback',
+        promisedAt: str(r.promisedAt, 20),
+        dueAt: str(r.dueAt, 20),
+        ...(typeof r.minutes === 'number' && Number.isFinite(r.minutes) ? { minutes: Math.max(1, Math.min(180, Math.trunc(r.minutes))) } : {}),
+        ...(safeStr(r.said, 160) ? { said: safeStr(r.said, 160) } : {}),
+        pending: Boolean(r.pending),
+      };
+    }),
+    symptomsAndComfort: (Array.isArray(raw.symptomsAndComfort) ? raw.symptomsAndComfort.slice(0, 20) : []).map((s) => {
+      const r = obj(s);
+      return { time: str(r.time, 20), summary: safeStr(r.summary, 200) };
+    }),
+    openQuestions: (Array.isArray(raw.openQuestions) ? raw.openQuestions.slice(0, 10) : []).map((q) => {
+      const r = obj(q);
+      return {
+        time: str(r.time, 20),
+        kind: str(r.kind, 30),
+        summary: safeStr(r.summary, 200),
+        heard: safeStr(r.heard, 200),
+      };
+    }),
+  };
+}
+
+function sanitizePhraseValue(v: unknown): unknown {
+  if (typeof v === 'string') return safeStr(v, 200);
+  if (typeof v === 'number' || typeof v === 'boolean' || v === null) return v;
+  if (Array.isArray(v)) return v.slice(0, 20).map(sanitizePhraseValue);
+  if (isPlainObj(v)) {
+    return Object.fromEntries(Object.entries(v).slice(0, 15).map(([k, val]) => [k.slice(0, 40), sanitizePhraseValue(val)]));
+  }
+  return undefined;
+}
+
+/** Strict request validation & privacy filter: strips addresses, phones, contacts, and guardian details. */
 export function sanitizeAgentRequest(body: unknown): AgentRequest | null {
   if (!isPlainObj(body)) return null;
-  const text = str(body.text).trim();
+  const text = safeStr(body.text).trim();
   if (!text) return null;
   const steps = sanitizeSteps(body.steps);
   if (steps === null) return null;
@@ -626,7 +771,7 @@ export function sanitizeAgentRequest(body: unknown): AgentRequest | null {
       state: str(body.call.state, 30),
       doseId: str(body.call.doseId, 80),
       medicineId: str(body.call.medicineId, 40),
-      medicineName: str(body.call.medicineName, 60),
+      medicineName: safeStr(body.call.medicineName, 60),
       unit: str(body.call.unit, 20),
       partOfDay: str(body.call.partOfDay, 20),
       notTaken: Boolean(body.call.notTaken),
@@ -642,68 +787,184 @@ export function sanitizeAgentRequest(body: unknown): AgentRequest | null {
   if (body.question !== undefined) {
     if (!isPlainObj(body.question)) return null;
     const key = str(body.question.key, 60);
-    const qText = str(body.question.text, 200);
+    const qText = safeStr(body.question.text, 200);
     if (key && qText) question = { key, text: qText };
+  }
+
+  let phrase: AgentPhraseSpec | undefined;
+  if (body.phrase !== undefined) {
+    if (!isPlainObj(body.phrase)) return null;
+    const action = str(body.phrase.action, 60);
+    if (!action || !isPlainObj(body.phrase.facts)) return null;
+    const sanitizedFacts = sanitizePhraseValue(body.phrase.facts);
+    if (!isPlainObj(sanitizedFacts)) return null;
+    phrase = { action, facts: sanitizedFacts };
   }
 
   const language = body.language === 'en-IN' ? 'en-IN' : body.language === 'kn-IN' ? 'kn-IN' : 'hi-IN';
   const alertLevel = body.alertLevel === 'watch' || body.alertLevel === 'emergency' ? body.alertLevel : 'calm';
   const learningDay = typeof body.learningDay === 'number' && Number.isFinite(body.learningDay) ? Math.max(0, Math.min(1000, Math.trunc(body.learningDay))) : 1;
+  const today = sanitizeTodayContext(body.today);
+  const familyRelation = safeStr(body.familyRelation, 30);
 
   return {
     text,
-    elderName: str(body.elderName, 40) || 'Amma',
+    elderName: safeStr(body.elderName, 40) || 'Amma',
     language,
-    familyName: str(body.familyName, 40) || 'family',
+    familyName: safeStr(body.familyName, 40) || 'family',
+    ...(familyRelation ? { familyRelation } : {}),
     alertLevel,
     learningDay,
+    ...(body.conditions !== undefined ? { conditions: safeStrList(body.conditions, 20, 80) } : {}),
+    ...(body.allergies !== undefined ? { allergies: safeStrList(body.allergies, 20, 80) } : {}),
+    ...(body.avoid !== undefined ? { avoid: safeStrList(body.avoid, 20, 80) } : {}),
+    ...(body.allowedFoods !== undefined ? { allowedFoods: safeStrList(body.allowedFoods, 30, 60) } : {}),
+    ...(typeof body.hasGlucometer === 'boolean' ? { hasGlucometer: body.hasGlucometer } : {}),
+    ...(typeof body.hasBpMachine === 'boolean' ? { hasBpMachine: body.hasBpMachine } : {}),
+    ...(typeof body.canTakePhotos === 'boolean' ? { canTakePhotos: body.canTakePhotos } : {}),
     medicines: (Array.isArray(body.medicines) ? body.medicines.slice(0, 20) : []).map((m) => {
       const r = obj(m);
+      const herName = safeStr(r.herName, 80);
+      const storage = safeStr(r.storage, 80);
+      const times = Array.isArray(r.times)
+        ? r.times.slice(0, 8).map((t) => ({ time: str(obj(t).time, 10), anchor: str(obj(t).anchor, 20) })).filter((t) => t.time)
+        : undefined;
       return {
         id: str(r.id, 40) || undefined,
-        name: str(r.name, 60),
+        name: safeStr(r.name, 60),
+        ...(herName ? { herName } : {}),
         purpose: str(r.purpose, 30),
-        description: str(r.description, 100),
+        description: safeStr(r.description, 100),
+        ...(times?.length ? { times } : {}),
         unit: str(r.unit, 20) || undefined,
         flexMin: typeof r.flexMin === 'number' && Number.isFinite(r.flexMin) ? Math.max(0, Math.min(360, Math.trunc(r.flexMin))) : undefined,
+        ...(storage ? { storage } : {}),
       };
     }),
+    ...(Array.isArray(body.combinations)
+      ? {
+        combinations: body.combinations.slice(0, 20).map((c) => ({
+          a: safeStr(obj(c).a, 60),
+          b: safeStr(obj(c).b, 60),
+          note: safeStr(obj(c).note, 160),
+        })),
+      }
+      : {}),
+    ...(Array.isArray(body.comfortPlan)
+      ? {
+        comfortPlan: body.comfortPlan.slice(0, 15).map((c) => {
+          const r = obj(c);
+          const lowSugarStep = safeStr(r.lowSugarStep, 140);
+          return {
+            symptom: str(r.symptom, 30),
+            steps: safeStrList(r.steps, 10, 140),
+            ...(lowSugarStep ? { lowSugarStep } : {}),
+            ...(typeof r.lowSugarBelow === 'number' && Number.isFinite(r.lowSugarBelow) ? { lowSugarBelow: Math.trunc(r.lowSugarBelow) } : {}),
+          };
+        }),
+      }
+      : {}),
     routine: Object.fromEntries(Object.entries(obj(body.routine)).slice(0, 10).map(([k, v]) => [k.slice(0, 30), str(v, 20)])),
-    turns: (Array.isArray(body.turns) ? body.turns.slice(-6) : []).map((t) => ({ who: obj(t).who === 'saathi' ? 'saathi' : 'amma', text: str(obj(t).text) })),
+    ...(isPlainObj(body.medicineNames)
+      ? { medicineNames: Object.fromEntries(Object.entries(body.medicineNames).slice(0, 20).map(([k, v]) => [k.slice(0, 40), safeStr(v, 80)])) }
+      : {}),
+    turns: (Array.isArray(body.turns) ? body.turns.slice(-10) : []).map((t) => ({ who: obj(t).who === 'saathi' ? 'saathi' : 'amma', text: safeStr(obj(t).text) })),
+    ...(today ? { today } : {}),
+    ...(Array.isArray(body.importantEpisodes)
+      ? {
+        importantEpisodes: body.importantEpisodes.slice(0, 20).map((e) => {
+          const r = obj(e);
+          return {
+            date: str(r.date, 20),
+            time: str(r.time, 20),
+            type: str(r.type, 30),
+            text: safeStr(r.text, 200),
+            salience: typeof r.salience === 'number' && Number.isFinite(r.salience) ? Math.max(0, Math.min(1, r.salience)) : 0.4,
+          };
+        }),
+      }
+      : {}),
+    ...(Array.isArray(body.dailySummaries)
+      ? {
+        dailySummaries: body.dailySummaries.slice(-5).map((s) => ({
+          date: str(obj(s).date, 20),
+          text: safeStr(obj(s).text, 350),
+        })),
+      }
+      : {}),
     call,
     question,
+    phrase,
     steps,
   };
 }
 
 export function buildAgentSystemPrompt(req: AgentRequest): string {
   const langLine = req.language === 'en-IN'
-    ? 'Reply in simple, warm spoken Indian English, one short sentence under 18 words.'
+    ? 'Reply in simple, warm spoken Indian English, using short spoken sentences (1-2 short sentences, under 25 words total).'
     : req.language === 'kn-IN'
-      ? 'Reply in simple, warm spoken Kannada written in Kannada script, one short sentence under 18 words.'
-      : 'Reply in simple, warm spoken Hindi written in Devanagari script (e.g., "ठीक है अम्मा, मैं यहीं हूँ।"), one short sentence under 18 words.';
-  const ackExample = req.language === 'en-IN' ? '"Okay."' : req.language === 'kn-IN' ? '"ಸರಿ."' : '"ठीक है।"';
-  return [
-    `You are Saathi, a calm, caring voice companion for an elderly person in India called "${req.elderName}".`,
+      ? 'Reply in simple, warm spoken Kannada written in Kannada script, using short spoken sentences (1-2 short sentences, under 25 words total).'
+      : 'Reply in simple, warm spoken Hindi written in Devanagari script (e.g., "ठीक है अम्मा, मैं यहीं हूँ।"), using short spoken sentences (1-2 short sentences, under 25 words total).';
+  const familyLabel = req.familyRelation ? `${req.familyName} (${req.familyRelation})` : req.familyName;
+
+  const baseLines = [
+    `You are Saathi, a warm, calm, caring voice companion for an elderly person in India called "${req.elderName}".`,
     langLine,
-    'Use the provided tools to inspect schedule/memory and record actions. You may call multiple tools before giving your final spoken reply.',
+    'Nurse-like persona rules:',
+    '- Ask at most ONE question at a time. Output a single spoken line.',
+    '- Use her preferred name naturally and acknowledge her feelings first when she shares discomfort, tiredness, worry, or forgetfulness.',
+    '- Refer naturally to verified details she said earlier or from memory (today\'s doses, open promises, recent symptoms, routine, or her own names for medicines) when helpful.',
+    '- NEVER claim to be a human nurse or doctor. NEVER diagnose, never interpret BP/sugar readings, NEVER invent events/promises/readings not in the memory context.',
     'Safety rules (enforced in code):',
-    '- Never give medical advice, never suggest remedies or foods outside the approved comfort plan, never mention dose amounts or change doses.',
-    '- Never mark a dose as taken unless the active call is already in CONFIRM state and she clearly confirmed yes; in WAIT_REPLY, use status="needs_confirm" first.',
-    `- When a tool returns a spokenPrompt, Saathi speaks that prompt automatically: keep your final reply to a brief safe acknowledgement (e.g. ${ackExample}) or repeat nothing unsafe (never say imperatives like "le lijiye" or "pijiye" in free text).`,
-    '- For medical, food, or medicine questions, or whenever unsure, call ask_family.',
-    '- For chest pain, trouble breathing, a fall, or a cry for help, call raise_emergency.',
-    `Preferred family contact name: ${req.familyName}. Alert level: ${req.alertLevel}. Learning day: ${req.learningDay}.`,
-    `Medicines: ${JSON.stringify(req.medicines)}`,
-    `Routine: ${JSON.stringify(req.routine)}`,
+    '- Never give medical advice, never answer health/medicine questions, never suggest remedies or foods outside the approved comfort plan, never mention dose amounts or change doses.',
+    '- Never log a dose as taken unless the active call is already in CONFIRM state and she clearly confirmed yes; in WAIT_REPLY, use status="needs_confirm" first.',
+  ];
+
+  const memoryLines = [
+    `Family contact: ${familyLabel}. Alert level: ${req.alertLevel}. Learning day: ${req.learningDay}.`,
+    req.conditions?.length ? `Conditions: ${JSON.stringify(req.conditions)}` : 'Conditions: none listed',
+    req.allergies?.length ? `Allergies (never suggest): ${JSON.stringify(req.allergies)}` : 'Allergies: none listed',
+    req.avoid?.length ? `Avoid list (never suggest): ${JSON.stringify(req.avoid)}` : 'Avoid list: none listed',
+    req.allowedFoods?.length ? `Family-approved allowed foods: ${JSON.stringify(req.allowedFoods)}` : 'Family-approved allowed foods: none listed',
+    req.combinations?.length ? `Medicine combinations to keep apart: ${JSON.stringify(req.combinations)}` : 'Combinations: none',
+    req.comfortPlan?.length ? `Family-approved comfort plan (quote steps verbatim when comforting): ${JSON.stringify(req.comfortPlan)}` : 'Comfort plan: none',
+    `Medicines (with her names & times): ${JSON.stringify(req.medicines)}`,
+    `Routine beliefs: ${JSON.stringify(req.routine)}`,
+    req.medicineNames && Object.keys(req.medicineNames).length ? `Medicine name beliefs: ${JSON.stringify(req.medicineNames)}` : 'Medicine name beliefs: none',
+    req.today ? `Today's record & open promises: ${JSON.stringify(req.today)}` : 'Today\'s record: none recorded yet',
+    req.importantEpisodes?.length ? `Recent important episodes (highest salience first): ${JSON.stringify(req.importantEpisodes)}` : 'Recent important episodes: none',
+    req.dailySummaries?.length ? `Recent daily summaries: ${JSON.stringify(req.dailySummaries)}` : 'Recent daily summaries: none',
     req.call ? `Active dose call: ${JSON.stringify(req.call)}` : 'Active dose call: none',
     req.question ? `Active learning/check question: ${JSON.stringify(req.question)}` : 'Active learning/check question: none',
     `Recent turns: ${JSON.stringify(req.turns)}`,
+  ];
+
+  if (req.phrase) {
+    return [
+      ...baseLines,
+      `CODE HAS ALREADY DECIDED THE ACTION: "${req.phrase.action}". Do NOT call tools or change the action.`,
+      `Required facts that MUST be accurately kept in your single spoken line: ${JSON.stringify(req.phrase.facts)}`,
+      'If a medicine in her words, confirm question, exact callback minutes, family name, allowed foods, or comfort-plan steps are in the required facts, keep them clearly and accurately (comfort-plan steps verbatim).',
+      'If the action is consult_family, NEVER answer her medical/health question; warmly tell her you will ask the family member named above.',
+      ...memoryLines,
+    ].join('\n');
+  }
+
+  return [
+    ...baseLines,
+    'Agentic planning (within step and time limits):',
+    '- Use the provided tools to inspect schedule, memory, and multi-day history/patterns (`read_history_patterns`) to notice late/missed doses or repeated symptoms.',
+    '- When helpful, ask a gentle follow-up, schedule a check-in (`schedule_checkin`), record an observation (`record_observation`), or tell/ask the family (`alert_family`, `ask_family`).',
+    '- When a tool returns `spokenPrompt` / `requiredFacts`, write ONE warm, nurse-like line in her language that keeps ALL required facts accurately (medicine in her words, confirm question, exact minutes, family name, or comfort-plan steps verbatim), or return "" to speak the code-owned prompt.',
+    '- For medical, food, or medicine questions, or whenever unsure, call `ask_family`.',
+    '- For chest pain, trouble breathing, a fall, or a cry for help, call `raise_emergency`.',
+    ...memoryLines,
   ].join('\n');
 }
 
 export function buildAgentProviderRequest(config: LlmConfig, req: AgentRequest): { url: string; headers: Record<string, string>; body: object } {
   const system = buildAgentSystemPrompt(req);
+  const phrasingOnly = Boolean(req.phrase);
   if (config.provider === 'openai' || config.provider === 'azure') {
     const messages: Array<Record<string, unknown>> = [
       { role: 'system', content: system },
@@ -726,9 +987,13 @@ export function buildAgentProviderRequest(config: LlmConfig, req: AgentRequest):
     return providerRequest(config, {
       openaiBody: {
         model: config.model,
-        max_completion_tokens: 600,
-        tools: AGENT_TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })),
-        tool_choice: 'auto',
+        max_completion_tokens: phrasingOnly ? 250 : 600,
+        ...(phrasingOnly
+          ? {}
+          : {
+            tools: AGENT_TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })),
+            tool_choice: 'auto',
+          }),
         messages,
       },
       anthropicBody: {},
@@ -752,9 +1017,9 @@ export function buildAgentProviderRequest(config: LlmConfig, req: AgentRequest):
     openaiBody: {},
     anthropicBody: {
       model: config.model,
-      max_tokens: 1000,
+      max_tokens: phrasingOnly ? 300 : 1000,
       system,
-      tools: AGENT_TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
+      ...(phrasingOnly ? {} : { tools: AGENT_TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) }),
       messages,
     },
   });
@@ -768,7 +1033,7 @@ export function parseAgentResponse(provider: LlmConfig['provider'], data: unknow
     const msg = choices[0].message;
     if (!isPlainObj(msg)) return null;
     const reply = typeof msg.content === 'string' ? msg.content.trim() : '';
-    if (reply.length > 200) return null;
+    if (reply.length > 260) return null;
     const toolCalls: AgentToolCall[] = [];
     if (msg.tool_calls !== undefined) {
       if (!Array.isArray(msg.tool_calls) || msg.tool_calls.length > 6) return null;
@@ -805,20 +1070,21 @@ export function parseAgentResponse(provider: LlmConfig['provider'], data: unknow
   }
   if (toolCalls.length > 6) return null;
   const reply = textParts.join(' ').trim();
-  if (reply.length > 200) return null;
+  if (reply.length > 260) return null;
   if (!reply && !toolCalls.length) return null;
   return { reply, toolCalls };
 }
 
-/** Relay one native tool-calling step to OpenAI, Azure OpenAI, or Anthropic. Never logs conversation text or keys. */
+/** Relay one native tool-calling or phrasing step to OpenAI, Azure OpenAI, or Anthropic. Never logs conversation text or keys. */
 export async function callAgentLlm(config: LlmConfig, req: AgentRequest, fetchImpl: typeof fetch = fetch): Promise<AgentLlmReply | null> {
   const providerReq = buildAgentProviderRequest(config, req);
+  const timeoutMs = req.phrase ? PROACTIVE_TIMEOUT_MS : TIMEOUT_MS;
   try {
     const res = await fetchImpl(providerReq.url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...providerReq.headers },
       body: JSON.stringify(providerReq.body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       console.warn(`LLM call failed with status ${res.status}`);

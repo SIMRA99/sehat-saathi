@@ -86,9 +86,8 @@ export function useSaathi() {
 
   const enableVoice = () => {
     app.loop.enable();
-    const lang = app.saathi.p.elder.language;
     if (!voiceOn && !app.saathi.call) {
-      app.speaker.say(lang === 'kn-IN' ? `ನಮಸ್ಕಾರ ${app.saathi.p.elder.addressAs}.` : `Namaste ${app.saathi.p.elder.addressAs}.`, { lang });
+      app.saathi.greetOnVoiceEnable();
     }
     setVoiceOn(true);
   };

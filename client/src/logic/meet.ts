@@ -30,7 +30,8 @@ export function scheduleLine(p: ProtectedItem, langOrEn: Elder['language'] | boo
     const meds = p.medicines.filter((m) => m.schedule.some((s) => s.time === t));
     if (lang === 'en-IN') return `In the ${PART_EN[partOfDay(t)]} at ${clockEn(t)}: ${meds.map((m) => `the ${m.name} ${m.unit === 'goli' ? 'tablet' : 'capsule'}`).join(' and ')}.`;
     if (lang === 'kn-IN') return `${PART_KN[partOfDay(t)]} ${spokenTime(t, 'kn-IN')}: ${meds.map((m) => `${PURPOSE_LABEL_KN[m.purpose] ?? m.name} ${m.description}`).join(' ಮತ್ತು ')}.`;
-    return `${PART_HI[partOfDay(t)]} ${spokenTime(t)}: ${meds.map((m) => `${PURPOSE_LABEL[m.purpose] ?? m.name} ki ${m.description}`).join(' aur ')}.`;
+    // These registration lines are Roman Hindi, so the time must be too.
+    return `${PART_HI[partOfDay(t)]} ${spokenTime(t).replace('बजे', 'baje')}: ${meds.map((m) => `${PURPOSE_LABEL[m.purpose] ?? m.name} ki ${m.description}`).join(' aur ')}.`;
   }).join(' ');
 }
 

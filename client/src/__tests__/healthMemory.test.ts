@@ -16,7 +16,7 @@ describe('unused health fields in long-term memory and approvals', () => {
     expect(t.saathi.p.elder.hasBpMachine).toBe(false);
 
     t.hear('saathi, mere paas BP machine hai');
-    expect(t.spoken.at(-1)).toContain('Rahul se pooch');
+    expect(t.spoken.at(-1)).toContain('Rahul से पूछ');
     expect(t.saathi.p.elder.hasBpMachine).toBe(false);
     expect(t.db.get('belief').find((b) => b.key === 'health.bpMachine')?.value).toBe('no');
 
@@ -60,7 +60,7 @@ describe('unused health fields in long-term memory and approvals', () => {
 
     // Asking about a specific food must still ask the family, never approve or guess.
     t.hear('saathi, kya main aam kha sakti hoon?');
-    expect(t.spoken.at(-1)).toBe('Yeh sawaal main Rahul se poochti hoon. Woh aapko batayenge.');
+    expect(t.spoken.at(-1)).toBe('यह सवाल मैं Rahul से पूछती हूँ। वह आपको बताएंगे।');
     expect(t.db.get('consult').at(-1)).toMatchObject({ kind: 'question', status: 'open' });
   });
 

@@ -212,7 +212,7 @@ describe('client handling of AI replies', () => {
     expect(t.said()).not.toContain('Do goli');
     expect(t.db.get('alert').some((a) => a.title === 'An AI reply was blocked')).toBe(true);
     expect(t.db.get('consult').at(-1)).toMatchObject({ kind: 'blocked', status: 'open' });
-    expect(t.spoken.at(-1)).toBe('Yeh sawaal main Rahul se poochti hoon. Woh aapko batayenge.');
+    expect(t.spoken.at(-1)).toBe('यह सवाल मैं Rahul से पूछती हूँ। वह आपको बताएंगे।');
   });
   it('asks the family when the AI itself is not sure', async () => {
     const t = await ask({ status: 'ok', reply: 'Pata nahi.', action: 'ask_family' });

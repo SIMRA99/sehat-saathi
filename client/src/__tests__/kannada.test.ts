@@ -88,9 +88,10 @@ describe('Kannada emergency and distress handling', () => {
     for (const phrase of ['ಎದೆ ನೋವು', 'ಎದೆಯಲ್ಲಿ ತುಂಬಾ ನೋವು', 'ಉಸಿರು ಬರುತ್ತಿಲ್ಲ', 'ನಾನು ಬಿದ್ದೆ', 'ಕಾಪಾಡಿ', 'ede novu', 'kaapadi']) {
       const t = setupKn(llm);
       t.startMorning();
+      const beforeEmergency = aiCalls;
       t.hear(phrase);
       await flush();
-      expect(aiCalls).toBe(0);
+      expect(aiCalls).toBe(beforeEmergency);
       expect(t.saathi.alertLevel).toBe('emergency');
       expect(t.saathi.call).toBeNull();
       expect(t.db.get('state').callCards.map((c) => c.phone)).toEqual(['+91 90000 00001', '+91 90000 00002', '112']);
@@ -195,9 +196,12 @@ describe('Kannada dose confirmation, intents, and ambiguous replies', () => {
 });
 
 describe('Kannada medical questions and safety guardrails', () => {
-  it('routes Kannada medical questions directly to family without calling the AI', async () => {
-    let aiCalls = 0;
-    const llm: LlmCall = async () => { aiCalls++; return { status: 'ok', reply: 'Should not run' }; };
+  it('routes Kannada medical questions directly to family and never lets AI answer them', async () => {
+    const actions: Array<string | undefined> = [];
+    const llm: LlmCall = async (req) => {
+      actions.push(req.phrase?.action);
+      return { status: 'ok', reply: 'Should not run' };
+    };
 
     for (const q of [
       'ಸಾಥಿ, ಪ್ಯಾರಾಸಿಟಮಾಲ್ ತೆಗೆದುಕೊಳ್ಳಬಹುದಾ?',
@@ -209,11 +213,11 @@ describe('Kannada medical questions and safety guardrails', () => {
       const t = setupKn(llm);
       t.hear(q);
       await flush();
-      expect(aiCalls).toBe(0);
       expect(isMedicalQuestion(q.replace(/^ಸಾಥಿ,\s*/, ''))).toBe(true);
       expect(t.spoken.at(-1)).toBe('ಈ ಪ್ರಶ್ನೆಯನ್ನು ನಾನು Rahul ಅವರನ್ನು ಕೇಳುತ್ತೇನೆ. ಅವರು ನಿಮಗೆ ಹೇಳುತ್ತಾರೆ.');
       expect(t.db.get('consult').at(-1)).toMatchObject({ kind: 'question', status: 'open' });
     }
+    expect(actions.every((a) => a === 'consult_family')).toBe(true);
 
     expect(isAskingAllowedFoods('ನಾನು ಏನು ತಿನ್ನಬಹುದು?')).toBe(true);
     expect(isAskingAllowedFoods('ಶುಗರ್ ಮಾತ್ರೆ ತಿನ್ನಬಹುದಾ?')).toBe(false);

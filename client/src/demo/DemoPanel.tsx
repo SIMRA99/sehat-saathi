@@ -41,6 +41,7 @@ export default function DemoPanel({ app }: { app: App }) {
           <h3>Simulated clock: {clockText(now)}</h3>
           <div className="row">
             <input type="time" aria-label="Set the simulated time" value={hhmm(now)} onChange={(e) => e.target.value && saathi.setClock(atTime(dateKey(now), e.target.value))} />
+            <button onClick={() => saathi.advance(5)}>+5 min</button>
             <button onClick={() => saathi.advance(15)}>+15 min</button>
             <button onClick={() => saathi.advance(60)}>+1 hour</button>
           </div>

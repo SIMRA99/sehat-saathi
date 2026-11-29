@@ -71,17 +71,32 @@ const OK = [
   'ಸರಿ', 'ಸರಿ ಇದೆ', 'ಆಯ್ತು', 'ಒಳ್ಳೆಯದು', 'ಹಾಗೇ ಆಗಲಿ', 'ಖಂಡಿತ', 'sari', 'aytu', 'olledu',
 ];
 
+const MINUTE_TOKENS = new Set([
+  'minute', 'ನಿಮಿಷ', 'ನಿಮಿಷದಲ್ಲಿ', 'ನಿಮಿಷದ', 'ನಿಮಿಷಕ್ಕೆ', 'ನಿಮಿಷಗಳು', 'ನಿಮಿಷಗಳ', 'ನಿಮಿಷಗಳಲ್ಲಿ',
+  'nimisha', 'nimishadalli', 'nimishada', 'nimishagala',
+]);
+const HOUR_TOKENS = new Set([
+  'ghante', 'ghanta', 'hour', 'hours', 'ಗಂಟೆ', 'ಗಂಟೆಯಲ್ಲಿ', 'ಗಂಟೆಯ', 'ಗಂಟೆಗೆ', 'ಗಂಟೆಗಳು', 'ಗಂಟೆಗಳ', 'ಗಂಟೆಗಳಲ್ಲಿ',
+  'gante', 'gantegala', 'ganteyalli',
+]);
+const TENS_WORDS = new Set([20, 30, 40, 50]);
+
 /** Minutes she asked for: "10 minute baad", "das minute mein", "aadhe ghante baad", "ek ghante baad". */
 export function extractMinutes(norm: string): number | undefined {
   const t = norm.split(' ');
   for (let i = 0; i < t.length; i++) {
     const before = t[i - 1] ?? '';
-    if (['minute', 'ನಿಮಿಷ', 'ನಿಮಿಷದಲ್ಲಿ', 'ನಿಮಿಷದ', 'ನಿಮಿಷಕ್ಕೆ', 'nimisha'].includes(t[i])) {
-      const n = numberValue(before);
-      if (n) return n;
+    const before2 = t[i - 2] ?? '';
+    if (MINUTE_TOKENS.has(t[i])) {
+      const ones = numberValue(before);
+      if (ones !== null && ones > 0) {
+        const tens = numberValue(before2);
+        if (ones < 10 && tens !== null && TENS_WORDS.has(tens)) return tens + ones;
+        return ones;
+      }
     }
-    if (['ghante', 'ghanta', 'hour', 'hours', 'ಗಂಟೆ', 'ಗಂಟೆಯಲ್ಲಿ', 'ಗಂಟೆಯ', 'ಗಂಟೆಗೆ', 'gante'].includes(t[i])) {
-      if (['aadhe', 'aadha', 'half', 'ಅರ್ಧ', 'ardha'].includes(before) || hasPhrase(norm, 'half an hour')) return 30;
+    if (HOUR_TOKENS.has(t[i])) {
+      if (['aadhe', 'aadha', 'half', 'ಅರ್ಧ', 'ardha'].includes(before) || hasPhrase(norm, 'half an hour') || hasPhrase(norm, 'half hour')) return 30;
       const n = numberValue(before);
       return n ? n * 60 : 60;
     }

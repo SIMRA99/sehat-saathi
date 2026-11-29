@@ -87,6 +87,10 @@ export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(v
       <header className="agent-top">
         <span className="brand"><BrandMark className="icon" /> Sehat Saathi</span>
         <span className="clock"><ClockIcon /> {clockText(saathi.now())}</span>
+        <button className="family-nav-btn" onClick={() => onNavigate('family')}>
+          <span>Family dashboard</span>
+          {open > 0 && <span className="badge inline">{open}</span>}
+        </button>
         <button className="icon-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           <MenuIcon />{open > 0 && <span className="badge">{open}</span>}
         </button>

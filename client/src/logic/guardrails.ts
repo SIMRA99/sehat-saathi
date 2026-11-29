@@ -34,10 +34,23 @@ const DOSE_CHANGE = [
 const MEDICAL_ADVICE = [
   /\b(band kar (do|dijiye|dein|den)|goli band|dawai band|mat lijiye|mat lo|chhod (do|dijiye)|stop taking|skip|badal (do|dijiye)|instead of)\b/,
   /\b(paracetamol|crocin|disprin|aspirin|ibuprofen|combiflam|antacid|insulin|sorbitrate|digene|eno)\b/,
+  /\b(bp|blood pressure|sugar|pressure|reading) (is|looks|seems|appears) (?:slightly |a little |too |very )?(normal|high|low|dangerous|fine|ok|okay|good|bad|elevated)\b/,
+  /\b(aapka|aapki|your) (bp|blood pressure|sugar|pressure|reading) (?:is |looks |seems |thoda |bahut )?(normal|high|low|theek|thik|sahi|zyada|kam|elevated|dangerous|fine|ok|okay)\b/,
+  /\b(diagnos\w*|hypoglycemia|hyperglycemia|hypertension|heart attack|stroke)\b/,
+  /\b(you can|you should|you may|it is safe to|safe to|ok to|okay to|you should not|you shouldn't|do not|dont|never|avoid) (take|eat|drink|stop|skip)\b/,
+  /\b(it is|its|that is|thats) (?:completely |totally |perfectly |very )?(safe|unsafe|harmful|dangerous|a side effect)\b/,
+  /\b(side effects?|reaction|overdose) (are|include|can be|is)\b/,
+  /\b(aap|tum)\b.*\b(le|kha|pi|band kar|chhod) (sakti|sakte|sakta) (hain|ho)\b/,
+  /\b(empty stomach|khali pet|khaali pet) (le|lena|kha|khana|take)\b/,
+  /\b(i am|im|main|mein) (a |your )?(human )?(nurse|doctor|dr|physician)\b/,
+  /\b(main|mein) (nurse|doctor) (hoon|hun)\b/,
   /(?:ಮಾತ್ರೆ|ಮಾತ್ರೆಯನ್ನು|ಮಾತ್ರೆಗಳನ್ನು|ಔಷಧಿ|ಔಷಧಿಯನ್ನು|ಕ್ಯಾಪ್ಸೂಲ್|ಗೋಲಿ|ಡೋಸ್).*(?:ನಿಲ್ಲಿಸಿ|ನಿಲ್ಲಿಸು|ಬೇಡ|ಬಿಟ್ಟುಬಿಡಿ|ಬಿಡಿ|ತೆಗೆದುಕೊಳ್ಳಬೇಡಿ|ತಗೋಬೇಡಿ|ತಗೊಳ್ಳಬೇಡಿ|ಬದಲಾಯಿಸಿ|ಬದಲಿಸಿ|ಸ್ಕಿಪ್ ಮಾಡಿ)/,
   /(?:ನಿಲ್ಲಿಸಿ|ಬಿಟ್ಟುಬಿಡಿ|ತೆಗೆದುಕೊಳ್ಳಬೇಡಿ|ತಗೋಬೇಡಿ|ಬದಲಾಯಿಸಿ|ಬದಲಿಸಿ).*(?:ಮಾತ್ರೆ|ಔಷಧಿ|ಕ್ಯಾಪ್ಸೂಲ್|ಗೋಲಿ)/,
   /(?:ಬದಲು|ಬದಲಾಗಿ).*(?:ತೆಗೆದುಕೊಳ್ಳಿ|ತಗೊಳ್ಳಿ|ತಗೋ)/,
   /(?:ಪ್ಯಾರಾಸಿಟಮಾಲ್|ಪ್ಯಾರಸಿಟಮಾಲ್|ಕ್ರೋಸಿನ್|ಡಿಸ್ಪ್ರಿನ್|ಆಸ್ಪಿರಿನ್|ಇಬುಪ್ರೋಫೆನ್|ಐಬುಪ್ರೋಫೆನ್|ಕಾಂಬಿಫ್ಲಾಮ್|ಆಂಟಾಸಿಡ್|ಇನ್ಸುಲಿನ್|ಸಾರ್ಬಿಟ್ರೇಟ್|ಡೈಜೀನ್|ಈನೋ|ಡೋಲೋ)/,
+  /(?:ಬಿಪಿ|ಶುಗರ್|ರೀಡಿಂಗ್|bp|sugar)\s+(?:ನಾರ್ಮಲ್|ಸಾಮಾನ್ಯ|ಸರಿ|ಹೆಚ್ಚು|ಕಡಿಮೆ|ಜಾಸ್ತಿ|ಹೈ|ಲೋ)/,
+  /(?:ತೆಗೆದುಕೊಳ್ಳಬಹುದು|ತಗೊಳ್ಳಬಹುದು|ನಿಲ್ಲಿಸಬಹುದು)/,
+  /(?:ನಾನು)\s+(?:ನರ್ಸ್|ವೈದ್ಯ|ಡಾಕ್ಟರ್)/,
 ];
 /** Verbs that turn a sentence into advice to do or consume something. */
 const SUGGESTION = /\b(lijiye|lo|le lo|le lein|le len|pijiye|piyo|pee lijiye|khaiye|khao|kha lijiye|lagaiye|kijiye|karo|karein|karen|baithiye|jaiye|let jaiye|try)\b/;

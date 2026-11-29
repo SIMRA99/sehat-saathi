@@ -25,7 +25,7 @@ const VARIANTS: Record<string, string> = {
   chakar: 'chakkar', chakker: 'chakkar', sine: 'seene', seena: 'seene', sans: 'saans', saansh: 'saans', bachaao: 'bachao', bachaoo: 'bachao',
   sathi: 'saathi', saathee: 'saathi', khatm: 'khatam', thori: 'thodi', thora: 'thoda', gai: 'gayi', gyi: 'gayi', gya: 'gaya',
   acha: 'accha', achha: 'accha', achi: 'acchi', achhi: 'acchi', thik: 'theek', thek: 'theek', teek: 'theek',
-  ghabrahaat: 'ghabrahat', shuger: 'sugar', shugar: 'sugar', minit: 'minute', minat: 'minute', minutes: 'minute', mins: 'minute', min: 'minute',
+  ghabrahaat: 'ghabrahat', shuger: 'sugar', shugar: 'sugar', minit: 'minute', minat: 'minute', minutes: 'minute', mins: 'minute', min: 'minute', hr: 'hour', hrs: 'hour',
   choti: 'chhoti', baje: 'baje', nashtaa: 'nashta', naashta: 'nashta', naashte: 'nashte', khane: 'khaane', nahane: 'nahaane',
 };
 

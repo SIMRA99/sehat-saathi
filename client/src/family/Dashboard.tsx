@@ -7,6 +7,7 @@ import Consults from './Consults';
 import DecisionLog from './DecisionLog';
 import DoseTable from './DoseTable';
 import Learned from './Learned';
+import Observations from './Observations';
 import Setup from './Setup';
 import { Section, WhatsAppButton } from './shared';
 import Transcripts from './Transcripts';
@@ -47,6 +48,7 @@ export default function Dashboard({ app }: { app: App }) {
           </ul>
         </Section>
       )}
+      <Observations app={app} />
       <DoseTable app={app} />
       <WeeklySummary app={app} />
       <Approvals app={app} />

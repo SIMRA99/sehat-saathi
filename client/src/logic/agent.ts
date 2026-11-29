@@ -1,16 +1,17 @@
 import type { AgentStep, AgentToolCall, AgentToolResult } from '../../../server/llm';
 import { AGENT_TIMEOUT_MS, buildRequest, MAX_AGENT_STEPS, vetReply, type BuildRequestExtra, type LlmCall, type LlmResponse } from './deliberate';
-import { transition, type Call, type CallEffect, type CallEvent } from './doseCall';
-import { canRemindNow, deadline, isHighRisk, unsurePlan } from './dosePolicy';
+import { DEFAULT_CALLBACK_MIN, transition, type Call, type CallEffect, type CallEvent } from './doseCall';
+import { canRemindNow, deadline, FOLLOW_UP_MIN, isHighRisk, unsurePlan } from './dosePolicy';
 import { checkAvoid, checkCombination, checkDoseStatus, checkDoseWords, checkMedicalAdvice, checkSuggestion, guard } from './guardrails';
 import { isAskingAllowedFoods, type ProposedHealthChange } from './healthMemory';
 import { matchIntent, parseYesNo } from './intents';
 import type { Question } from './learning';
-import { normalize } from './normalize';
+import { summarizeHistoryPatterns } from './memory';
+import { normalize, toDevanagari } from './normalize';
 import { ANCHORS, planRoutineShift } from './routine';
 import { stockLeft } from './scheduler';
 import { clockText, dateKey, hhmm, minutesOf } from './time';
-import type { Anchor, Belief, Dose, GuardrailCheck, ProtectedItem, Reminder, StockRecord } from '../store/types';
+import type { Anchor, Belief, Dose, Episode, GuardrailCheck, ProtectedItem, Reminder, StockRecord, Summary } from '../store/types';
 
 export type StagedAction =
   | { type: 'call_transition'; nextCall: Call; effects: CallEffect[]; spoken: string[]; nextPrompt?: string }
@@ -23,6 +24,8 @@ export type StagedAction =
   | { type: 'comfort'; symptom: string }
   | { type: 'health_change'; proposal: ProposedHealthChange }
   | { type: 'bp_reading'; reading: string }
+  | { type: 'observation'; kind: 'mood' | 'symptom' | 'routine' | 'adherence' | 'note'; summary: string; salience: number }
+  | { type: 'checkin'; minutes: number; topic: string }
   | { type: 'ask_family'; reason: string }
   | { type: 'alert_family'; severity: 'info' | 'urgent'; title: string; message: string };
 
@@ -37,6 +40,8 @@ export interface AgentContext {
   stock: StockRecord[];
   beliefs: Belief[];
   reminders: Reminder[];
+  episodes?: Episode[];
+  summaries?: Summary[];
   call: Call | null;
   question: (Question & { retried?: boolean }) | null;
   extra: BuildRequestExtra;
@@ -62,12 +67,45 @@ export type AgentLoopOutcome =
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const BP_RE = /^\d{2,3}\/\d{2,3}$/;
 const COMFORT_SYMPTOMS = new Set(['dizzy', 'acidity', 'sleep', 'anxiety', 'weakness']);
+const OBSERVATION_KINDS = new Set(['mood', 'symptom', 'routine', 'adherence', 'note']);
+
+export interface RequiredCheck {
+  rule: string;
+  check: (reply: string) => boolean;
+}
+
+export function hasMedicineInHerWords(reply: string, medWords: string): boolean {
+  const normReply = normalize(reply);
+  const words = normalize(medWords).split(' ').filter((w) => w.length >= 2);
+  if (!words.length) return true;
+  return words.every((w) => normReply.includes(w));
+}
+
+export function hasQuestionPrompt(reply: string): boolean {
+  const norm = normalize(reply);
+  return /[?？]/.test(reply) || /\b(sahi|le li|le liya|taken|right|ತೆಗೆದುಕೊಂಡಿರಾ|ಹೌದಾ|ಸರಿನಾ)\b/.test(norm);
+}
+
+export function hasMinutesMentioned(reply: string, minutes: number): boolean {
+  const norm = normalize(reply);
+  if (new RegExp(`\\b${minutes}\\b`).test(norm)) return true;
+  if (minutes === 30 && /\b(aadhe|half)\b|ಅರ್ಧ/.test(norm)) return true;
+  if (minutes === 60 && (/\b(ek|1|one) (ghante|hour)\b/.test(norm) || /ಒಂದು ಗಂಟೆ/.test(norm))) return true;
+  return false;
+}
+
+export function hasFamilyMentioned(reply: string, familyName: string): boolean {
+  const f = familyName.trim();
+  if (!f) return true;
+  return reply.toLowerCase().includes(f.toLowerCase()) || normalize(reply).includes(normalize(f));
+}
 
 interface Session {
   previewCall: Call | null;
   previewQuestion: (Question & { retried?: boolean }) | null;
   staged: StagedAction[];
   spokenPrompts: string[];
+  requiredChecks: RequiredCheck[];
   nextPrompt?: string;
   toolsUsed: string[];
   checks: GuardrailCheck[];
@@ -92,6 +130,56 @@ function callEffectsPrompt(effects: CallEffect[]): { spoken: string[]; nextPromp
   return { spoken, nextPrompt };
 }
 
+function addCallRequiredChecks(session: Session, ctx: AgentContext, nextCall: Call, effects: CallEffect[]): void {
+  const nextDose = nextCall.doses[nextCall.index];
+  const learnedName = nextDose ? ctx.beliefs.find((b) => b.key === `name.${nextDose.medicineId}`)?.value : undefined;
+  const med = nextDose ? ctx.p.medicines.find((m) => m.id === nextDose.medicineId) : undefined;
+  const medWords = learnedName ?? med?.description ?? nextDose?.name ?? '';
+  const familyName = ctx.p.contacts.family.name;
+
+  if (nextCall.state === 'CONFIRM' && medWords) {
+    session.requiredChecks.push({
+      rule: 'Confirm prompt keeps medicine in her words and confirm question',
+      check: (r) => hasMedicineInHerWords(r, medWords) && hasQuestionPrompt(r),
+    });
+  } else if (nextCall.state === 'WAIT_REPLY' && medWords) {
+    session.requiredChecks.push({
+      rule: 'Reminder keeps medicine in her words and question',
+      check: (r) => hasMedicineInHerWords(r, medWords) && hasQuestionPrompt(r),
+    });
+  } else if (nextCall.state === 'BOX_CHECK') {
+    session.requiredChecks.push({
+      rule: 'Box check keeps box question',
+      check: (r) => hasQuestionPrompt(r) && /\b(box|dibba|dabba|dabbe)\b|ಪೆಟ್ಟಿಗೆ/.test(normalize(r)),
+    });
+  } else if (nextCall.state === 'STOCK_ASK') {
+    session.requiredChecks.push({
+      rule: 'Stock ask keeps stock question',
+      check: (r) => hasQuestionPrompt(r) || /\b(photo|strip)\b|ಫೋಟೋ|ಪಟ್ಟಿ/.test(normalize(r)),
+    });
+  }
+  const cb = effects.find((e): e is Extract<CallEffect, { type: 'callback' }> => e.type === 'callback');
+  if (cb) {
+    session.requiredChecks.push({
+      rule: 'Callback reply keeps promised minutes',
+      check: (r) => hasMinutesMentioned(r, cb.minutes),
+    });
+  }
+  const fu = effects.find((e): e is Extract<CallEffect, { type: 'follow_up' }> => e.type === 'follow_up');
+  if (fu) {
+    session.requiredChecks.push({
+      rule: 'Follow-up reply keeps check-back minutes',
+      check: (r) => hasMinutesMentioned(r, fu.minutes),
+    });
+  }
+  if (effects.some((e) => e.type === 'consult' || e.type === 'alert')) {
+    session.requiredChecks.push({
+      rule: 'Family notification keeps family name',
+      check: (r) => hasFamilyMentioned(r, familyName),
+    });
+  }
+}
+
 function runCallEvent(session: Session, ctx: AgentContext, event: CallEvent): { nextCall: Call; effects: CallEffect[]; spoken: string[]; nextPrompt?: string } {
   const callCtx = {
     elder: ctx.p.elder.addressAs,
@@ -107,6 +195,7 @@ function runCallEvent(session: Session, ctx: AgentContext, event: CallEvent): { 
   session.staged.push({ type: 'call_transition', nextCall: call, effects, spoken, nextPrompt });
   session.spokenPrompts.push(...spoken);
   if (nextPrompt) session.nextPrompt = nextPrompt;
+  addCallRequiredChecks(session, ctx, call, effects);
   return { nextCall: call, effects, spoken, nextPrompt };
 }
 
@@ -177,6 +266,9 @@ function execDoseStatus(tc: AgentToolCall, session: Session, ctx: AgentContext):
     if (status === 'taking_now' || status === 'not_taken' || status === 'forgot') {
       if (session.previewCall.state !== 'WAIT_REPLY' && session.previewCall.state !== 'CONFIRM') {
         return { ok: false, detail: `Cannot handle ${status} in state ${session.previewCall.state}`, checks: [] };
+      }
+      if (status !== 'forgot' && matchIntent(ctx.heard).intent === 'LATER') {
+        return { ok: false, detail: 'Elder asked for a callback later; use schedule_callback', checks: [] };
       }
       const reminderCheck = canRemindNow(med, dbDose, ctx.now);
       session.checks.push(...reminderCheck.checks);
@@ -256,11 +348,19 @@ function execDoseStatus(tc: AgentToolCall, session: Session, ctx: AgentContext):
   session.checks.push(...check.checks);
   session.staged.push({ type: 'dose_statement', doseId, kind: status });
   const family = ctx.p.contacts.family.name;
-  const kn = ctx.p.elder.language === 'kn-IN';
+  const lang = ctx.p.elder.language;
+  const kn = lang === 'kn-IN';
+  const en = lang === 'en-IN';
+  const elder = kn || en ? ctx.p.elder.addressAs : toDevanagari(ctx.p.elder.addressAs);
   const prompt = dbDose.status === 'taken' || status === 'unsure' || dbDose.status === 'unsure' || !check.ok
-    ? (kn ? `ಈಗ ನಿಲ್ಲಿ. ನಾನು ${family} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.` : `Abhi ruk jaiye. Main ${family} se pooch kar aapko batati hoon.`)
-    : (kn ? `ಪರವಾಗಿಲ್ಲ, ${ctx.p.elder.addressAs}. ಈಗ ತೆಗೆದುಕೊಳ್ಳಿ. ನಾನು 10 ನಿಮಿಷದ ನಂತರ ಕೇಳುತ್ತೇನೆ.` : `Koi baat nahi, ${ctx.p.elder.addressAs}. Abhi le lijiye. Main 10 minute baad poochungi.`);
+    ? (kn ? `ಈಗ ನಿಲ್ಲಿ. ನಾನು ${family} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.` : en ? `Please wait for now. I will ask ${family} and let you know.` : `अभी रुक जाइए। मैं ${family} से पूछ कर आपको बताती हूँ।`)
+    : (kn ? `ಪರವಾಗಿಲ್ಲ, ${elder}. ಈಗ ತೆಗೆದುಕೊಳ್ಳಿ. ನಾನು ${FOLLOW_UP_MIN} ನಿಮಿಷದ ನಂತರ ಕೇಳುತ್ತೇನೆ.` : en ? `No problem, ${elder}. Please take it now. I will check back in ${FOLLOW_UP_MIN} minutes.` : `कोई बात नहीं, ${elder}। अभी ले लीजिए। मैं ${FOLLOW_UP_MIN} मिनट बाद पूछूंगी।`);
   session.spokenPrompts.push(prompt);
+  if (dbDose.status === 'taken' || status === 'unsure' || dbDose.status === 'unsure' || !check.ok) {
+    session.requiredChecks.push({ rule: 'Consult reply keeps family name', check: (r) => hasFamilyMentioned(r, family) });
+  } else {
+    session.requiredChecks.push({ rule: 'Follow-up keeps check-back minutes', check: (r) => hasMinutesMentioned(r, FOLLOW_UP_MIN) });
+  }
   return { ok: true, result: { ok: true, doseId, status, withinWindow: check.ok, spokenPrompt: prompt } };
 }
 
@@ -314,18 +414,79 @@ function execTool(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolO
           addressAs: ctx.p.elder.addressAs,
           language: ctx.p.elder.language,
           familyName: ctx.p.contacts.family.name,
+          familyRelation: ctx.p.contacts.family.relation,
+          conditions: ctx.p.elder.conditions,
+          allergies: ctx.p.elder.allergies,
+          avoid: ctx.p.elder.avoid,
           allowedFoods: ctx.p.elder.allowed ?? [],
           hasGlucometer: ctx.p.elder.hasGlucometer,
           hasBpMachine: Boolean(ctx.p.elder.hasBpMachine),
           canTakePhotos: ctx.p.elder.canTakePhotos,
+          combinations: ctx.p.combinations,
           comfortPlan: ctx.p.comfortPlan.map((c) => ({ symptom: c.symptom, steps: c.steps, hasLowSugarStep: Boolean(c.lowSugarStep) })),
           medicines: ctx.p.medicines.map((m) => ({
-            id: m.id, name: m.name, purpose: m.purpose, description: m.description, unit: m.unit, storage: m.storage ?? '', flexMin: m.flexMin,
+            id: m.id,
+            name: m.name,
+            herName: ctx.beliefs.find((b) => b.key === `name.${m.id}`)?.value,
+            purpose: m.purpose,
+            description: m.description,
+            times: m.schedule,
+            unit: m.unit,
+            storage: m.storage ?? '',
+            flexMin: m.flexMin,
           })),
           routine: Object.fromEntries(ctx.beliefs.filter((b) => b.key.startsWith('routine.')).map((b) => [b.key.slice(8), b.value])),
           medicineNames: Object.fromEntries(ctx.beliefs.filter((b) => b.key.startsWith('name.')).map((b) => [b.key.slice(5), b.value])),
         },
       };
+    }
+
+    case 'read_history_patterns': {
+      const rawDays = tc.args.days;
+      if (rawDays !== undefined && (typeof rawDays !== 'number' || !Number.isFinite(rawDays))) {
+        return { ok: false, detail: 'Invalid days parameter for history lookup', checks: [] };
+      }
+      const days = rawDays === undefined ? 14 : Math.max(1, Math.min(60, Math.trunc(rawDays)));
+      return {
+        ok: true,
+        result: summarizeHistoryPatterns(ctx.p, ctx.doses, ctx.episodes ?? [], ctx.summaries ?? [], ctx.now, days),
+      };
+    }
+
+    case 'record_observation': {
+      const kind = strArg(tc.args, 'kind', 30) as 'mood' | 'symptom' | 'routine' | 'adherence' | 'note' | null;
+      const summary = strArg(tc.args, 'summary', 200);
+      if (!kind || !OBSERVATION_KINDS.has(kind) || !summary) {
+        return { ok: false, detail: 'Invalid observation kind or summary', checks: [] };
+      }
+      const obsChecks = [checkDoseWords(summary), checkMedicalAdvice(summary)];
+      session.checks.push(...obsChecks);
+      const failed = obsChecks.find((c) => !c.passed);
+      if (failed) return { ok: false, detail: failed.detail ?? 'Observation blocked by guardrails', checks: obsChecks };
+      const rawSalience = tc.args.salience;
+      const salience = typeof rawSalience === 'number' && Number.isFinite(rawSalience)
+        ? Math.max(0.2, Math.min(0.8, rawSalience))
+        : (kind === 'symptom' || kind === 'adherence' ? 0.6 : 0.4);
+      session.staged.push({ type: 'observation', kind, summary, salience });
+      return { ok: true, result: { ok: true, recorded: kind, summary } };
+    }
+
+    case 'schedule_checkin': {
+      const topic = strArg(tc.args, 'topic', 120);
+      const rawMin = tc.args.minutes;
+      const minutes = typeof rawMin === 'number' && Number.isFinite(rawMin) ? Math.trunc(rawMin) : null;
+      if (!topic || minutes === null || minutes < 5 || minutes > 180) {
+        return { ok: false, detail: 'Invalid check-in minutes (5-180) or topic', checks: [] };
+      }
+      if (ctx.extra.alertLevel === 'emergency') {
+        return { ok: false, detail: 'Cannot schedule routine check-in during emergency', checks: [] };
+      }
+      const topicChecks = [checkDoseWords(topic), checkMedicalAdvice(topic)];
+      session.checks.push(...topicChecks);
+      const failed = topicChecks.find((c) => !c.passed);
+      if (failed) return { ok: false, detail: failed.detail ?? 'Check-in topic blocked by guardrails', checks: topicChecks };
+      session.staged.push({ type: 'checkin', minutes, topic });
+      return { ok: true, result: { ok: true, scheduledInMinutes: minutes, topic } };
     }
 
     case 'propose_dose_status':
@@ -334,8 +495,18 @@ function execTool(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolO
     case 'schedule_callback': {
       const doseId = strArg(tc.args, 'doseId', 80);
       const rawMin = tc.args.minutes;
-      const minutes = rawMin === undefined ? 30 : typeof rawMin === 'number' && Number.isFinite(rawMin) ? Math.trunc(rawMin) : null;
-      if (!doseId || minutes === null || minutes < 1 || minutes > 180) {
+      if (rawMin !== undefined && (typeof rawMin !== 'number' || !Number.isFinite(rawMin))) {
+        return { ok: false, detail: 'Invalid doseId or callback minutes', checks: [] };
+      }
+      const parsedArg = rawMin === undefined ? undefined : Math.trunc(rawMin);
+      if (parsedArg !== undefined && (parsedArg < 1 || parsedArg > 180)) {
+        return { ok: false, detail: 'Invalid doseId or callback minutes', checks: [] };
+      }
+      const heardMinutes = matchIntent(ctx.heard).extracted.minutes;
+      const minutes = heardMinutes !== undefined && heardMinutes >= 1 && heardMinutes <= 180
+        ? heardMinutes
+        : (parsedArg ?? DEFAULT_CALLBACK_MIN);
+      if (!doseId || minutes < 1 || minutes > 180) {
         return { ok: false, detail: 'Invalid doseId or callback minutes', checks: [] };
       }
       if (!session.previewCall || session.previewCall.doses[session.previewCall.index]?.doseId !== doseId) {
@@ -354,7 +525,7 @@ function execTool(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolO
         number: null,
         text: ctx.heard,
       });
-      return { ok: true, result: { ok: true, nextState: res.nextCall.state, spokenPrompt: res.spoken.join(' ') } };
+      return { ok: true, result: { ok: true, minutes, nextState: res.nextCall.state, spokenPrompt: res.spoken.join(' ') } };
     }
 
     case 'record_stock_count': {
@@ -384,6 +555,10 @@ function execTool(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolO
             lowConfidence: false,
             number: count,
             text: ctx.heard,
+          });
+          session.requiredChecks.push({
+            rule: 'Stock reply keeps count and family name',
+            check: (r) => new RegExp(`\\b${count}\\b`).test(normalize(r)) && hasFamilyMentioned(r, ctx.p.contacts.family.name),
           });
           return { ok: true, result: { ok: true, stock: count, nextState: res.nextCall.state, spokenPrompt: res.spoken.join(' ') } };
         }
@@ -492,14 +667,28 @@ function execTool(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolO
       const safeSteps = (entry?.steps ?? []).filter((_, i) => checked[i]?.allowed);
       session.staged.push({ type: 'comfort', symptom });
       const kn = ctx.p.elder.language === 'kn-IN';
+      const en = ctx.p.elder.language === 'en-IN';
+      const elder = kn || en ? ctx.p.elder.addressAs : toDevanagari(ctx.p.elder.addressAs);
       const prompt = safeSteps.length
         ? [
-          kn ? `ಭಯಪಡಬೇಡಿ, ${ctx.p.elder.addressAs}.` : `Ghabraiye mat, ${ctx.p.elder.addressAs}.`,
+          kn ? `ಭಯಪಡಬೇಡಿ, ${elder}.` : en ? `Don't worry, ${elder}.` : `घबराइए मत, ${elder}।`,
           ...safeSteps,
-          ...(entry?.lowSugarStep && ctx.p.elder.hasGlucometer ? [kn ? 'ಶುಗರ್ ಎಷ್ಟು ಬಂದಿದೆ?' : 'Sugar kitni aayi?'] : []),
+          ...(entry?.lowSugarStep && ctx.p.elder.hasGlucometer ? [kn ? 'ಶುಗರ್ ಎಷ್ಟು ಬಂದಿದೆ?' : en ? 'What is your sugar reading?' : 'शुगर कितनी आई?'] : []),
         ].join(' ')
-        : (kn ? `ನಾನು ${ctx.p.contacts.family.name} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : `Main ${ctx.p.contacts.family.name} ko khabar kar rahi hoon.`);
+        : (kn ? `ನಾನು ${ctx.p.contacts.family.name} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : en ? `I am letting ${ctx.p.contacts.family.name} know.` : `मैं ${ctx.p.contacts.family.name} को खबर कर रही हूँ।`);
       session.spokenPrompts.push(prompt);
+      if (safeSteps.length) {
+        session.requiredChecks.push({
+          rule: 'Comfort reply keeps approved comfort-plan steps',
+          check: (r) => safeSteps.every((step) => normalize(r).includes(normalize(step)))
+            && (!(entry?.lowSugarStep && ctx.p.elder.hasGlucometer) || hasQuestionPrompt(r)),
+        });
+      } else {
+        session.requiredChecks.push({
+          rule: 'Watch escalation keeps family name',
+          check: (r) => hasFamilyMentioned(r, ctx.p.contacts.family.name),
+        });
+      }
       return { ok: true, result: { ok: true, symptom, approvedSteps: safeSteps, escalatedToWatch: !safeSteps.length, spokenPrompt: prompt } };
     }
 
@@ -575,8 +764,14 @@ function execTool(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolO
       session.staged.push({ type: 'ask_family', reason });
       const prompt = ctx.p.elder.language === 'kn-IN'
         ? `ಈ ಪ್ರಶ್ನೆಯನ್ನು ನಾನು ${ctx.p.contacts.family.name} ಅವರನ್ನು ಕೇಳುತ್ತೇನೆ. ಅವರು ನಿಮಗೆ ಹೇಳುತ್ತಾರೆ.`
-        : `Yeh sawaal main ${ctx.p.contacts.family.name} se poochti hoon. Woh aapko batayenge.`;
+        : ctx.p.elder.language === 'en-IN'
+          ? `I will ask ${ctx.p.contacts.family.name} this question. They will let you know.`
+          : `यह सवाल मैं ${ctx.p.contacts.family.name} से पूछती हूँ। वह आपको बताएंगे।`;
       session.spokenPrompts.push(prompt);
+      session.requiredChecks.push({
+        rule: 'Ask family reply keeps family name',
+        check: (r) => hasFamilyMentioned(r, ctx.p.contacts.family.name),
+      });
       return { ok: true, result: { ok: true, spokenPrompt: prompt } };
     }
 
@@ -626,7 +821,7 @@ async function callWithDeadline<T>(fn: (signal: AbortSignal) => Promise<T>, rema
 export async function runAgentLoop(
   llm: LlmCall,
   ctx: AgentContext,
-  opts: { timeoutMs?: number; maxSteps?: number } = {},
+  opts: { timeoutMs?: number; maxSteps?: number; onModelCall?: () => void } = {},
 ): Promise<AgentLoopOutcome> {
   const maxSteps = opts.maxSteps ?? MAX_AGENT_STEPS;
   const timeoutMs = opts.timeoutMs ?? AGENT_TIMEOUT_MS;
@@ -637,21 +832,43 @@ export async function runAgentLoop(
     previewQuestion: ctx.question ? { ...ctx.question } : null,
     staged: [],
     spokenPrompts: [],
+    requiredChecks: [],
     toolsUsed: [],
     checks: [],
     clearQuestion: false,
   };
   const steps: AgentStep[] = [];
 
+  const finalizeReply = (rawReply: string): { ok: true; reply: string } | { ok: false; blocked: string } => {
+    const reply = rawReply.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!reply) return { ok: true, reply: '' };
+    const vetted = vetReply({ status: 'ok', reply }, ctx.p);
+    session.checks.push(...vetted.checks);
+    if (!vetted.allowed) return { ok: false, blocked: reply };
+    for (const req of session.requiredChecks) {
+      const passed = req.check(reply);
+      session.checks.push({ rule: req.rule, passed, ...(passed ? {} : { detail: 'Generated reply omitted required content; used scripted fallback' }) });
+      if (!passed) return { ok: true, reply: '' };
+    }
+    return { ok: true, reply };
+  };
+
   for (let stepIdx = 0; stepIdx < maxSteps; stepIdx++) {
     const req = buildRequest(ctx.p, ctx.beliefs, ctx.extra.turns ?? [], ctx.heard, {
       ...ctx.extra,
+      doses: ctx.doses,
+      episodes: ctx.episodes,
+      summaries: ctx.summaries,
+      now: ctx.now,
       steps: steps.length ? steps : undefined,
     });
     const remaining = deadlineMs - ctx.realNow();
     let res: LlmResponse;
     try {
-      const raced = await callWithDeadline((signal) => llm(req, { signal }), remaining);
+      const raced = await callWithDeadline((signal) => {
+        opts.onModelCall?.();
+        return llm(req, { signal });
+      }, remaining);
       if (raced.timedOut) {
         return { outcome: 'fallback', reason: 'timeout', detail: `AI timed out after ${timeoutMs}ms`, checks: session.checks };
       }
@@ -673,23 +890,24 @@ export async function runAgentLoop(
       return { outcome: 'legacy', response: res };
     }
 
+    if (res.toolCalls !== undefined && !Array.isArray(res.toolCalls)) {
+      return { outcome: 'fallback', reason: 'invalid_output', detail: 'AI returned malformed toolCalls', checks: session.checks };
+    }
     const toolCalls = res.toolCalls ?? [];
+    if (toolCalls.some((tc) => !tc || typeof tc !== 'object' || typeof tc.name !== 'string' || !tc.args || typeof tc.args !== 'object' || Array.isArray(tc.args))) {
+      return { outcome: 'fallback', reason: 'invalid_output', detail: 'AI returned malformed tool call entry', checks: session.checks };
+    }
     const reply = typeof res.reply === 'string' ? res.reply.trim() : '';
 
     if (!toolCalls.length) {
       if (!reply && !session.spokenPrompts.length) {
         return { outcome: 'fallback', reason: 'invalid_output', detail: 'AI returned neither tool calls nor reply', checks: session.checks };
       }
-      if (reply) {
-        const vetted = vetReply({ status: 'ok', reply }, ctx.p);
-        session.checks.push(...vetted.checks);
-        if (!vetted.allowed) {
-          return { outcome: 'guardrail_blocked_reply', reply, checks: session.checks };
-        }
-      }
+      const fin = finalizeReply(reply);
+      if (!fin.ok) return { outcome: 'guardrail_blocked_reply', reply: fin.blocked, checks: session.checks };
       return {
         outcome: 'ok',
-        reply,
+        reply: fin.reply,
         staged: session.staged,
         spokenPrompts: session.spokenPrompts,
         nextPrompt: session.nextPrompt,
@@ -715,17 +933,12 @@ export async function runAgentLoop(
 
     // If we hit the final allowed step and a staged tool already produced a scripted prompt (or reply is safe), finish cleanly.
     if (stepIdx === maxSteps - 1) {
-      if (reply) {
-        const vetted = vetReply({ status: 'ok', reply }, ctx.p);
-        session.checks.push(...vetted.checks);
-        if (!vetted.allowed) {
-          return { outcome: 'guardrail_blocked_reply', reply, checks: session.checks };
-        }
-      }
-      if (session.spokenPrompts.length || reply) {
+      const fin = finalizeReply(reply);
+      if (!fin.ok) return { outcome: 'guardrail_blocked_reply', reply: fin.blocked, checks: session.checks };
+      if (session.spokenPrompts.length || fin.reply) {
         return {
           outcome: 'ok',
-          reply,
+          reply: fin.reply,
           staged: session.staged,
           spokenPrompts: session.spokenPrompts,
           nextPrompt: session.nextPrompt,

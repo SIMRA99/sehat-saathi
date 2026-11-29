@@ -50,7 +50,7 @@ Open **http://localhost:3000**, press **Turn on voice** on the Elder screen and 
 
 - **No API keys or downloads are needed** to start the app from a fresh clone or use the main voice flow (browser speech recognition and synthesis work out of the box in Chrome, and Edge/other browsers work with Sarvam AI or optional local Whisper).
 - When `SARVAM_API_KEY` is set, Saathi uses Sarvam AI for speech-to-text (`/api/stt`) and warm Indian-language text-to-speech (`/api/tts`), automatically falling back to browser speech on error or a ~3s timeout so reminders and emergencies are never silent.
-- When an LLM key is set, every conversational turn (including dose replies and learning chats) goes through the AI agent loop with native tool calling (`openai` default `gpt-4o-mini`, `azure`, or `anthropic`) and replies in Devanagari Hindi, while high-confidence distress, emergency handling, and medical questions stay in code. Without a key (or on error, 6s timeout, invalid output, or guardrail rejection), the app falls back to scripted intent matching.
+- When an LLM key is set, every non-emergency reply—including conversational turns, dose replies, proactive reminders and ring greetings, callbacks, check-backs, learning questions, stock questions, family-consult replies, approval relays, mild/watch care follow-ups, repeats, and goodbyes—is worded by the AI (`openai` default `gpt-4o-mini`, `azure`, or `anthropic`) in her configured language/script. Code still decides every action, enforces guardrails and required facts (medicine in her words, confirmation questions, comfort-plan steps, family name), and drops stale slow lines if something newer arrives. Emergency alert level and high-confidence severe distress stay scripted-only and never call the AI. Without a key (or on error, 3s proactive / 6s agent timeout, invalid output, or guardrail rejection), the app falls back to scripted lines and logs which route was used.
 - If the microphone isn't available, open **Type instead** on the Elder screen. Typed text goes through the same logic as speech.
 
 ### Optional: enable Sarvam AI voice, AI agent, or local Whisper
@@ -87,7 +87,8 @@ docker compose --profile whisper up --build
   - `/api/stt` sends short recorded voice clips (16 kHz mono WAV) and the language code (`hi-IN`, `en-IN`, or `kn-IN`) to `api.sarvam.ai/speech-to-text`. **Speech audio leaves your machine when Sarvam STT is enabled.** (If you want speech to stay on your machine, leave `SARVAM_API_KEY` unset and use the optional local `whisper` profile.)
   - `/api/tts` sends the single sentence being spoken and its language code (`hi-IN`, `en-IN`, or `kn-IN`) to `api.sarvam.ai/text-to-speech`. The server never logs spoken text, audio, or keys.
 - **OpenAI / Azure OpenAI / Anthropic (when `LLM_PROVIDER` and `LLM_API_KEY` are set):**
-  - `/api/chat` relays native tool-calling turns (up to 4 steps and 6 seconds total) to OpenAI, Azure OpenAI, or Anthropic. Tools execute on the client so memory and guardrails stay local: every tool call and reply is validated against the guardrails and dose policy before anything is spoken or written. It sends only the elder's form of address, language, medicine names and descriptions, routine times, active call/question state, and recent conversation turns—never the address, phone numbers, contacts, or medical conditions.
+  - `/api/chat` relays native tool-calling turns (up to 4 steps and 6 seconds total) and code-decided proactive/care phrasing (3-second timeout) to OpenAI, Azure OpenAI, or Anthropic. Tools execute on the client so memory and guardrails stay local: every tool call and generated line is validated against guardrails, dose policy, and required-content checks before anything is spoken or written.
+  - **Health data sent to the AI provider:** every `/api/chat` call sends a budget-bounded (`12,000` characters) memory context assembled by one client function and strictly whitelisted on the server. It always includes pinned clinical/safety records (her preferred name, language, medicines with her learned names/descriptions/times, conditions, allergies, avoid list, medicine combinations, allowed foods, comfort plan, routine and name beliefs, and the primary family member's name and relation), plus today's dose/promise/symptom record, recent important episodes ranked by salience then recency, recent daily summaries, and recent conversation turns (lowest-salience history is trimmed first if needed). It **never** sends the home address, any phone numbers, or guardian details (and strips phone-like patterns from free text).
   - `/api/read-photo` sends one image only when a family member presses **Read this photo** (never automatically).
 
 All API routes (`/api/tts`, `/api/stt`, `/api/chat`, `/api/read-photo`) reject cross-origin requests and apply per-minute rate limits. When `npm start` runs outside Docker, `.env` is loaded automatically if present.
@@ -134,14 +135,14 @@ Tip: headphones, or a moderate speaker volume, stop Saathi's own voice reaching 
 ```
 mic → speech-to-text (+ confidence)
         ↓
-  Reflex (no LLM): high-confidence distress / emergency → scripted lines only
-  Medical questions (no LLM): isMedicalQuestion → consult family directly
-  Deliberate AI agent (when key is set): dose replies, learning & chat → native tool loop (≤4 steps, ≤6s)
-  Habit fallback (scripted): used if no key, error, timeout, invalid output, or guardrail rejection
+  Reflex (no LLM): emergency alert level & high-confidence severe distress → scripted lines only
+  Medical questions (code decides): isMedicalQuestion → opens family consult; AI may only phrase the warm "ask family" reply
+  Deliberate AI agent (when key is set): turns & proactive/care lines → native tool loop (≤4 steps, ≤6s) or phrasing (≤3s)
+  Habit fallback (scripted): used if no key, error, timeout, invalid output, missing required content, or guardrail rejection
         ↓
-  Guardrail & dose-policy checks (code) → spoken reply / alert / callback
+  Guardrail, medical-answer, and dose-policy checks (code) → spoken reply / alert / callback
         ↓
-  Saved to memory (localStorage) + decision log (records route and fallback reason)
+  Saved to memory (localStorage, including unfinished call state) + decision log (records AI vs fallback)
 ```
 
 **Memory tables** (browser localStorage, versioned: each change keeps the previous version):

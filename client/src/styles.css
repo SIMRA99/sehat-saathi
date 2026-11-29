@@ -788,6 +788,20 @@ h3 {
   border-color: var(--teal);
 }
 
+.family-nav-btn {
+  font-size: var(--text-sm);
+  padding: 6px 14px;
+  min-height: var(--touch-min);
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--teal);
+  background: var(--card);
+  color: var(--teal-dark);
+}
+
+.family-nav-btn:hover:not(:disabled) {
+  background: var(--teal-tint);
+}
+
 .menu {
   position: absolute;
   right: var(--space-4);
