@@ -94,7 +94,7 @@ export default function Landing({ app, onRegister, onDemo, onOpen }: { app: App;
       </section>
       <p className="fine">
         A prototype, not a medical device. Calls and WhatsApp messages are simulated on screen. Safety checks are pattern-based and not clinically validated.
-        Reminders only run while the app is open. Voice works best with the local speech service running; otherwise use Google Chrome.
+        Reminders only run while the app is open. Without API keys, voice uses the browser's own speech service, so use Google Chrome.
       </p>
     </main>
   );

@@ -172,7 +172,9 @@ export class Saathi {
   spoke(): void { if (this.followUpUntil) this.followUpUntil = this.realNow() + FOLLOW_UP_MS; }
 
   say(text: string, opts: SayOptions = {}): void {
-    this.lastLine = this.turnOpen ? `${this.lastLine} ${text}` : text;
+    // Lines in one turn are shown together, but a repeated reassurance is not stacked on screen.
+    if (!this.turnOpen) this.lastLine = text;
+    else if (!this.lastLine.endsWith(text)) this.lastLine = `${this.lastLine} ${text}`;
     this.turnOpen = true;
     this.rec.transcript('saathi', text, this.context);
     this.voice.say(text, { lang: this.p.elder.language, ...opts });

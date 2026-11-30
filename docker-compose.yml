@@ -2,11 +2,12 @@ services:
   app:
     build: .
     ports:
-      - "127.0.0.1:3000:3000"
+      - "3000:3000"
     environment:
+      # Inside the container these are fixed; PORT, HOST and STT_URL in .env only apply when running without Docker.
       - PORT=3000
-      - HOST=${HOST:-0.0.0.0}
-      - STT_URL=${STT_URL:-http://stt:8765}
+      - HOST=0.0.0.0
+      - STT_URL=http://stt:8765
       - SARVAM_API_KEY=${SARVAM_API_KEY:-}
       - LLM_PROVIDER=${LLM_PROVIDER:-none}
       - LLM_API_KEY=${LLM_API_KEY:-}

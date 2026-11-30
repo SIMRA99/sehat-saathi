@@ -12,8 +12,6 @@ Team members:
 - Divya Baragi
 - Nithin G
 
-Live demo: (link added after deploy)
-
 ---
 
 ## The problem
@@ -43,15 +41,20 @@ Sehat Saathi talks to the elder in their own language, at their own routine mome
 
 **Requirements:** Docker (no `.env` file or model download is needed). If using the free browser speech fallback without Sarvam AI or local Whisper, use **Google Chrome** for microphone recognition.
 
-The app lives on the `build` branch (the default branch has no app), so clone with `-b build`:
-
 ```bash
-git clone -b build https://github.com/SIMRA99/sehat-saathi.git
+git clone https://github.com/SIMRA99/sehat-saathi.git
 cd sehat-saathi
 docker compose up --build
 ```
 
-Open **http://localhost:3000**, press **Tap to start** on the voice screen and allow microphone access.
+Open **http://localhost:3000** in Google Chrome.
+
+**The voice flow in one minute (no keys needed):**
+
+1. Press **Try the demo**, then **Tap to start**, and allow the microphone.
+2. Open the **Demo panel** and press **1 Dose call**. Saathi rings: press **Answer**.
+3. Say **"haan, le li"**. Saathi repeats it back. Say **"haan"**. The dose is logged as taken.
+4. Say **"Saathi, kya main aam kha sakti hoon?"**. Saathi does not answer the health question: it goes to the **Family dashboard**.
 
 - **No API keys or downloads are needed** to start the app from a fresh clone or use the main voice flow (browser speech recognition and synthesis work out of the box in Chrome, and Edge/other browsers work with Sarvam AI or optional local Whisper).
 - When `SARVAM_API_KEY` is set, Saathi uses Sarvam AI for speech-to-text (`/api/stt`) and warm Indian-language text-to-speech (`/api/tts`), automatically falling back to browser speech on error or a timeout (6s, or 3s for urgent speech) so reminders and emergencies are never silent.
@@ -121,7 +124,7 @@ npm run build && npm start      # http://localhost:3000
 
 `render.yaml` describes one free Docker web service on [Render](https://render.com) built from the existing `Dockerfile` (HTTPS, which the microphone needs).
 
-1. In Render, choose **New → Blueprint** and point it at this repo (branch `build`).
+1. In Render, choose **New → Blueprint** and point it at this repo (branch `master`).
 2. In the service's **Environment** page, set the secret values: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_VERSION`, `SARVAM_API_KEY` and, optionally, `DEMO_PASSCODE`. Keys live only in the dashboard, never in the file.
 3. `HOST=0.0.0.0` and `TRUST_PROXY=1` are set by the blueprint; Render supplies `PORT`, and the health check is `/api/health`.
 

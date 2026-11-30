@@ -7,7 +7,7 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
-    branch: build
+    branch: master
     healthCheckPath: /api/health
     envVars:
       - key: HOST
