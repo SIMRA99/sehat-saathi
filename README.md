@@ -125,9 +125,9 @@ npm run build && npm start      # http://localhost:3000
 
 `render.yaml` describes one free Docker web service on [Render](https://render.com) built from the existing `Dockerfile` (HTTPS, which the microphone needs).
 
-1. In Render, choose **New → Blueprint** and point it at this repo (branch `master`).
-2. In the service's **Environment** page, set the secret values: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_VERSION`, `SARVAM_API_KEY` and, optionally, `DEMO_PASSCODE`. Keys live only in the dashboard, never in the file.
-3. `HOST=0.0.0.0` and `TRUST_PROXY=1` are set by the blueprint; Render supplies `PORT`, and the health check is `/api/health`.
+1. Open **https://render.com/deploy?repo=https://github.com/SIMRA99/sehat-saathi**, sign in and press **Deploy Blueprint**. It builds the `master` branch and needs no keys: the link behaves exactly like `docker compose up`.
+2. Optional: on the service's **Environment** page, add `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_VERSION`, `SARVAM_API_KEY` and, if you want one, `DEMO_PASSCODE`. Keys live only in the dashboard, never in the file.
+3. `HOST=0.0.0.0`, `TRUST_PROXY=1` and lower daily caps are set by the blueprint; Render supplies `PORT`, and the health check is `/api/health`.
 
 The server has no login, so anyone with the link could spend your AI and Sarvam credit. The daily caps above (adjust with `DAILY_LIMIT_*`) and the optional `DEMO_PASSCODE` limit that. The free plan sleeps after 15 minutes without traffic, so the first visit after that takes about a minute to wake up.
 
