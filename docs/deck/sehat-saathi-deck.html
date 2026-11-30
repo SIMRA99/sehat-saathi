@@ -314,16 +314,16 @@
 <!-- 5. How it works -->
 <section class="slide">
   <div class="eyebrow">How it works</div>
-  <h2 class="tight">Code decides. AI only words the reply.</h2>
+  <h2 class="tight">Code decides. AI understands and words.</h2>
   <div class="flow">
     <div class="step"><div class="k">1 · Hear</div><p>Speech to text. An unclear or low-confidence reply never counts as “taken”.</p></div>
     <div class="step"><div class="k">2 · Decide (code)</div><p>Rules pick every action: log, remind later, ask the family, alert.</p></div>
-    <div class="step"><div class="k">3 · Word (optional AI)</div><p>AI phrases the reply warmly. Guardrails check it before it is spoken.</p></div>
+    <div class="step"><div class="k">3 · Understand (optional AI)</div><p>For longer or unclear speech, AI reads the meaning and words the reply. Code checks both.</p></div>
     <div class="step"><div class="k">4 · Record</div><p>Saved to memory, with a decision log entry: reflex, rules, AI or family.</p></div>
   </div>
   <div class="cols c2" style="gap:0.3in">
     <ul class="dots sm">
-      <li><b>Emergencies use fixed scripts</b> and never call the AI.</li>
+      <li><b>Emergencies use fixed scripts.</b> The AI words none of them.</li>
       <li>Saathi never changes a dose and never suggests an extra one.</li>
       <li><b>The family approves</b> any change to health details.</li>
       <li>Comfort steps come only from the plan the family approved.</li>
@@ -338,7 +338,59 @@
   <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>5</span></div>
 </section>
 
-<!-- 6. Who it is for and how many -->
+<!-- 6. Registration -->
+<section class="slide">
+  <div class="eyebrow">Registration</div>
+  <h2 class="tight">Setting up: the family fills it in, the elder checks it</h2>
+  <div class="flow">
+    <div class="step"><div class="k">1 · About them</div><p>Name, age, what to call them, language and address. Conditions, allergies, foods to avoid, and whether there is a BP or sugar machine at home.</p></div>
+    <div class="step"><div class="k">2 · Medicines</div><p>Each medicine's name and time, <b>what it looks like</b> and where it is kept, and how many are left.</p></div>
+    <div class="step"><div class="k">3 · Trusted people</div><p>Whom to update and ask, the emergency number, the comfort plan, and medicines never to combine. Ends with a three-part declaration.</p></div>
+    <div class="step"><div class="k">4 · Meet Saathi</div><p>Saathi talks with the elder and checks their name, what to call them, their medicines and where they are kept.</p></div>
+  </div>
+  <div class="cols c2" style="gap:0.3in">
+    <ul class="dots sm">
+      <li>Progress is saved at every step, so setup can be <b>finished later</b>.</li>
+      <li>Saathi is activated only after the required details and the declaration are complete.</li>
+      <li>The comfort plan is the <b>only</b> list of things Saathi may suggest.</li>
+    </ul>
+    <ul class="dots sm">
+      <li>The last step is <b>spoken</b>: the elder answers “haan” or “nahi”.</li>
+      <li>Anything they say is wrong is <b>flagged to the family</b>. Saathi does not change the medical details itself.</li>
+      <li>The address is for emergency services. It is removed from what the AI is sent.</li>
+    </ul>
+  </div>
+  <div class="band sm"><b>Why it matters:</b> the elder never fills in a form. They only confirm, by voice, what their family entered.</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>6</span></div>
+</section>
+
+<!-- 7. The brain -->
+<section class="slide">
+  <div class="eyebrow">The “brain”</div>
+  <h2 class="tight">Four layers, fastest and safest first</h2>
+  <div class="cols c-6-4">
+    <div>
+      <div class="row sm"><span class="num">1</span><p><b>Reflex.</b> Distress words are caught at any time, with no wake word and no AI call.</p></div>
+      <div class="row sm"><span class="num">2</span><p><b>Rules.</b> Short, clear dose replies such as “haan” or “baad mein” are handled at once. Health questions go to the family.</p></div>
+      <div class="row sm"><span class="num">3</span><p><b>AI agent (optional).</b> For longer or unclear speech. It can look up the schedule, memory and history, and <b>ask</b> to record a dose, set a callback, tell the family or raise an emergency. At most 4 steps.</p></div>
+      <div class="row sm"><span class="num">4</span><p><b>Family.</b> Health changes and unsure cases wait for a person.</p></div>
+    </div>
+    <div class="card teal">
+      <h3>Memory</h3>
+      <ul class="dots xs">
+        <li><b>Approved facts:</b> medicines, conditions and contacts entered by the family.</li>
+        <li><b>What happened:</b> doses, symptoms and family answers.</li>
+        <li><b>Habits it learns:</b> when they eat and sleep, and their own names for medicines. In the first week it asks one short question after a dose call.</li>
+        <li><b>Re-checked, not assumed:</b> after 1, 3, 7, 14 and then 30 days.</li>
+        <li><b>Private by design:</b> the AI gets a summary capped at 12,000 characters, without the address or phone numbers.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="band sm"><b>The rule behind it:</b> the AI proposes, our code decides. Every action it asks for passes a safety check before it happens.</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>7</span></div>
+</section>
+
+<!-- 8. Who it is for and how many -->
 <section class="slide">
   <div class="eyebrow">Who it is for, and how many · addressable market</div>
   <h2 class="tight">Built for the elder, paid for by the family</h2>
@@ -372,10 +424,10 @@
     </div>
   </div>
   <div class="band sm"><b>The base grows:</b> the same UNFPA report projects 347 million Indians aged 60+ by 2050, which is 20.8% of the population.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>6</span></div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>8</span></div>
 </section>
 
-<!-- 7. Dependencies: paid services -->
+<!-- 9. Dependencies: paid services -->
 <section class="slide">
   <div class="eyebrow">Third-party dependencies · 1 of 3</div>
   <h2 class="tight">The paid services: cost, risk and fallback</h2>
@@ -407,10 +459,10 @@
     </tbody>
   </table>
   <div class="band sm"><b>What never depends on a provider:</b> emergency lines, dose logging, the repeat-back and the alerts shown to the family are rules in our own code. They work with all three services switched off.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>7</span></div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>9</span></div>
 </section>
 
-<!-- 8. Dependencies: free pieces -->
+<!-- 10. Dependencies: free pieces -->
 <section class="slide">
   <div class="eyebrow">Third-party dependencies · 2 of 3</div>
   <h2 class="tight">The free pieces: what could still go wrong</h2>
@@ -462,10 +514,10 @@
       </tr>
     </tbody>
   </table>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>8</span></div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>10</span></div>
 </section>
 
-<!-- 9. Cost per elder -->
+<!-- 11. Cost per elder -->
 <section class="slide">
   <div class="eyebrow">Third-party dependencies · 3 of 3 · our cost estimate</div>
   <h2 class="tight">About Rs 170 per elder per month at list prices</h2>
@@ -494,10 +546,10 @@
     </div>
   </div>
   <div class="band sm"><b>Cost controls already in the server:</b> per-IP rate limits, a daily cap per API (over the cap, the app falls back to scripted lines and the browser voice), and an optional demo passcode.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>9</span></div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>11</span></div>
 </section>
 
-<!-- 10. Launch plan -->
+<!-- 12. Launch plan -->
 <section class="slide">
   <div class="eyebrow">Go-to-market · launch plan</div>
   <h2 class="tight">Start close to home, then grow through trust</h2>
@@ -514,10 +566,10 @@
     </div>
   </div>
   <div class="band sm"><b>Why this order:</b> an elder will not install an app. A son, a daughter, a pharmacist or a club secretary sets it up once, and after that the elder only has to talk.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>10</span></div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>12</span></div>
 </section>
 
-<!-- 11. Built today -->
+<!-- 13. Built today -->
 <section class="slide">
   <div class="eyebrow">What is built today</div>
   <h2 class="tight">A working prototype, one command to run</h2>
@@ -538,10 +590,10 @@
     </div>
   </div>
   <div class="band sm"><b>Check it yourself:</b> clone the repo, run docker compose up, open http://localhost:3000 in Chrome, load the sample elder (Amma, 72), and say “haan, le li” when Saathi rings.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>11</span></div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>13</span></div>
 </section>
 
-<!-- 12. Honest limits -->
+<!-- 14. Honest limits -->
 <section class="slide">
   <div class="eyebrow">Honest limits</div>
   <h2 class="tight">What this prototype does not do yet</h2>
@@ -560,10 +612,10 @@
     </ul>
   </div>
   <div class="band sm"><b>Next:</b> real phone calls, reminders that run in the background, accounts with sync, on-device wake-word and distress spotting, clinical review of the safety rules, and native-speaker review for each language.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>12</span></div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>14</span></div>
 </section>
 
-<!-- 13. Closing -->
+<!-- 15. Closing -->
 <section class="slide closing">
   <div class="eyebrow" style="color:#F7C08A">Sehat Saathi</div>
   <h2>Every elder deserves a patient voice that reminds them, and a family that knows.</h2>
@@ -573,7 +625,7 @@
   </div>
   <p style="margin-top:0.35in;font-size:17pt;color:#CFE5E1"><b style="color:#fff">Team Hack Like Houdini</b> · Simra Nazim · Divya Baragi · Nithin G</p>
   <p class="sources"><b>Sources:</b> UNFPA and IIPS, India Ageing Report 2023 (149 million aged 60+ in 2022, 347 million by 2050). LASI Wave 1, 2017-18, IIPS and MoHFW (hypertension and diabetes among people aged 60+). Census of India 2011, language tables (Hindi mother tongue share). Sarvam AI and OpenAI published list prices, read on 30 Nov. Latency figures are our own measurements. Market steps marked as ours are assumptions.</p>
-  <div class="foot"><span>Scaler × Wispr · “India Runs on Voice”</span><span>13</span></div>
+  <div class="foot"><span>Scaler × Wispr · “India Runs on Voice”</span><span>15</span></div>
 </section>
 
 <script>
