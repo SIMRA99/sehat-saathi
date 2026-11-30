@@ -385,7 +385,13 @@ export class Care {
       chosen: 'No remedies. Alert family and guardian, call the emergency number', contacted: [family.name, guardian.name, emergency.phone],
     });
     this.host.say(REASSURANCE(this.elder, this.lang), { priority: true });
-    this.host.say(script, { lang: 'en-IN', priority: true });
+    // The dispatcher script (address, phone numbers) stays on the call cards; she only hears calm words.
+    this.host.say(
+      this.kn ? `ನಾನು ${family.name} ಮತ್ತು ${guardian.name} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ.`
+        : this.en ? `I have told ${family.name} and ${guardian.name}.`
+          : `मैंने ${family.name} और ${guardian.name} को खबर कर दी है।`,
+      { priority: true },
+    );
     this.host.say(REASSURANCE(this.elder, this.lang), { priority: true });
     this.lastReassured = this.realNow();
   }

@@ -138,7 +138,7 @@ describe('feeling unwell (acceptance checklist)', () => {
     late.saathi.setClock(late.dose('sugar').scheduled + 3 * 60 * 60_000);
     late.saathi.end();
     late.hear('saathi, subah ki sugar ki goli lena bhool gayi');
-    expect(late.said()).toContain('अभी रुक जाइए।');
+    expect(late.said()).toContain('अभी थोड़ा रुकिए।');
     expect(late.db.get('consult').at(-1)).toMatchObject({ kind: 'late' });
   });
 

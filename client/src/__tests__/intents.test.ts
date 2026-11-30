@@ -52,3 +52,21 @@ describe('dose reply intents', () => {
     expect(parseYesNo('mausam')).toBeNull();
   });
 });
+
+describe('"na" as a tag word', () => {
+  it('does not turn an affirmative reply into a no', () => {
+    expect(matchIntent('haan na').intent).toBe('TAKEN');
+    expect(matchIntent('le li na').intent).toBe('TAKEN');
+    expect(matchIntent('ले ली ना').intent).toBe('TAKEN');
+    expect(matchIntent('haan na, le li').intent).toBe('TAKEN');
+    expect(parseYesNo('haan na')).toBe('yes');
+    expect(parseYesNo('हाँ ना')).toBe('yes');
+  });
+  it('still treats real negatives as no', () => {
+    expect(matchIntent('na, nahi li').intent).toBe('NOT_TAKEN');
+    expect(matchIntent('nahi').intent).toBe('NOT_TAKEN');
+    expect(matchIntent('na').intent).toBe('NOT_TAKEN');
+    expect(parseYesNo('na')).toBe('no');
+    expect(parseYesNo('nahi na')).toBe('no');
+  });
+});
