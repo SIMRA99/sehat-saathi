@@ -68,7 +68,7 @@ export default function MedicineEditor({ medicine: m, stockLeft, count, photo, p
           </select>
         </Field>
       </div>
-      <p className="muted">Past this window, or whenever she is unsure about a risky medicine, Saathi gives no instruction and asks you.</p>
+      <p className="muted">Past this window, or whenever they are unsure about a risky medicine, Saathi gives no instruction and asks you.</p>
       <div className="row">
         <button type="button" onClick={() => set({ schedule: [...m.schedule, { time: '21:00', anchor: 'dinner' }] })}>+ Add a time</button>
         <button type="button" className="danger-link" onClick={onRemove}>Remove medicine</button>

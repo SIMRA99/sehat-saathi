@@ -1,0 +1,30 @@
+# Render Blueprint: one free Docker web service built from the existing Dockerfile.
+# One click: https://render.com/deploy?repo=https://github.com/SIMRA99/sehat-saathi
+#
+# It deploys with no keys, exactly like `docker compose up`: rules and the browser's own speech.
+# To turn on Sarvam AI voices and AI wording, add the keys from .env.example on the service's
+# Environment page in the Render dashboard. Keys never go in this file.
+# PORT is injected by Render and read by server/index.ts (process.env.PORT).
+services:
+  - type: web
+    name: sehat-saathi
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    branch: master
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: "1"
+      # A public link has no login, so the daily caps are set low. Raise them for real use.
+      - key: DAILY_LIMIT_CHAT
+        value: "400"
+      - key: DAILY_LIMIT_TTS
+        value: "800"
+      - key: DAILY_LIMIT_STT
+        value: "500"
+      - key: DAILY_LIMIT_PHOTO
+        value: "10"

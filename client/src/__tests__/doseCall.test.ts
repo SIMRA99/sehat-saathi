@@ -8,7 +8,7 @@ describe('dose call (acceptance checklist)', () => {
     t.saathi.advance(15);
     expect(t.saathi.call?.state).toBe('RINGING');
     t.saathi.answer();
-    expect(t.said()).toContain('अम्मा, नाश्ते के बाद वाली छोटी सफेद गोल गोली का समय हो गया। ले ली?');
+    expect(t.said()).toContain('नाश्ते के बाद वाली छोटी सफेद गोल गोली का समय हो गया है। ले ली आपने?');
     t.hear('हाँ ले ली');
     expect(t.saathi.call?.state).toBe('CONFIRM');
     expect(t.dose('bp').status).toBe('pending');
@@ -164,7 +164,7 @@ describe('dose call (acceptance checklist)', () => {
     t.hear('haan le li', 0.3);
     expect(t.said()).toContain('फिर से बोलिए');
     t.hear('haan le li', 0.3);
-    expect(t.said()).toContain('टीवी थोड़ा धीरे');
+    expect(t.said()).toContain('आस-पास थोड़ा शोर');
     t.hear('haan le li', 0.3);
     expect(t.dose('bp').status).toBe('unclear');
   });

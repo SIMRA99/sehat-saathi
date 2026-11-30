@@ -13,7 +13,7 @@ export default function Transcripts({ app }: { app: App }) {
   const today = dateKey(app.saathi.now());
   const all = app.db.get('transcript').slice().reverse();
   return (
-    <Section title="Transcripts">
+    <Section title="Transcripts" id="transcripts" fold>
       <p className="muted">Only conversations with Saathi are kept, newest first, and they are deleted after {TRANSCRIPT_DAYS} days.</p>
       {!all.length && <p className="muted">Nothing has been said to Saathi yet.</p>}
       <ul className="list">

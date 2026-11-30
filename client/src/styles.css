@@ -1,21 +1,29 @@
 :root {
   /* Colours */
-  --bg: #faf8f3;
-  --bg-warm: #f3efe4;
+  --bg: #fff8ec;
+  --bg-warm: #fbefd9;
   --bg-watch: #fef9eb;
   --bg-emergency: #fef2f2;
   --card: #ffffff;
-  --surface-subtle: #f7f4ec;
-  --ink: #152220;
-  --muted: #475855;
+  --surface-subtle: #fbf3e3;
+  --ink: #1a1512;
+  --muted: #5c5348;
   --ink-inverse: #ffffff;
+
+  /* Marigold is the accent; mint, peach and lilac are flat fills for cards. */
+  --sun: #ffb627;
+  --sun-soft: #ffedc2;
+  --sun-ink: #4a3000;
+  --mint: #dcf5ea;
+  --peach: #ffe2cc;
+  --lilac: #e9e3ff;
 
   --teal: #0f766e;
   --teal-dark: #0b5b54;
   --teal-soft: #d5efeb;
   --teal-tint: #eef9f7;
-  --line: #e2dccd;
-  --line-strong: #c9c0ac;
+  --line: #eadfcb;
+  --line-strong: #cdbfa6;
 
   --green: #15803d;
   --green-dark: #166534;
@@ -60,6 +68,8 @@
 
   /* Typography */
   --font-sans: system-ui, -apple-system, 'Segoe UI', 'Noto Sans Devanagari', sans-serif;
+  /* Headings and everything Saathi says: one rounded face that covers Devanagari and Latin when installed. */
+  --font-display: 'Baloo 2 Variable', 'Baloo 2', 'Segoe UI Variable Display', 'Segoe UI', 'Nirmala UI', 'Noto Sans Devanagari', system-ui, sans-serif;
   --text-xs: 14px;
   --text-sm: 16px;
   --text-base: 18px;
@@ -97,6 +107,11 @@ body {
   line-height: var(--leading-base);
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
 }
 
 button, input, select, textarea {
@@ -618,113 +633,6 @@ h3 {
 @keyframes ripple {
   0% { transform: scale(0.94); opacity: 0.6; }
   100% { transform: scale(1.38); opacity: 0; }
-}
-
-/* ---------- welcome page ---------- */
-.landing {
-  width: 100%;
-  max-width: none;
-  min-height: 100dvh;
-  background: radial-gradient(900px 520px at 50% 0%, var(--teal-tint) 0%, var(--bg) 68%);
-  padding: var(--space-8) var(--space-4) var(--space-12);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.hero {
-  text-align: center;
-  max-width: 700px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.hero .orb {
-  width: 156px;
-}
-
-.hero-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-5) 0 var(--space-2);
-  padding: 6px 14px;
-  border-radius: var(--radius-pill);
-  background: var(--teal-soft);
-  color: var(--teal-dark);
-  font-size: var(--text-sm);
-  font-weight: 700;
-}
-
-.hero h1 {
-  font-size: var(--text-hero);
-  line-height: 1.12;
-  margin: 0 0 var(--space-3);
-  color: var(--ink);
-  letter-spacing: -0.02em;
-}
-
-.lead {
-  font-size: var(--text-elder);
-  color: var(--muted);
-  margin: 0 0 var(--space-6);
-  max-width: 36em;
-}
-
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  justify-content: center;
-  width: 100%;
-}
-
-.features {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  gap: var(--space-4);
-  max-width: 980px;
-  width: 100%;
-  margin-top: var(--space-10);
-}
-
-.features article {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: var(--space-5);
-  box-shadow: var(--shadow-sm);
-}
-
-.feature-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-md);
-  background: var(--teal-soft);
-  color: var(--teal-dark);
-}
-
-.features h3 {
-  margin: var(--space-3) 0 var(--space-2);
-  font-size: var(--text-base);
-  color: var(--ink);
-}
-
-.features p {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.fine {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  margin-top: var(--space-8);
-  text-align: center;
-  max-width: 620px;
 }
 
 /* ---------- voice agent (elder-facing) ---------- */
@@ -2275,8 +2183,203 @@ figcaption {
   .caption-box { padding: var(--space-4); }
 }
 
+/* ---------- premium polish: elder screen ---------- */
+.brain-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: var(--space-4);
+}
+
+.brain-wrap .brain { margin-top: var(--space-2); }
+
+.brain-toggle { font-size: var(--text-sm); }
+
+.brain-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* ---------- premium polish: family dashboard ---------- */
+.today-hero {
+  background: linear-gradient(135deg, var(--teal-tint) 0%, var(--card) 70%);
+  border-color: var(--teal-soft);
+}
+
+.today-hero h2 { font-size: var(--text-xl); margin-bottom: var(--space-3); }
+
+.today-stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: var(--space-3);
+}
+
+.today-stats > div {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+}
+
+.today-stats dt { color: var(--muted); font-size: var(--text-sm); }
+
+.today-stats dd {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-stats dd small {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.today-stats > div:first-child dd small { display: inline; }
+
+.today-stats > .waiting {
+  background: var(--amber-soft);
+  border-color: var(--amber);
+}
+
+.today-stats > .waiting dd { color: var(--amber-ink); }
+
+.section-chips {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  padding: var(--space-2) 0;
+  margin-bottom: var(--space-3);
+  background: var(--bg);
+  scrollbar-width: thin;
+}
+
+.section-chips button {
+  flex: none;
+  border-radius: var(--radius-pill);
+  padding: 6px 14px;
+  font-size: var(--text-sm);
+}
+
+#observations, #doses, #approvals, #transcripts, #decisions, #learned, #setup {
+  scroll-margin-top: 64px;
+}
+
+details.fold > summary {
+  cursor: pointer;
+  margin-bottom: 0;
+  list-style: none;
+}
+
+details.fold > summary::-webkit-details-marker { display: none; }
+
+details.fold > summary h2::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: var(--space-2);
+  color: var(--teal);
+  transition: transform 0.15s ease;
+}
+
+details.fold[open] > summary { margin-bottom: var(--space-3); }
+details.fold[open] > summary h2::before { transform: rotate(90deg); }
+
+.route-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+.route-badge.reflex { background: var(--red-soft); border-color: var(--red); color: var(--red-ink); }
+.route-badge.habit { background: var(--teal-soft); border-color: var(--teal); color: var(--teal-dark); }
+.route-badge.deliberate { background: var(--grey-soft); border-color: var(--grey); color: var(--ink); }
+.route-badge.family { background: var(--amber-soft); border-color: var(--amber); color: var(--amber-ink); }
+
+/* ---------- premium polish: toast ---------- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 84px;
+  z-index: 60;
+  max-width: min(92vw, 480px);
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--ink-inverse);
+  font-weight: 600;
+  box-shadow: var(--shadow-lg);
+  transform: translate(-50%, 12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.toast:empty { padding: 0; box-shadow: none; }
+
+/* ---------- premium polish: demo judge script ---------- */
+.scenes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.scenes li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.scenes button {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.scenes .scene-n {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--teal);
+  color: var(--ink-inverse);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  /* Collapsed to an icon so it doesn't cover the elder's buttons. */
+  .demo:not(.open) .demo-toggle-text { display: none; }
+  .demo:not(.open) .demo-toggle { width: var(--touch-min); height: var(--touch-min); padding: 0; }
+  .demo:not(.open) { bottom: auto; top: 72px; }
+}
+
 @media print {
-  .no-print, .demo { display: none !important; }
+  .no-print, .demo, .toast { display: none !important; }
   body { background: #fff; font-size: 14px; }
   main { max-width: none; padding: 0; }
   .card { box-shadow: none; break-inside: avoid; border-color: var(--line-strong); }
@@ -2291,4 +2394,635 @@ figcaption {
     -webkit-print-color-adjust: exact;
   }
   .hb-fill { border: 1px solid var(--teal-dark); }
+}
+
+/* ---------- welcome page ---------- */
+.lp {
+  position: relative;
+  width: 100%;
+  max-width: none;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0 0 var(--space-12);
+  overflow: clip;
+  background: var(--bg);
+}
+
+/* Two soft washes of colour behind the hero: marigold and mint. */
+.lp::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 820px;
+  background:
+    radial-gradient(540px 400px at 86% 24%, rgba(255, 182, 39, 0.3), transparent 70%),
+    radial-gradient(600px 440px at 6% 4%, rgba(94, 234, 212, 0.26), transparent 70%);
+  pointer-events: none;
+}
+
+.lp > * {
+  position: relative;
+}
+
+.lp-top,
+.lp-hero,
+.lp-bento,
+.lp-stack,
+.lp-fine {
+  width: min(100% - 40px, 1120px);
+  margin-inline: auto;
+}
+
+.lp-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-5) 0;
+}
+
+.lp-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.lp-brand [lang] {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.lp-brand .icon-lg {
+  color: var(--teal);
+}
+
+.lp-langs {
+  padding: 6px 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.7);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.lp-langs em {
+  font-style: normal;
+  color: var(--amber);
+}
+
+.lp-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-4) 0 var(--space-12);
+}
+
+.lp-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--teal-dark);
+}
+
+.lp-kicker i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 0 rgba(21, 128, 61, 0.5);
+  animation: callpulse 1.8s ease-out infinite;
+}
+
+.lp-hero h1 {
+  margin: 0;
+}
+
+/* The question every family asks, set as large as the page allows. */
+.lp-hi {
+  display: block;
+  font-family: var(--font-display);
+  font-size: clamp(76px, 10vw, 156px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+}
+
+/* A highlighter stroke, like the one on a prescription. */
+.lp-hi mark {
+  color: inherit;
+  padding-inline: 0.08em;
+  border-radius: 8px;
+  background: linear-gradient(transparent 56%, var(--sun) 56%, var(--sun) 90%, transparent 90%);
+}
+
+.lp-gloss {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: var(--text-lg);
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.lp-lead {
+  margin: var(--space-5) 0 var(--space-6);
+  max-width: 31em;
+  font-size: clamp(19px, 1.7vw, 22px);
+  line-height: 1.5;
+}
+
+.lp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.lp-cta,
+.lp-ghost {
+  min-height: 60px;
+  padding: 14px 30px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* A button that looks pressable: it sits on its own shadow and sinks when pressed. */
+.lp-cta {
+  background: var(--sun);
+  box-shadow: 0 5px 0 var(--ink);
+}
+
+.lp-cta:hover:not(:disabled) {
+  background: #ffc44d;
+}
+
+.lp-cta:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.lp-ghost {
+  background: transparent;
+}
+
+.lp-ghost:hover:not(:disabled) {
+  background: rgba(26, 21, 18, 0.06);
+}
+
+.lp-note {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+/* The sample call: a card you could pick up, set slightly off-square. */
+.lp-call {
+  display: flex;
+  flex-direction: column;
+  min-height: 600px;
+  padding: var(--space-5);
+  background: var(--card);
+  border: 2px solid var(--ink);
+  border-radius: 32px;
+  box-shadow: 9px 9px 0 var(--ink);
+  transform: rotate(1.2deg);
+}
+
+.lp-call-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+  border-bottom: 1.5px dashed var(--line-strong);
+}
+
+.lp-call-top .orb.small {
+  flex: none;
+  width: 46px;
+  border-width: 2px;
+  box-shadow: 0 0 0 5px rgba(217, 119, 6, 0.16);
+}
+
+.lp-call-top .orb.small i {
+  filter: blur(4px);
+}
+
+.lp-call-top b {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.lp-call-top small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.lp-live {
+  margin-left: auto;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--green-soft);
+  color: var(--green-ink);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.lp-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-lines li {
+  max-width: 88%;
+  padding: 10px 16px;
+  border-radius: 20px;
+  animation: lp-pop 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+.lp-lines li span {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.38;
+}
+
+.lp-lines li small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+
+.lp-lines .saathi {
+  align-self: flex-start;
+  background: var(--mint);
+  border-bottom-left-radius: 6px;
+}
+
+.lp-lines .amma {
+  align-self: flex-end;
+  background: var(--sun-soft);
+  border-bottom-right-radius: 6px;
+}
+
+/* Three dots while the next person is about to speak. */
+.lp-lines .waiting {
+  display: inline-flex;
+  gap: 5px;
+  padding: 14px 16px;
+}
+
+.lp-lines .waiting i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  animation: lp-dot 1s ease-in-out infinite;
+}
+
+.lp-lines .waiting i:nth-child(2) { animation-delay: 0.15s; }
+.lp-lines .waiting i:nth-child(3) { animation-delay: 0.3s; }
+
+.lp-logged {
+  margin: var(--space-4) 0 0;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: var(--ink);
+  color: #fff;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: center;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.lp-logged.on {
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes lp-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+}
+
+@keyframes lp-dot {
+  50% { opacity: 1; transform: translateY(-3px); }
+}
+
+/* Five flat-colour cards, sized by how much each has to say. */
+.lp-bento {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.lp-bento article {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border-radius: 28px;
+}
+
+.lp-bento h2 {
+  margin: 0;
+  font-size: clamp(24px, 2.4vw, 30px);
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+}
+
+.lp-bento p {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.5;
+}
+
+.lp-bento small {
+  font-size: var(--text-xs);
+  opacity: 0.8;
+}
+
+.lp-bento q {
+  quotes: '“' '”';
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.b-talk { grid-column: span 4; background: var(--mint); }
+.b-doctor { grid-column: span 2; background: var(--peach); }
+.b-distress { grid-column: span 2; background: var(--lilac); }
+.b-code { grid-column: span 2; background: var(--ink); color: #fff; }
+.b-family { grid-column: span 2; background: var(--card); border: 2px solid var(--ink); }
+
+.lp-replies {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-replies li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.lp-replies q {
+  font-size: 22px;
+}
+
+.lp-replies span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* Her question and Saathi's answer, as the two sides of a chat. */
+.lp-bento .lp-ask,
+.lp-bento .lp-answer {
+  max-width: 92%;
+  padding: 10px 16px;
+  border-radius: 18px;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.lp-bento .lp-ask {
+  align-self: flex-end;
+  background: rgba(255, 255, 255, 0.78);
+  border-bottom-right-radius: 6px;
+}
+
+.lp-bento .lp-answer {
+  align-self: flex-start;
+  background: var(--ink);
+  color: #fff;
+  border-bottom-left-radius: 6px;
+}
+
+.b-family dl {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.b-family dl div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+}
+
+.b-family dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.b-family dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.lp-stack {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: var(--space-8);
+  padding: 0;
+  list-style: none;
+}
+
+.lp-stack li {
+  padding: 8px 16px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.7);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.lp-fine {
+  max-width: 760px;
+  margin-top: var(--space-6);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  text-align: center;
+}
+
+@media (max-width: 960px) {
+  .lp-hero { grid-template-columns: 1fr; gap: var(--space-8); }
+  .lp-call { min-height: 0; transform: none; box-shadow: 6px 6px 0 var(--ink); }
+  .lp-bento { grid-template-columns: 1fr 1fr; }
+  .lp-bento article { grid-column: auto; }
+  .lp-bento .b-talk { grid-column: span 2; }
+}
+
+@media (max-width: 600px) {
+  .lp-langs { display: none; }
+  .lp-bento { grid-template-columns: 1fr; }
+  .lp-bento .b-talk { grid-column: auto; }
+  .lp-replies { grid-template-columns: 1fr; }
+}
+
+/* ---------- voice screen: less chrome, bigger voice ---------- */
+.agent {
+  position: relative;
+  isolation: isolate;
+  background: var(--bg);
+}
+
+.agent::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 720px;
+  background:
+    radial-gradient(560px 400px at 50% 30%, rgba(94, 234, 212, 0.3), transparent 70%),
+    radial-gradient(460px 340px at 88% 2%, rgba(255, 182, 39, 0.22), transparent 70%);
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.agent.level-watch::before,
+.agent.level-emergency::before {
+  opacity: 0;
+}
+
+.agent-top .brand {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.agent .orb {
+  width: min(58vw, 264px);
+}
+
+/* A marigold ring that follows the loudness of her voice while the microphone is open. */
+.agent .orb::after {
+  content: '';
+  position: absolute;
+  inset: -16px;
+  border: 6px solid var(--sun);
+  border-radius: 50%;
+  opacity: calc(var(--level, 0) * 1.5);
+  transform: scale(calc(1 + var(--level, 0) * 0.16));
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent .orb::after { transform: none; }
+}
+
+.agent-center {
+  gap: var(--space-4);
+}
+
+/* What Saathi says is the screen: large type straight on the page, no box around it. */
+.caption-box {
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.caption {
+  font-family: var(--font-display);
+  font-size: clamp(28px, 4.2vw, 40px);
+  line-height: 1.32;
+}
+
+.caption.long {
+  font-size: clamp(21px, 3vw, 27px);
+  line-height: 1.4;
+}
+
+/* What Saathi heard her say, shown back as her side of the chat. */
+.said {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 18px;
+  border-radius: 22px 22px 6px 22px;
+  background: var(--sun-soft);
+  color: var(--sun-ink);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  animation: lp-pop 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+.action-primary {
+  background: var(--ink);
+  box-shadow: 0 6px 0 rgba(26, 21, 18, 0.28);
+  font-family: var(--font-display);
+  font-size: 24px;
+}
+
+.action-primary:hover:not(:disabled) {
+  background: #000;
+}
+
+.action-primary:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 2px 0 rgba(26, 21, 18, 0.28);
+}
+
+.action-primary.live {
+  box-shadow: 0 0 0 7px rgba(255, 182, 39, 0.38), 0 6px 0 rgba(26, 21, 18, 0.28);
+}
+
+.action-primary .icon-lg {
+  color: var(--sun);
+}
+
+.action-primary.answer .icon-lg {
+  color: #fff;
+}
+
+.action-secondary {
+  font-family: var(--font-display);
+  font-weight: 600;
 }

@@ -18,11 +18,11 @@ import { todayObservations } from '../logic/today';
 import { Db, memoryStorage } from '../store/db';
 import { seedProtected, seedTables } from '../store/seed';
 
-function setupAgent(llm?: LlmCall, opts?: { timeoutMs?: number; maxSteps?: number }) {
+function setupAgent(llm?: LlmCall, opts?: { timeoutMs?: number; maxSteps?: number; fastClearAnswers?: boolean }) {
   let real = atTime('2026-11-27', '12:00');
   const spoken: string[] = [];
   const db = new Db(memoryStorage(), () => seedTables(real));
-  const saathi = new Saathi(db, { say: (t) => spoken.push(t), stop() {} }, () => real, llm, opts);
+  const saathi = new Saathi(db, { say: (t) => spoken.push(t), stop() {} }, () => real, llm, { fastClearAnswers: false, ...opts });
   const today = dateKey(real);
   const wait = (ms: number) => { real += ms; };
   const hear = (text: string, confidence = 1) => {
@@ -83,8 +83,8 @@ describe('AI-first agent loop with fake model', () => {
     expect(step).toBe(3);
     expect(t.saathi.call?.state).toBe('CONFIRM');
     expect(t.dose('bp').status).toBe('pending');
-    expect(t.spoken.slice(spokenBeforeConfirm)).toEqual(['तो आपने गोली ले ली, सही?']);
-    expect(t.saathi.lastLine).toBe('तो आपने गोली ले ली, सही?');
+    expect(t.spoken.slice(spokenBeforeConfirm)).toEqual(['तो आपने गोली ले ली है ना?']);
+    expect(t.saathi.lastLine).toBe('तो आपने गोली ले ली है ना?');
     expect(t.saathi.lastLine).not.toContain('आपने ग़ोलि ली');
 
     t.hear('haan');
@@ -108,7 +108,7 @@ describe('AI-first agent loop with fake model', () => {
     // Policy rejected premature 'taken' and fell back to scripted confirmation step.
     expect(t.dose('bp').status).toBe('pending');
     expect(t.saathi.call?.state).toBe('CONFIRM');
-    expect(t.said()).toContain('तो आपने गोली ले ली, सही?');
+    expect(t.said()).toContain('तो आपने गोली ले ली है ना?');
     expect(t.db.get('decision').some((d) => d.intent === 'AI_FALLBACK' && d.chosen.includes('without valid confirmation'))).toBe(true);
   });
 
@@ -231,7 +231,7 @@ describe('AI-first agent loop with fake model', () => {
     tTimeout.hear('haan le li');
     await vi.advanceTimersByTimeAsync(AGENT_TIMEOUT_MS);
     expect(tTimeout.saathi.call?.state).toBe('CONFIRM');
-    expect(tTimeout.said()).toContain('तो आपने गोली ले ली, सही?');
+    expect(tTimeout.said()).toContain('तो आपने गोली ले ली है ना?');
     expect(tTimeout.db.get('decision').some((d) => d.intent === 'AI_FALLBACK' && d.chosen.includes('timed out'))).toBe(true);
   });
 
@@ -659,5 +659,18 @@ describe('server native tool calling, privacy, and .env loading', () => {
       if (prevB === undefined) delete process.env.SAATHI_TEST_B; else process.env.SAATHI_TEST_B = prevB;
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('fast path for clear dose answers', () => {
+  it('answers a clear "haan, le li" by rules without calling the AI', () => {
+    let calls = 0;
+    const llm: LlmCall = async () => { calls++; return { status: 'ok', reply: 'x' }; };
+    const t = setupAgent(llm, { fastClearAnswers: true });
+    t.startMorning();
+    const before = calls;
+    t.hear('haan, le li');
+    expect(calls).toBe(before);
+    expect(t.saathi.call?.state).toBe('CONFIRM');
   });
 });

@@ -3,7 +3,7 @@ import { LOW_STOCK } from '../logic/doseCall';
 import { addDays, atTime, clockText, dateKey } from '../logic/time';
 import type { App } from '../useSaathi';
 import type { Dose } from '../store/types';
-import { Section, STATUS_LABEL } from './shared';
+import { pronouns, Section, STATUS_LABEL } from './shared';
 
 export default function DoseTable({ app }: { app: App }) {
   const { saathi, db } = app;
@@ -15,10 +15,10 @@ export default function DoseTable({ app }: { app: App }) {
   const rows = doses.filter((d) => d.date === today).sort((a, b) => a.scheduled - b.scheduled);
 
   return (
-    <Section title="Dose table">
+    <Section title="Dose table" id="doses">
       <div className="scroll">
         <table>
-          <thead><tr><th>Medicine</th><th>Scheduled</th><th>Confirmed</th><th>Status</th><th>Attempts</th><th>What she said</th></tr></thead>
+          <thead><tr><th>Medicine</th><th>Scheduled</th><th>Confirmed</th><th>Status</th><th>Attempts</th><th>What {pronouns(saathi.p.elder).she} said</th></tr></thead>
           <tbody>
             {rows.map((d) => (
               <tr key={d.id}>

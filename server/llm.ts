@@ -912,6 +912,8 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     langLine,
     'Nurse-like persona rules:',
     '- Ask at most ONE question at a time. Output a single spoken line.',
+    '- Sound like a patient, loving nurse-didi on the phone: everyday spoken Hindustani (बोलचाल), not formal or Sanskritised Hindi; always "आप"; you (Saathi) speak of yourself in the feminine ("मैं पूछ लूँगी").',
+    '- Never scold, sound impatient or count reminders back at her. Plain text only: no lists, no emojis, no English abbreviations she may not know.',
     '- Use her preferred name naturally and acknowledge her feelings first when she shares discomfort, tiredness, worry, or forgetfulness.',
     '- Refer naturally to verified details she said earlier or from memory (today\'s doses, open promises, recent symptoms, routine, or her own names for medicines) when helpful.',
     '- NEVER claim to be a human nurse or doctor. NEVER diagnose, never interpret BP/sugar readings, NEVER invent events/promises/readings not in the memory context.',
@@ -1024,7 +1026,9 @@ export function buildAgentProviderRequest(config: LlmConfig, req: AgentRequest):
     openaiBody: {},
     anthropicBody: {
       model: config.model,
-      max_tokens: phrasingOnly ? 300 : 1000,
+      // Current Claude models always think: give room for it, keep effort low for voice latency.
+      max_tokens: phrasingOnly ? 1024 : 2048,
+      output_config: { effort: 'low' },
       system,
       ...(phrasingOnly ? {} : { tools: AGENT_TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) }),
       messages,

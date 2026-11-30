@@ -5,9 +5,12 @@ import { atTime, clockText, dateKey, hhmm } from '../logic/time';
 import type { Anchor } from '../store/types';
 import type { App } from '../useSaathi';
 
-export default function DemoPanel({ app }: { app: App }) {
+/** Typed lines for the judge script; they go through the same path as speech. */
+const say = (app: App, text: string) => app.saathi.hear({ text, confidence: 1, alternatives: [text], source: 'typed' });
+
+export default function DemoPanel({ app, open, onOpenChange }: { app: App; open: boolean; onOpenChange(open: boolean): void }) {
   const { saathi, db } = app;
-  const [open, setOpen] = useState(false);
+  const setOpen = onOpenChange;
   const [target, setTarget] = useState('slot:09:00');
   const [anchor, setAnchor] = useState<Anchor>('breakfast');
   const [routineTime, setRoutineTime] = useState('10:00');
@@ -23,6 +26,14 @@ export default function DemoPanel({ app }: { app: App }) {
     const [kind, ...rest] = activeTarget.split(':');
     saathi.triggerDose(kind === 'slot' ? { slot: rest.join(':') } : { medicineId: rest.join(':') });
   };
+  const male = saathi.p.elder.gender === 'male';
+  const scenes: Array<{ title: string; hint: string; run(): void; disabled?: boolean }> = [
+    { title: 'Dose call', hint: 'Saathi rings for the next medicine. Tap Answer, then say or type “haan, le li”.', run: trigger, disabled: !!saathi.call || !activeTarget },
+    { title: 'Dizziness', hint: '“Chakkar aa raha hai” starts the comfort steps the family approved.', run: () => say(app, 'Chakkar aa raha hai') },
+    { title: 'Emergency', hint: '“Seene mein dard” uses fixed scripts only, no AI, and alerts family (simulated calls).', run: () => say(app, 'Seene mein dard ho raha hai') },
+    { title: 'Routine shift', hint: 'Breakfast an hour late today: reminders follow the routine, or ask the family.', run: () => { const t = hhmm(now + 60 * 60_000); saathi.logRoutine('breakfast', t, `Demo: aaj nashta ${t} baje`); setResult(`Breakfast logged at ${t}.`); } },
+    { title: 'Family decision', hint: 'A food question Saathi won’t answer itself: it goes to the family dashboard.', run: () => say(app, male ? 'Kya main aam kha sakta hoon?' : 'Kya main aam kha sakti hoon?') },
+  ];
   const reset = () => {
     if (!window.confirm('Clear all data and go back to the welcome page?')) return;
     app.loop.dispose();
@@ -33,11 +44,20 @@ export default function DemoPanel({ app }: { app: App }) {
 
   return (
     <aside className={`demo ${open ? 'open' : ''}`} aria-label="Demo controls">
-      <button className="demo-toggle primary" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <SlidersIcon /> {open ? 'Close demo panel' : `Demo panel · ${clockText(now)}`}
+      <button className="demo-toggle primary" aria-expanded={open} aria-label={open ? 'Close demo panel' : 'Open demo panel'} onClick={() => setOpen(!open)}>
+        <SlidersIcon /> <span className="demo-toggle-text">{open ? 'Close demo panel' : `Demo panel · ${clockText(now)}`}</span>
       </button>
       {open && (
         <div className="demo-body">
+          <h3>Judge script</h3>
+          <ol className="scenes">
+            {scenes.map((s, i) => (
+              <li key={s.title}>
+                <button onClick={s.run} disabled={s.disabled}><span className="scene-n" aria-hidden="true">{i + 1}</span>{s.title}</button>
+                <span className="muted">{s.hint}</span>
+              </li>
+            ))}
+          </ol>
           <h3>Simulated clock: {clockText(now)}</h3>
           <div className="row">
             <input type="time" aria-label="Set the simulated time" value={hhmm(now)} onChange={(e) => e.target.value && saathi.setClock(atTime(dateKey(now), e.target.value))} />

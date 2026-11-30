@@ -155,6 +155,8 @@ export class SpeechInput {
   get lang(): string { return this.browser.lang; }
   set lang(value: string) { this.browser.lang = value; this.whisper.lang = value; }
   get supported(): boolean { return this.usesServer ? whisperSupported() : speechSupported(); }
+  /** Live microphone loudness, 0 to 1. The browser's own recogniser does not expose it, so it stays 0 there. */
+  get level(): number { return this.usesServer ? this.whisper.level : 0; }
 
   start(): void { this.running = true; void this.current.start(); }
   stop(): void { this.running = false; this.current.stop(); }

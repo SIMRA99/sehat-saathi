@@ -224,12 +224,11 @@ export class Care {
         : this.en
           ? `Okay, ${this.elderSpoken}. I will check on you again shortly.`
           : `ठीक है, ${this.elderSpoken}। मैं थोड़ी देर में फिर पूछूंगी।`;
-      return this.speak({
-        action: 'care_sugar_ok',
-        facts: { elderName: this.elder, reading: value },
-        fallback,
-        intent: 'CARE_SUGAR_OK',
-      });
+      // A fixed line, never AI: given the number, a model tends to say "your sugar is fine",
+      // and judging a reading is exactly what Saathi must not do.
+      this.lastLine = fallback;
+      this.host.say(fallback);
+      return;
     }
     const result = guard('suggestion', checkSuggestion(entry.lowSugarStep, p.comfortPlan, p.elder, true));
     this.rec.decision({
@@ -409,7 +408,13 @@ export class Care {
     });
     this.host.say(REASSURANCE(this.elder, this.lang), { priority: true });
     this.host.say(safeNow(symptoms[0], this.lang), { priority: true });
-    this.host.say(script, { lang: 'en-IN', priority: true });
+    // The dispatcher script (address, phone numbers) stays on the call cards; she only hears calm words.
+    this.host.say(
+      this.kn ? `ನಾನು ${family.name} ಮತ್ತು ${guardian.name} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ.`
+        : this.en ? `I have told ${family.name} and ${guardian.name}.`
+          : `मैंने ${family.name} और ${guardian.name} को खबर कर दी है।`,
+      { priority: true },
+    );
     this.host.say(REASSURANCE(this.elder, this.lang), { priority: true });
     this.lastReassured = this.realNow();
   }

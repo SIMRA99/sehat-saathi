@@ -4,7 +4,7 @@ import { canRemindNow, deadline, FOLLOW_UP_MIN, isHighRisk, isMedicalQuestion } 
 import { FOLLOW_UP_MS, stripWakeWord } from '../voice/listeningLoop';
 import type { Utterance } from '../voice/recognizer';
 import type { SayOptions } from '../voice/speaker';
-import { hasFamilyMentioned, hasMedicineInHerWords, hasMinutesMentioned, hasQuestionPrompt, runAgentLoop, type AgentLoopOutcome } from './agent';
+import { endsWithQuestion, hasFamilyMentioned, hasMedicineInHerWords, hasMinutesMentioned, hasQuestionPrompt, runAgentLoop, spellsMedicineInHindi, type AgentLoopOutcome } from './agent';
 import { Care, type PhrasePrompt } from './care';
 import { AGENT_TIMEOUT_MS, buildRequest, MAX_AGENT_STEPS, PROACTIVE_TIMEOUT_MS, vetReply, type BuildRequestExtra, type LlmCall, type LlmResponse } from './deliberate';
 import { cleanName, consolidate, findUsedName, learningDay, LEARNING_DAYS, parseNameStatement, type BeliefChange } from './consolidation';
@@ -24,11 +24,12 @@ import { dueDoses, dueTasks, expiredDoses, RING_AGAIN_MIN, stockLeft, syncDoses 
 import { clockText, dateKey, DAY, hhmm, MINUTE, minutesOf, partOfDay } from './time';
 import { buildTodayContext } from './today';
 
-export const REPLY_TIMEOUT_MS = 8_000;
+/** Elders often pause before answering: wait 12s before counting a silence. */
+export const REPLY_TIMEOUT_MS = 12_000;
 const RING_TIMEOUT_MS = 30_000;
 const OKAY_WORDS = new Set(['thik', 'theek', 'teek', 'tik', 'hai', 'he', 'accha', 'achha', 'acha', 'ok', 'okay', 'ಸರಿ'].map((w) => normalize(w)));
 const CALLING_WORDS = new Set(['ji', 'haan', 'han', 'ha', 'haanji', 'yes', 'hello', 'namaste', 'suno', 'sun', 'suniye', 'bolo', 'boliye', 'are', 'arre', 'o', 'hey', 'ಹೇಳು', 'ಹೇಳಿ'].map((w) => normalize(w)));
-export const FALLBACK_LINE = 'मैं समझ नहीं पाई। क्या आप दवाई के बारे में पूछ रही हैं?';
+export const FALLBACK_LINE = 'माफ़ कीजिए, ठीक से सुन नहीं पाई। एक बार फिर बोलिए?';
 export const FALLBACK_LINE_EN = "I didn't quite catch that. Are you asking about your medicine?";
 export const FALLBACK_LINE_KN = 'ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ. ನೀವು ಮಾತ್ರೆಯ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಾ?';
 const CONSULT_OPTIONS: Record<ConsultKind, ConsultChoice[]> = {
@@ -61,6 +62,8 @@ export class Saathi {
   question: (Question & { retried?: boolean }) | null = null;
   lastLine = '';
   note = '';
+  /** What she last said to Saathi, shown back on her screen. Speech that was not for Saathi is never kept. */
+  said = '';
   aiStatus: 'unknown' | 'key_set' | 'key_not_set' = 'unknown';
   aiProvider: 'openai' | 'anthropic' | 'azure' | null = null;
   photoSuggestions: Record<string, PhotoExtraction> = {};
@@ -77,7 +80,8 @@ export class Saathi {
     private voice: Voice,
     private realNow: () => number = Date.now,
     private llm?: LlmCall,
-    private agentOpts: { timeoutMs?: number; maxSteps?: number } = {},
+    /** fastClearAnswers (default on): clear dose replies skip the AI round-trip. */
+    private agentOpts: { timeoutMs?: number; maxSteps?: number; fastClearAnswers?: boolean } = {},
   ) {
     this.rec = new Records(db, realNow);
     const engine = this;
@@ -170,7 +174,9 @@ export class Saathi {
   spoke(): void { if (this.followUpUntil) this.followUpUntil = this.realNow() + FOLLOW_UP_MS; }
 
   say(text: string, opts: SayOptions = {}): void {
-    this.lastLine = this.turnOpen ? `${this.lastLine} ${text}` : text;
+    // Lines in one turn are shown together, but a repeated reassurance is not stacked on screen.
+    if (!this.turnOpen) this.lastLine = text;
+    else if (!this.lastLine.endsWith(text)) this.lastLine = `${this.lastLine} ${text}`;
     this.turnOpen = true;
     this.rec.transcript('saathi', text, this.context);
     this.voice.say(text, { lang: this.p.elder.language, ...opts });
@@ -332,13 +338,14 @@ export class Saathi {
     if (this.call || this.care.phase) return;
     this.newTurn();
     this.context = 'chat';
-    const fallback = this.kn ? `ನಮಸ್ಕಾರ ${this.elderSpoken}.` : `Namaste ${this.elderSpoken}.`;
-    this.sayAi({
-      action: 'voice_enable_greeting',
-      facts: { elderName: this.p.elder.addressAs },
-      fallback,
-      intent: 'GREETING',
-    });
+    // A fixed line, not AI: the first thing she hears is always well-formed, and it teaches the wake word.
+    const wake = this.p.settings.wakeWord.split(',')[0]?.trim() || 'saathi';
+    this.say(this.kn
+      ? `ನಮಸ್ಕಾರ ${this.elderSpoken}.`
+      : this.en
+        ? `Hello ${this.elderSpoken}. I am Saathi. Just say ${wake.charAt(0).toUpperCase()}${wake.slice(1)} whenever you need me.`
+        : `नमस्ते ${this.elderSpoken}। मैं साथी हूँ। जब भी ज़रूरत हो, बस ${toDevanagari(wake)} कहकर बुलाइए।`);
+    this.emit();
   }
 
   private isDoseLowConfidence(u: Utterance, text: string): boolean {
@@ -457,7 +464,8 @@ export class Saathi {
     return {
       doseId: d.id, medicineId: med.id, name: learned ?? med.description, anchorPhrase: anchorPhrase(slot?.anchor ?? '', this.p.elder.language),
       unit: med.unit, partOfDay: partOfDay(d.slot), callbacks: d.callbacks,
-      stock: stockLeft(med, this.db.get('stock').find((s) => s.medicineId === med.id), this.db.get('dose')),
+      // No stock count recorded yet: don't nag about low stock after every dose.
+      stock: ((rec) => (rec ? stockLeft(med, rec, this.db.get('dose')) : 9999))(this.db.get('stock').find((s) => s.medicineId === med.id)),
       deadline: deadline(med, d), highRisk: isHighRisk(med), followUp, followUps: d.followUps ?? 0,
       ...(promised ? { promised } : {}),
     };
@@ -477,6 +485,7 @@ export class Saathi {
     this.ringStarted = { sim: this.now(), real: this.realNow() };
     this.context = 'dose';
     this.note = '';
+    this.said = '';
     this.lastLine = '';
     this.lastHeard = '';
     this.heardFor = '';
@@ -867,7 +876,7 @@ export class Saathi {
       } else {
         const p = this.p;
         const { call, effects } = transition(this.call!, { type: 'answer' }, {
-          elder: p.elder.addressAs, familyName: p.contacts.family.name, canTakePhotos: p.elder.canTakePhotos, medicines: p.medicines, now: this.now(), language: p.elder.language,
+          elder: p.elder.addressAs, familyName: p.contacts.family.name, canTakePhotos: p.elder.canTakePhotos, medicines: p.medicines, now: this.now(), language: p.elder.language, gender: p.elder.gender,
         });
         this.setCall(call);
         const dose = call.doses[call.index];
@@ -895,8 +904,9 @@ export class Saathi {
             followUp: dose?.followUp ?? false,
           },
           fallback,
-          require: (r) => (!medWords || hasMedicineInHerWords(r, medWords))
+          require: (r) => (!medWords || (hasMedicineInHerWords(r, medWords) && spellsMedicineInHindi(r, medWords)))
             && hasQuestionPrompt(r)
+            && endsWithQuestion(r)
             && (!dose?.promised?.minutes || hasMinutesMentioned(r, dose.promised.minutes)),
           timeoutMs: PROACTIVE_TIMEOUT_MS,
           intent: 'REMINDER_GREETING',
@@ -926,6 +936,7 @@ export class Saathi {
     this.followUpUntil = 0;
     this.lastLine = '';
     this.note = '';
+    this.said = '';
     this.emit();
   }
 
@@ -940,6 +951,7 @@ export class Saathi {
     // Clear the screen so End visibly does something; any goodbye replaces it.
     this.lastLine = '';
     this.note = '';
+    this.said = '';
     if (this.call) {
       const remaining = this.call.doses.slice(this.call.index).filter((d) => this.db.get('dose').find((x) => x.id === d.doseId)?.status === 'pending');
       // Ending after "le li" but before confirming must not lead to a second prompt.
@@ -969,7 +981,7 @@ export class Saathi {
     const p = this.p;
     const before = this.call.state;
     const { call, effects } = transition(this.call, event, {
-      elder: p.elder.addressAs, familyName: p.contacts.family.name, canTakePhotos: p.elder.canTakePhotos, medicines: p.medicines, now: this.now(), language: p.elder.language,
+      elder: p.elder.addressAs, familyName: p.contacts.family.name, canTakePhotos: p.elder.canTakePhotos, medicines: p.medicines, now: this.now(), language: p.elder.language, gender: p.elder.gender,
     });
     this.setCall(call);
     if (event.type === 'reply') {
@@ -1219,7 +1231,14 @@ export class Saathi {
         ? `I will ask ${family} this question. They will let you know.`
         : `यह सवाल मैं ${family} से पूछती हूँ। वह आपको बताएंगे।`;
     if (kind === 'blocked') {
-      this.say(fallback);
+      // A blocked reply to a feeling she *shared* (not a question) should still sound caring.
+      const feeling = !/[?？]\s*$/.test(heard.trim())
+        && /\b(udaas|udas|akeli|akela|dukhi|pareshan|ghabra\w*|dar lag\w*|rona|yaad aa\w*|mann nahi|man nahi|lonely|sad)\b/.test(normalize(heard));
+      this.say(feeling
+        ? (this.kn ? `ನಿಮ್ಮ ಮಾತು ನನಗೆ ಅರ್ಥವಾಯಿತು. ನಾನು ${family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ.`
+          : this.en ? `I hear you, ${this.elderSpoken}. I will let ${family} know so they can talk to you.`
+            : `मैं आपकी बात समझ रही हूँ, ${this.elderSpoken}। मैं ${toDevanagari(family)} को बता दूँगी, वे आपसे बात करेंगे।`)
+        : fallback);
       return;
     }
     this.sayAi({
@@ -1331,7 +1350,7 @@ export class Saathi {
         },
         fallback,
         require: (r) => hasFamilyMentioned(r, family)
-          && (!medWords || hasMedicineInHerWords(r, medWords))
+          && (!medWords || (hasMedicineInHerWords(r, medWords) && spellsMedicineInHindi(r, medWords)))
           && (choice !== 'take_now' || hasMinutesMentioned(r, FOLLOW_UP_MIN))
           && (!customText || normalize(r).includes(normalize(customText))),
         timeoutMs: PROACTIVE_TIMEOUT_MS,
@@ -1415,7 +1434,7 @@ export class Saathi {
               : `मेरे रिकॉर्ड में ${this.spokenDose(taken.medicineId)} ${clockText(taken.confirmedAt)} पर ले ली गई थी।`,
         );
       }
-      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी रुक जाइए।');
+      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी थोड़ा रुकिए।');
       this.say(
         this.kn
           ? `ನಾನು ${family} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.`
@@ -1457,6 +1476,7 @@ export class Saathi {
 
   /** Decide whether something heard is for Saathi at all; ignored speech is never stored. */
   hear(u: Utterance): void {
+    this.said = u.text;
     const wakeWord = this.p.settings.wakeWord;
     const afterWake = [u.text, ...u.alternatives].map((t) => stripWakeWord(t, wakeWord)).find((t) => t !== null) ?? null;
 
@@ -1502,10 +1522,12 @@ export class Saathi {
         this.newTurn();
         this.rec.transcript('amma', u.text, 'dose');
         this.consultQuestion(text);
-      } else if (!doseLowConf && this.aiEnabled()) {
+      } else if (!doseLowConf && this.aiEnabled() && !(this.fastPath && this.isClearDoseAnswer(text))) {
         this.runAiTurn('dose', u, text);
       } else {
-        this.reply(u, text);
+        // A clear "haan" / "le li" / "baad mein" is answered by the rules straight away:
+        // no AI round-trip, so she hears a reply in well under a second.
+        this.reply(u, text, { skipAi: this.fastPath && !doseLowConf && this.isClearDoseAnswer(text) });
       }
     } else if (afterWake !== null || this.inConversation) {
       this.openConversation();
@@ -1536,6 +1558,7 @@ export class Saathi {
   }
 
   private ignore(): void {
+    this.said = '';
     this.note = 'Not for Saathi (no wake word), so it was ignored.';
     this.emit();
   }
@@ -1831,6 +1854,8 @@ export class Saathi {
     }
   }
 
+  private get fastPath(): boolean { return this.agentOpts.fastClearAnswers !== false; }
+
   /** A reply the dose rules understand on their own: yes, no, later, forgot, or a stock count. */
   private isClearDoseAnswer(text: string): boolean {
     if (this.call?.state === 'STOCK_ASK') return parseNumber(text) !== null;
@@ -2023,7 +2048,7 @@ export class Saathi {
               : `मेरे रिकॉर्ड में ${this.spokenDose(d.medicineId)} ${clockText(d.confirmedAt)} पर ले ली गई थी।`,
         );
       }
-      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी रुक जाइए।');
+      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी थोड़ा रुकिए।');
       this.say(
         this.kn
           ? `ನಾನು ${this.p.contacts.family.name} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.`
@@ -2037,7 +2062,7 @@ export class Saathi {
       if (d.status === 'pending') this.logDose(d.id, 'unsure', 'She was not sure, said outside a call');
       this.consultDose(d.id, 'unsure', heard);
       if (!speak) return;
-      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी रुक जाइए।');
+      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी थोड़ा रुकिए।');
       this.say(
         this.kn
           ? `ನಾನು ${this.p.contacts.family.name} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.`
@@ -2074,7 +2099,7 @@ export class Saathi {
       if (d.status === 'pending') this.logDose(d.id, 'missed', 'Not taken in time; family asked');
       this.consultDose(d.id, 'late', heard);
       if (!speak) return;
-      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी रुक जाइए।');
+      this.say(this.kn ? 'ಈಗ ನಿಲ್ಲಿ.' : this.en ? 'Please wait for now.' : 'अभी थोड़ा रुकिए।');
       this.say(
         this.kn
           ? `ನಾನು ${this.p.contacts.family.name} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.`

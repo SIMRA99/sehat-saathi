@@ -400,4 +400,22 @@ describe('Nurse-like AI phrasing, safety, memory, and persistence', () => {
     const today = dateKey(real);
     expect(db2.get('dose').find((d) => d.id === `${today}:bp:09:00`)?.status).toBe('taken');
   });
+
+  it('answers a sugar reading with a fixed line, never an AI-worded one', async () => {
+    const seen: string[] = [];
+    const t = setupNurse(async (req) => {
+      if (req.phrase?.action) seen.push(req.phrase.action);
+      // What a model tends to say once it is given the number: a judgement on the reading.
+      return { status: 'ok', reply: 'अच्छा है, अम्मा। शुगर ठीक है, आप आराम से बैठें।' };
+    });
+    t.hear('chakkar aa raha hai');
+    await flush();
+    const before = t.spoken.length;
+    t.hear('110');
+    await flush();
+
+    expect(t.spoken.slice(before)).toEqual(['ठीक है, अम्मा। मैं थोड़ी देर में फिर पूछूंगी।']);
+    expect(seen).not.toContain('care_sugar_ok');
+    expect(t.spoken.join(' ')).not.toContain('शुगर ठीक है');
+  });
 });

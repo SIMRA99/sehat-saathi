@@ -21,7 +21,7 @@ export interface SpeakerDeps {
 export const splitSentences = (text: string): string[] => (text.match(/[^.?!।॥]+[.?!।॥]*/g) ?? [text]).map((s) => s.trim()).filter(Boolean);
 
 /** How long after the last word we still treat the mic input as a possible echo. */
-const ECHO_TAIL_MS = 900;
+const ECHO_TAIL_MS = 600;
 export const TTS_TIMEOUT_MS = 6_000;
 /** Emergency lines fall back to the browser voice sooner: they must not wait. */
 export const PRIORITY_TTS_TIMEOUT_MS = 3_000;
@@ -115,14 +115,74 @@ export class Speaker {
       this.browserTurn = false;
     }
     this.turnText += ` ${text}`;
-    for (const sentence of splitSentences(text)) this.queue.push({ ...opts, text: sentence });
+    const items = splitSentences(text).map((sentence) => ({ ...opts, text: sentence }));
+    this.queue.push(...items);
+    // Fetch every sentence's audio now, in parallel, so there is no gap between sentences.
+    if (this.serverTts && this.fetchImpl && !this.browserTurn) for (const it of items) void this.fetchTts(it);
     if (!this.speaking) this.next();
+  }
+
+  /** Server TTS audio per (language, pace, text): shared by prefetch and playback, and kept so repeated lines play instantly. */
+  private ttsCache = new Map<string, Promise<Blob | null>>();
+  /** In-flight downloads, so a barge-in can cancel the ones for sentences it drops. */
+  private ttsInFlight = new Map<string, AbortController>();
+
+  private ttsKeyOf(item: Item): string {
+    const lang = item.lang ?? 'hi-IN';
+    const ttsText = (lang === 'hi-IN' ? toDevanagari(item.text) : item.text).trim().slice(0, MAX_TTS_TEXT);
+    return `${lang}|${item.slow ? 1 : 0}|${ttsText}`;
+  }
+
+  private fetchTts(item: Item): Promise<Blob | null> | null {
+    const lang = item.lang ?? 'hi-IN';
+    const ttsText = (lang === 'hi-IN' ? toDevanagari(item.text) : item.text).trim().slice(0, MAX_TTS_TEXT);
+    const fetchImpl = this.fetchImpl;
+    if (!ttsText || !fetchImpl) return null;
+    const key = `${lang}|${item.slow ? 1 : 0}|${ttsText}`;
+    const cached = this.ttsCache.get(key);
+    if (cached) return cached;
+    const ctrl = new AbortController();
+    this.ttsInFlight.set(key, ctrl);
+    const timer = setTimeout(() => ctrl.abort(), this.ttsTimeoutMs);
+    const pending = (async () => {
+      try {
+        const res = await fetchImpl('/api/tts', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text: ttsText, lang, slow: !!item.slow }),
+          signal: ctrl.signal,
+        });
+        if (!res.ok) return null;
+        const b = await res.blob();
+        return b && b.size > 0 ? b : null;
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+        this.ttsInFlight.delete(key);
+      }
+    })();
+    this.ttsCache.set(key, pending);
+    void pending.then((b) => { if (!b) this.ttsCache.delete(key); });
+    if (this.ttsCache.size > 80) {
+      const oldest = this.ttsCache.keys().next().value;
+      if (oldest !== undefined) this.ttsCache.delete(oldest);
+    }
+    return pending;
   }
 
   /** Barge-in: drop everything except priority speech. */
   cancel(force = false): void {
     if (!force && this.current?.priority) return;
-    this.queue = force ? [] : this.queue.filter((i) => i.priority);
+    const dropping = this.current && (force || !this.current.priority) ? [this.current] : [];
+    this.queue = force ? [] : this.queue.filter((i) => i.priority || (dropping.push(i), false));
+    const keep = new Set([...this.queue, ...(this.current?.priority && !force ? [this.current] : [])].map((i) => this.ttsKeyOf(i)));
+    for (const it of dropping) {
+      const k = this.ttsKeyOf(it);
+      if (keep.has(k)) continue;
+      this.ttsInFlight.get(k)?.abort();
+      this.ttsCache.delete(k);
+    }
     this.generation++;
     clearTimeout(this.watchdog);
     this.abortActive();
@@ -167,33 +227,21 @@ export class Speaker {
   }
 
   private async speakServer(item: Item, generation: number, done: () => void): Promise<void> {
-    const lang = item.lang ?? 'hi-IN';
-    const ttsText = (lang === 'hi-IN' ? toDevanagari(item.text) : item.text).trim().slice(0, MAX_TTS_TEXT);
-    if (!ttsText || !this.fetchImpl) {
+    const pending = this.fetchTts(item);
+    if (!pending) {
       this.speakBrowser(item, done);
       return;
     }
 
     const abort = new AbortController();
     this.activeAbort = abort;
-    const timer = setTimeout(() => abort.abort(), item.priority ? Math.min(this.ttsTimeoutMs, PRIORITY_TTS_TIMEOUT_MS) : this.ttsTimeoutMs);
-    let blob: Blob | null = null;
-    try {
-      const res = await this.fetchImpl('/api/tts', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text: ttsText, lang, slow: !!item.slow }),
-        signal: abort.signal,
-      });
-      if (res.ok) {
-        const b = await res.blob();
-        if (b && b.size > 0) blob = b;
-      }
-    } catch {
-      blob = null;
-    } finally {
-      clearTimeout(timer);
-    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const giveUp = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), item.priority ? Math.min(this.ttsTimeoutMs, PRIORITY_TTS_TIMEOUT_MS) : this.ttsTimeoutMs);
+      abort.signal.addEventListener('abort', () => resolve(null));
+    });
+    const blob = await Promise.race([pending, giveUp]);
+    clearTimeout(timer);
 
     if (generation !== this.generation) return;
     if (!blob) {

@@ -111,6 +111,20 @@ export function extractPurpose(norm: string): 'sugar' | 'bp' | 'heart' | undefin
   return undefined;
 }
 
+/**
+ * "na"/"ना" is often a tag word, not a "no": "haan na", "le li na", "ले ली ना".
+ * Drop it when the same reply also says yes or uses a past-tense "taken" phrase.
+ * A real negative ("nahi", "nahi li") is untouched, so it still wins.
+ */
+export function dropTagNa(norm: string): string {
+  const toks = norm.split(' ');
+  if (!toks.includes('na')) return norm;
+  const affirm = findPhrase(norm, TAKEN_PAST) || findPhrase(norm, ['haan', 'ji haan', 'yes', 'ji']);
+  if (!affirm || findPhrase(norm, NEGATED_TAKEN)) return norm;
+  const kept = toks.filter((t) => t !== 'na');
+  return kept.length ? kept.join(' ') : norm;
+}
+
 /** Longer phrases covering more of the utterance score higher. */
 function scoreOf(norm: string, phrase: string): number {
   const total = norm.split(' ').length;
@@ -121,7 +135,7 @@ function scoreOf(norm: string, phrase: string): number {
 
 /** Reflex/Habit matcher for replies to a dose reminder. Order matters: negations come before "taken". */
 export function matchIntent(text: string): IntentResult {
-  const norm = normalize(text);
+  const norm = dropTagNa(normalize(text));
   const result = (intent: Intent, phrase: string, extra: Partial<IntentResult> = {}): IntentResult =>
     ({ intent, score: scoreOf(norm, phrase), extracted: {}, ...extra });
   let hit: string | undefined;
@@ -155,7 +169,7 @@ export function matchIntent(text: string): IntentResult {
 
 /** Yes/no for confirmation questions. "No" wins whenever both appear. */
 export function parseYesNo(text: string): 'yes' | 'no' | null {
-  const norm = normalize(text);
+  const norm = dropTagNa(normalize(text));
   if (findPhrase(norm, ['nahi', 'no', 'na', 'galat', 'not', 'ಇಲ್ಲ', 'ಅಲ್ಲ', 'ಬೇಡ', 'ತಪ್ಪು', 'illa', 'alla', 'beda', 'tappu'])) return 'no';
   if (findPhrase(norm, UNSURE)) return null;
   if (findPhrase(norm, [

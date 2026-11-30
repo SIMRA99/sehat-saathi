@@ -2,7 +2,7 @@ import { monthlyReport, PART_LABEL, reportText, type MonthlyReport, type Rate } 
 import { symptomLabel } from '../logic/escalation';
 import { atTime } from '../logic/time';
 import type { App } from '../useSaathi';
-import { Section, WhatsAppButton } from './shared';
+import { pronouns, Section, WhatsAppButton } from './shared';
 
 const day = (date: string, opts: Intl.DateTimeFormatOptions) => new Date(atTime(date, '12:00')).toLocaleDateString('en-IN', opts);
 const time12 = (t: string) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
@@ -69,7 +69,7 @@ export default function Report({ app }: { app: App }) {
             {r.routines.map((x) => (
               <li key={x.label}><div><strong>{x.label}</strong> around {time12(x.value)}{x.from && <span className="changed"> · moved from {time12(x.from)}</span>}</div><span className="muted">{Math.round(x.confidence * 100)}% sure</span></li>
             ))}
-            {r.names.map((n) => <li key={n.medicine}><div><strong>{n.medicine}</strong> medicine: she calls it “{n.name}”</div></li>)}
+            {r.names.map((n) => <li key={n.medicine}><div><strong>{n.medicine}</strong> medicine: {pronouns(p.elder).she} calls it “{n.name}”</div></li>)}
             {!r.routines.length && !r.names.length && <li><span className="muted">Nothing learned yet.</span></li>}
           </ul>
         </Section>

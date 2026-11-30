@@ -2,17 +2,24 @@ services:
   app:
     build: .
     ports:
-      - "127.0.0.1:3000:3000"
+      - "3000:3000"
     environment:
+      # Inside the container these are fixed; PORT, HOST and STT_URL in .env only apply when running without Docker.
       - PORT=3000
-      - HOST=${HOST:-0.0.0.0}
-      - STT_URL=${STT_URL:-http://stt:8765}
+      - HOST=0.0.0.0
+      - STT_URL=http://stt:8765
       - SARVAM_API_KEY=${SARVAM_API_KEY:-}
       - LLM_PROVIDER=${LLM_PROVIDER:-none}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-}
       - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT:-}
       - AZURE_OPENAI_API_VERSION=${AZURE_OPENAI_API_VERSION:-}
+      - DAILY_LIMIT_CHAT=${DAILY_LIMIT_CHAT:-2000}
+      - DAILY_LIMIT_TTS=${DAILY_LIMIT_TTS:-3000}
+      - DAILY_LIMIT_STT=${DAILY_LIMIT_STT:-2000}
+      - DAILY_LIMIT_PHOTO=${DAILY_LIMIT_PHOTO:-100}
+      - DEMO_PASSCODE=${DEMO_PASSCODE:-}
+      - TRUST_PROXY=${TRUST_PROXY:-}
 
   # Optional local Whisper speech-to-text: docker compose --profile whisper up --build
   # Download a model first: .\stt\download-model.ps1 [small|turbo|medium]

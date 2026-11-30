@@ -29,7 +29,9 @@ export interface CallDose {
   /** what she promised in an earlier turn (e.g. "5 minute baad lungi"), so follow-ups can refer back */
   promised?: { kind: 'callback' | 'follow_up'; minutes?: number; at?: number; said?: string };
 }
-export interface CallContext { elder: string; familyName: string; canTakePhotos: boolean; medicines: Medicine[]; now: number; language?: Elder['language'] }
+export interface CallContext { elder: string; familyName: string; canTakePhotos: boolean; medicines: Medicine[]; now: number; language?: Elder['language']; gender?: Elder['gender'] }
+/** Hindi verbs addressed to the elder agree with their gender (Saathi's own voice stays feminine). */
+const willTakeHi = (g?: Elder['gender']) => (g === 'male' ? 'लेंगे' : 'लेंगी');
 export interface Call {
   state: CallState; doses: CallDose[]; index: number; unclear: number; silences: number;
   /** we've established the dose is not yet taken, so "haan" now means "I'll take it" */
@@ -90,7 +92,7 @@ const unitKn = (u: CallDose['unit'], plural = false) =>
   u === 'goli' ? (plural ? 'ಮಾತ್ರೆಗಳು' : 'ಮಾತ್ರೆ') : (plural ? 'ಕ್ಯಾಪ್ಸೂಲ್‌ಗಳು' : 'ಕ್ಯಾಪ್ಸೂಲ್');
 const taken = (d: CallDose) => (d.unit === 'capsule' ? 'ले लिया' : 'ले ली');
 const shortAsk = (d: CallDose, lang: Elder['language'] = 'hi-IN') =>
-  lang === 'kn-IN' ? 'ತೆಗೆದುಕೊಂಡಿರಾ?' : lang === 'en-IN' ? 'Have you taken it?' : d.unit === 'capsule' ? 'ले लिया?' : 'ले ली?';
+  lang === 'kn-IN' ? 'ತೆಗೆದುಕೊಂಡಿರಾ?' : lang === 'en-IN' ? 'Have you taken it?' : d.unit === 'capsule' ? 'ले लिया आपने?' : 'ले ली आपने?';
 const dawaiName = (d: CallDose, lang: Elder['language'] = 'hi-IN') => {
   if (lang === 'kn-IN') return /ಮೇಲಿನ|ಮುಂಚಿನ/.test(d.name) || !d.anchorPhrase ? d.name : `${d.anchorPhrase} ${d.name}`;
   if (lang === 'en-IN') return d.anchorPhrase ? `${d.anchorPhrase} ${d.name}` : d.name;
@@ -104,7 +106,7 @@ export const describePill = (m: Medicine, name = m.description, lang: Elder['lan
       ? `The ${PURPOSE_LABEL_EN[m.purpose] ?? m.name} ${m.unit === 'capsule' ? 'capsule' : 'tablet'} is ${name}.`
       : `${PURPOSE_LABEL_HI[m.purpose] ?? toDevanagari(m.name)} की दवाई ${toDevanagari(name)} है।`;
 
-function askDosePrompt(d: CallDose, elder: string, lang: Elder['language'], initial: boolean): string {
+function askDosePrompt(d: CallDose, elder: string, lang: Elder['language'], initial: boolean, gender?: Elder['gender']): string {
   const kn = lang === 'kn-IN';
   const en = lang === 'en-IN';
   const name = dawaiName(d, lang);
@@ -121,18 +123,18 @@ function askDosePrompt(d: CallDose, elder: string, lang: Elder['language'], init
     }
     const when = minutes === 30 ? 'आधे घंटे बाद' : minutes === 60 ? 'एक घंटे बाद' : minutes ? `${minutes} मिनट बाद` : 'बाद में';
     const pillPhrase = /(?:गोली|कैप्सूल|दवाई|दवा)$/.test(name) ? name : `${name} की दवाई`;
-    return `${elder}, आपने कहा था ${when} ${pillPhrase} लेंगी। क्या अब ${taken(d)}?`;
+    return `${elder}, आपने कहा था ${when} ${pillPhrase} ${willTakeHi(gender)}। क्या अब ${taken(d)}?`;
   }
 
   if (d.followUp) {
     if (kn) return `${elder}, ನೀವು ${name} ಈಗ ತೆಗೆದುಕೊಳ್ಳುತ್ತೇನೆ ಎಂದು ಹೇಳಿದ್ದೀರಿ. ತೆಗೆದುಕೊಂಡಿರಾ?`;
     if (en) return `${elder}, you said you would take ${name} now. Have you taken it?`;
-    return `${elder}, आपने कहा था कि आप ${name} अभी लेंगी। क्या आपने ${taken(d)}?`;
+    return `${elder}, आपने कहा था कि आप ${name} अभी ${willTakeHi(gender)}। क्या आपने ${taken(d)}?`;
   }
 
   if (kn) return initial ? `${elder}, ${name} ಸಮಯವಾಗಿದೆ. ${shortAsk(d, lang)}` : `ಈಗ ${name} ಸಮಯ. ${shortAsk(d, lang)}`;
   if (en) return initial ? `${elder}, it is time for your ${name}. ${shortAsk(d, lang)}` : `Now it is time for your ${name}. ${shortAsk(d, lang)}`;
-  return initial ? `${elder}, ${name} का समय हो गया। ${shortAsk(d, lang)}` : `अब ${name} का समय है। ${shortAsk(d, lang)}`;
+  return initial ? `${name} का समय हो गया है। ${shortAsk(d, lang)}` : `अब ${name} का समय है। ${shortAsk(d, lang)}`;
 }
 
 export function transition(call: Call, event: CallEvent, ctx: CallContext): { call: Call; effects: CallEffect[] } {
@@ -158,7 +160,7 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
       return;
     }
     Object.assign(c, { unclear: 0, silences: 0, notTaken: false, boxChecked: false });
-    ask('WAIT_REPLY', askDosePrompt(dose(), elder, lang, false));
+    ask('WAIT_REPLY', askDosePrompt(dose(), elder, lang, false, ctx.gender));
   };
 
   const markTaken = () => {
@@ -178,7 +180,7 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
 
   const later = (minutes = DEFAULT_CALLBACK_MIN) => {
     if (dose().callbacks >= MAX_CALLBACKS) {
-      say(kn ? 'ಎರಡು ಬಾರಿ ನೆನಪಿಸಿದ್ದೇನೆ.' : en ? 'I have reminded you twice already.' : 'दो बार याद दिला चुकी हूँ।');
+      say(kn ? 'ಎರಡು ಬಾರಿ ನೆನಪಿಸಿದ್ದೇನೆ.' : en ? 'I have reminded you twice already.' : 'आज यह दवाई दो बार टल चुकी है।');
       say(kn ? `ನಾನು ${ctx.familyName} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ.` : en ? `I will let ${ctx.familyName} know.` : `मैं ${ctx.familyName} को बता देती हूँ।`);
       log('missed', 'Postponed more than twice');
       alert('missed');
@@ -198,7 +200,7 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
   const unsure = () => {
     log('unsure');
     effects.push({ type: 'consult', doseId: dose().doseId, reason: 'unsure' });
-    say(kn ? 'ಪರವಾಗಿಲ್ಲ. ಈಗ ನಿಲ್ಲಿ.' : en ? 'No problem. Please wait for now.' : 'कोई बात नहीं। अभी रुक जाइए।');
+    say(kn ? 'ಪರವಾಗಿಲ್ಲ. ಈಗ ನಿಲ್ಲಿ.' : en ? 'No problem. Please wait for now.' : 'कोई बात नहीं। अभी थोड़ा रुकिए।');
     say(kn ? `ನಾನು ${ctx.familyName} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.` : en ? `I will ask ${ctx.familyName} and let you know.` : `मैं ${ctx.familyName} से पूछ कर आपको बताती हूँ।`);
     next('UNSURE');
   };
@@ -210,7 +212,7 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
   const remindNow = (line: string) => {
     const d = dose();
     if (ctx.now > d.deadline) {
-      say(kn ? 'ನಿಲ್ಲಿ.' : en ? 'Please wait.' : 'रुक जाइए।');
+      say(kn ? 'ನಿಲ್ಲಿ.' : en ? 'Please wait.' : 'अभी थोड़ा रुकिए।');
       say(kn ? `ಇದರ ಸಮಯ ಮೀರಿದೆ, ಆದ್ದರಿಂದ ನಾನು ${ctx.familyName} ಅವರನ್ನು ಕೇಳಿ ಹೇಳುತ್ತೇನೆ.` : en ? `The window for this dose has passed, so I will ask ${ctx.familyName} and let you know.` : `इसका समय निकल गया है, इसलिए मैं ${ctx.familyName} से पूछ कर बताती हूँ।`);
       log('missed', `Not taken by ${new Date(d.deadline).toTimeString().slice(0, 5)}; family asked`);
       effects.push({ type: 'consult', doseId: d.doseId, reason: 'late' });
@@ -218,7 +220,7 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
       return;
     }
     if (d.followUps >= MAX_FOLLOW_UPS) {
-      say(kn ? `ನಾನು ${d.followUps + 1} ಬಾರಿ ನೆನಪಿಸಿದ್ದೇನೆ.` : en ? `I have reminded you ${d.followUps + 1} times.` : `मैंने ${d.followUps + 1} बार याद दिलाया।`);
+      say(kn ? `ನಾನು ${d.followUps + 1} ಬಾರಿ ನೆನಪಿಸಿದ್ದೇನೆ.` : en ? `I have reminded you ${d.followUps + 1} times.` : 'आज यह दवाई अभी तक नहीं हो पाई है।');
       say(kn ? `ನಾನು ${ctx.familyName} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ.` : en ? `I will let ${ctx.familyName} know.` : `मैं ${ctx.familyName} को बता देती हूँ।`);
       log('missed', `Not taken after ${d.followUps + 1} reminders`);
       alert('missed');
@@ -236,7 +238,7 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
     c.unclear++;
     if (c.unclear === 1) say(kn ? 'ಕೇಳಿಸಲಿಲ್ಲ, ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ?' : en ? "I couldn't hear you, could you say that again?" : 'सुनाई नहीं दिया, फिर से बोलिए?');
     else if (c.unclear === 2) {
-      say(kn ? 'ಟಿವಿ ಸ್ವಲ್ಪ ಕಡಿಮೆ ಮಾಡಿ.' : en ? 'Please lower the TV volume a little.' : 'टीवी थोड़ा धीरे कर दीजिए।');
+      say(kn ? 'ಟಿವಿ ಸ್ವಲ್ಪ ಕಡಿಮೆ ಮಾಡಿ.' : en ? 'Please lower the TV volume a little.' : 'शायद आस-पास थोड़ा शोर है। मैं फिर से धीरे बोलती हूँ।');
       say(c.lastLine, true);
     } else {
       log('unclear');
@@ -251,7 +253,7 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
     c.state = 'GREETING';
     say(kn ? `ನಮಸ್ಕಾರ ${elder}.` : en ? `Namaste ${elder}.` : `नमस्ते ${elder}।`);
     c.state = 'ASK';
-    ask('WAIT_REPLY', askDosePrompt(dose(), elder, lang, true));
+    ask('WAIT_REPLY', askDosePrompt(dose(), elder, lang, true, ctx.gender));
     return { call: c, effects };
   }
   if (c.state === 'RINGING' || FINAL_STATES.includes(c.state)) return { call: c, effects };
@@ -329,7 +331,7 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
           ? `ಪರವಾಗಿಲ್ಲ. ನಿಮ್ಮ ಮಾತ್ರೆ ಪೆಟ್ಟಿಗೆ ನೋಡಿ. ಇವತ್ತಿನ ${PART_KN[dose().partOfDay] ?? ''} ${unitKn(dose().unit)} ಇನ್ನೂ ಇದೆಯಾ?`
           : en
             ? `No problem. Please check your medicine box. Is today's ${PART_EN[dose().partOfDay] ?? ''} ${unitEn(dose().unit)} still there?`
-            : `कोई बात नहीं। अपना दवाई का डिब्बा देखिए। आज ${PART_HI[dose().partOfDay] ?? ''} वाली ${unitHi(dose().unit)} है?`,
+            : `कोई बात नहीं। अपना दवाई का डिब्बा देखिए। आज ${PART_HI[dose().partOfDay] ?? ''} वाली ${unitHi(dose().unit)} डिब्बे में अभी भी ${dose().unit === 'capsule' ? 'रखा' : 'रखी'} है?`,
       );
     }
   } else if (intent.intent === 'FORGOT') {
@@ -349,13 +351,13 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
         ? `ಹಾಗಾದರೆ ನೀವು ${unitKn(dose().unit)} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಿ, ಹೌದಾ?`
         : en
           ? `So you have taken the ${unitEn(dose().unit)}, right?`
-          : `तो आपने ${unitHi(dose().unit)} ${taken(dose())}, सही?`,
+          : `तो आपने ${unitHi(dose().unit)} ${taken(dose())} है ना?`,
     );
   } else if (c.notTaken && yesNo === 'yes') remindNow(kn ? 'ಸರಿ, ತೆಗೆದುಕೊಳ್ಳಿ.' : en ? 'Okay, please take it.' : 'ठीक है, ले लीजिए।');
   else if (intent.intent === 'NOT_TAKEN') {
     // At a 10-minute check, "no" means remind again; at the first reminder, ask once whether she'll take it.
     if (c.notTaken || dose().followUp) remindNow(kn ? 'ಪರವಾಗಿಲ್ಲ. ಈಗ ತೆಗೆದುಕೊಳ್ಳಿ.' : en ? 'No problem. Please take it now.' : 'कोई बात नहीं। अभी ले लीजिए।');
-    else { c.notTaken = true; ask('WAIT_REPLY', kn ? 'ಪರವಾಗಿಲ್ಲ. ಈಗ ತೆಗೆದುಕೊಳ್ಳುತ್ತೀರಾ?' : en ? 'No problem. Will you take it now?' : 'कोई बात नहीं। अभी ले लेंगी?'); }
+    else { c.notTaken = true; ask('WAIT_REPLY', kn ? 'ಪರವಾಗಿಲ್ಲ. ಈಗ ತೆಗೆದುಕೊಳ್ಳುತ್ತೀರಾ?' : en ? 'No problem. Will you take it now?' : `कोई बात नहीं। अभी ले ${willTakeHi(ctx.gender)}?`); }
   } else {
     effects.push({ type: 'deliberate', text });
     c.unclear++;

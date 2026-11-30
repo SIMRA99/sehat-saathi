@@ -10,19 +10,25 @@ const WAKE_ALIASES: Record<string, string[]> = {
 };
 
 /**
+ * What speech-to-text tends to hear when the wake word is the first thing said
+ * ("साथी" comes back as "साथ ही" or "साखी"). These are ordinary words too, so they
+ * only count at the very start of what was said.
+ */
+const LEADING_MISHEARINGS: Record<string, string[]> = {
+  saathi: ['sath hi', 'saath hi', 'sakhi', 'sati', 'saati'],
+};
+
+/**
  * Returns the utterance without the wake word, or null if no wake word was said.
  * `wakeWords` is a comma-separated list, e.g. "saathi, beta".
  */
 export function stripWakeWord(text: string, wakeWords = 'saathi'): string | null {
   const norm = normalize(text);
-  const candidates = wakeWords
-    .split(',')
-    .map(normalize)
-    .filter(Boolean)
-    .flatMap((w) => [w, ...(WAKE_ALIASES[w] ?? [])]);
-  const wake = candidates.find((w) => hasPhrase(norm, w));
-  if (!wake) return null;
-  return ` ${norm} `.replace(` ${wake} `, ' ').trim();
+  const words = wakeWords.split(',').map(normalize).filter(Boolean);
+  const wake = words.flatMap((w) => [w, ...(WAKE_ALIASES[w] ?? [])]).find((w) => hasPhrase(norm, w));
+  if (wake) return ` ${norm} `.replace(` ${wake} `, ' ').trim();
+  const misheard = words.flatMap((w) => LEADING_MISHEARINGS[w] ?? []).find((w) => norm === w || norm.startsWith(`${w} `));
+  return misheard ? norm.slice(misheard.length).trim() : null;
 }
 
 /** What the loop needs from the app's brain. */

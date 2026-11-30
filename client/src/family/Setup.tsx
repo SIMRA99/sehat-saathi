@@ -10,7 +10,7 @@ export default function Setup({ app }: { app: App }) {
   const version = app.db.history('protected_item').at(-1)!;
   const [formKey, setFormKey] = useState(0);
   return (
-    <details className="card setup">
+    <details className="card setup" id="setup">
       <summary><h2>Edit details</h2> <span className="muted">their health, medicines, trusted people and safety plan</span></summary>
       <SetupForm key={formKey} extVersion={version.version} app={app} onDiscard={() => setFormKey(formKey + 1)} />
     </details>

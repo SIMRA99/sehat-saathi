@@ -10,7 +10,7 @@ import {
   SARVAM_TTS_MODEL,
   sanitizeTtsRequest,
 } from './sarvam';
-import { createRateLimiter, sameOriginOnly } from './security';
+import { createDailyCap, createDemoPasscodeGate, createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 export interface CreateAppOptions {
   env?: Record<string, string | undefined>;
@@ -31,11 +31,22 @@ export function createApp(opts: CreateAppOptions = {}) {
 
   const app = express();
   app.disable('x-powered-by');
+  // Behind a hosting proxy (e.g. Render), trust one hop so per-IP rate limits see real client IPs.
+  if (env.TRUST_PROXY?.trim() === '1') app.set('trust proxy', 1);
 
   const ttsLimit = createRateLimiter({ max: 40, now });
   const sttLimit = createRateLimiter({ max: 30, now });
   const chatLimit = createRateLimiter({ max: 40, now });
   const photoLimit = createRateLimiter({ max: 10, now });
+
+  // Global daily caps so a public link cannot spend unlimited AI / Sarvam credit.
+  const chatCap = createDailyCap({ max: readLimit(env.DAILY_LIMIT_CHAT, 2000), now });
+  const ttsCap = createDailyCap({ max: readLimit(env.DAILY_LIMIT_TTS, 3000), now });
+  const sttCap = createDailyCap({ max: readLimit(env.DAILY_LIMIT_STT, 2000), now });
+  const photoCap = createDailyCap({ max: readLimit(env.DAILY_LIMIT_PHOTO, 100), now });
+
+  // Optional passcode for public demos (no-op when DEMO_PASSCODE is unset).
+  app.use('/api', createDemoPasscodeGate(env.DEMO_PASSCODE));
 
   /** Is local Whisper up? Checked at most every 10 seconds. */
   let stt = { status: 'off' as 'ok' | 'off', model: '', checked: 0 };
@@ -70,7 +81,7 @@ export function createApp(opts: CreateAppOptions = {}) {
     });
   });
 
-  app.post('/api/tts', sameOriginOnly, ttsLimit, express.json({ limit: '16kb' }), async (req, res) => {
+  app.post('/api/tts', sameOriginOnly, ttsLimit, ttsCap, express.json({ limit: '16kb' }), async (req, res) => {
     if (!sarvamKey) return void res.status(503).json({ status: 'tts_off' });
     const ttsReq = sanitizeTtsRequest(req.body);
     if (!ttsReq) return void res.status(400).json({ status: 'error' });
@@ -80,7 +91,7 @@ export function createApp(opts: CreateAppOptions = {}) {
   });
 
   // One spoken clip as WAV -> text, via Sarvam STT when configured, else local Whisper.
-  app.post('/api/stt', sameOriginOnly, sttLimit, express.raw({ type: ['audio/wav', 'audio/x-wav', 'application/octet-stream'], limit: '8mb' }), async (req, res) => {
+  app.post('/api/stt', sameOriginOnly, sttLimit, sttCap, express.raw({ type: ['audio/wav', 'audio/x-wav', 'application/octet-stream'], limit: '8mb' }), async (req, res) => {
     const lang = normalizeSttLang(req.query.lang);
     if (!Buffer.isBuffer(req.body) || !req.body.length) return void res.status(400).json({ status: 'error' });
     if (sarvamKey) {
@@ -102,7 +113,7 @@ export function createApp(opts: CreateAppOptions = {}) {
     }
   });
 
-  app.post('/api/read-photo', sameOriginOnly, photoLimit, express.json({ limit: '4mb' }), async (req, res) => {
+  app.post('/api/read-photo', sameOriginOnly, photoLimit, photoCap, express.json({ limit: '4mb' }), async (req, res) => {
     if (!llm) return void res.json({ status: 'key_not_set' });
     const photo = sanitizePhotoRequest(req.body);
     if (!photo) return void res.status(400).json({ status: 'error' });
@@ -110,7 +121,7 @@ export function createApp(opts: CreateAppOptions = {}) {
     res.json(extracted ? { status: 'ok', extracted } : { status: 'error' });
   });
 
-  app.post('/api/chat', sameOriginOnly, chatLimit, express.json({ limit: '48kb' }), async (req, res) => {
+  app.post('/api/chat', sameOriginOnly, chatLimit, chatCap, express.json({ limit: '48kb' }), async (req, res) => {
     if (!llm) return void res.json({ status: 'key_not_set' });
     const context = sanitizeAgentRequest(req.body);
     if (!context) return void res.status(400).json({ status: 'error' });
