@@ -64,6 +64,8 @@ const FORGOT = [
 /** "Forgot whether" is not "forgot to": that is UNSURE. */
 const WHETHER = [
   'li ya nahi', 'liya ya nahi', 'ki nahi', 'or not', 'whether', 'if i took',
+  // Any doubt about having taken it must never lead to "take it now".
+  'ya nahi', 'ya na', 'thi ya', 'ki li', 'ki maine', 'li thi kya', 'li kya', 'kya li', 'if i have', 'if i had',
   'ತೆಗೆದುಕೊಂಡೆನೋ ಇಲ್ಲವೋ', 'ತಗೊಂಡೆನೋ ಇಲ್ಲವೋ', 'ತಗೊಂಡಿದ್ದೇನೋ ಇಲ್ಲವೋ', 'ಇಲ್ಲವೋ', 'ಹೌದೋ ಇಲ್ಲವೋ', 'ಅಥವಾ ಇಲ್ಲ', 'ತಿಂದೆನೋ ಇಲ್ಲವೋ',
 ];
 const OK = [

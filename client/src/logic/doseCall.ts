@@ -56,7 +56,7 @@ export type CallEffect =
   | { type: 'follow_up'; doseId: string; minutes: number }
   /** the family must decide: Saathi gives no instruction about this dose */
   | { type: 'consult'; doseId: string; reason: 'unsure' | 'late' }
-  | { type: 'incident'; doseId: string; kind: 'forgot' }
+  | { type: 'incident'; doseId: string; kind: 'forgot' | 'unsure' }
   | { type: 'end' };
 
 const ANCHORS_HI: Record<string, string> = {
@@ -325,6 +325,9 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
     if (c.boxChecked || dose().highRisk) unsure();
     else {
       c.boxChecked = true;
+      // The family hears about the doubt now, not only if the box check fails.
+      effects.push({ type: 'incident', doseId: dose().doseId, kind: 'unsure' });
+      say(kn ? `ನಾನು ${ctx.familyName} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : en ? `I am letting ${ctx.familyName} know.` : `मैं ${ctx.familyName} को बता रही हूँ।`);
       ask(
         'BOX_CHECK',
         kn

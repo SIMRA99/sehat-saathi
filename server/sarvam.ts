@@ -2,7 +2,7 @@
 export const SARVAM_TTS_URL = 'https://api.sarvam.ai/text-to-speech';
 export const SARVAM_STT_URL = 'https://api.sarvam.ai/speech-to-text';
 export const SARVAM_TTS_MODEL = 'bulbul:v3';
-export const SARVAM_TTS_SPEAKER = 'simran';
+export const SARVAM_TTS_SPEAKER = 'ritu';
 export const SARVAM_STT_MODEL = 'saaras:v4';
 export const TTS_TIMEOUT_MS = 6_000;
 export const STT_TIMEOUT_MS = 15_000;
@@ -70,7 +70,8 @@ export async function callSarvamTts(
         target_language_code: req.lang,
         model: SARVAM_TTS_MODEL,
         speaker: SARVAM_TTS_SPEAKER,
-        pace: req.slow ? 1.0 : 1.15,
+        pace: req.slow ? 0.95 : 1.05,
+        temperature: 0.8,
         output_audio_codec: 'wav',
       }),
       signal: AbortSignal.timeout(TTS_TIMEOUT_MS),

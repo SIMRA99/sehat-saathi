@@ -1085,6 +1085,10 @@ export class Saathi {
       case 'incident': {
         const d = this.db.get('dose').find((x) => x.id === e.doseId)!;
         const what = `${this.medName(d.medicineId)} (${d.slot})`;
+        if (e.kind === 'unsure') {
+          this.rec.alert('info', `${this.p.elder.addressAs} is not sure about the ${what} dose`, 'Saathi asked her to check the pill box and gave no instruction to take another.');
+          return;
+        }
         this.rec.episode('forgot', `Forgot to take ${what}`, { data: { medicineId: d.medicineId, doseId: d.id, said: this.lastHeard || undefined } });
         this.rec.alert('info', `${this.p.elder.addressAs} forgot the ${what} dose`, `She said she forgot. Saathi reminded her and will check again in ${FOLLOW_UP_MIN} minutes, if it is still inside the doctor's window. Otherwise you will be asked what to do.`);
         return;

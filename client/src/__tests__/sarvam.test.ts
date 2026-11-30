@@ -57,7 +57,7 @@ describe('server Sarvam TTS/STT and security', () => {
     const ttsBuf = await callSarvamTts('secret-sarvam-key-1', { text: 'नमस्ते अम्मा', lang: 'hi-IN', slow: false }, okFetch);
     expect(ttsBuf?.toString()).toBe('RIFFdemoWAVE');
     const ttsBody = JSON.parse(String(seen[0].init?.body)) as Record<string, unknown>;
-    expect(ttsBody).toMatchObject({ text: 'नमस्ते अम्मा', target_language_code: 'hi-IN', model: 'bulbul:v3', speaker: 'simran', output_audio_codec: 'wav' });
+    expect(ttsBody).toMatchObject({ text: 'नमस्ते अम्मा', target_language_code: 'hi-IN', model: 'bulbul:v3', speaker: 'ritu', output_audio_codec: 'wav' });
     expect((seen[0].init?.headers as Record<string, string>)['api-subscription-key']).toBe('secret-sarvam-key-1');
 
     const sttRes = await callSarvamStt('secret-sarvam-key-1', fakeWav, 'kn', okFetch);

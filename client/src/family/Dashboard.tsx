@@ -34,8 +34,9 @@ export default function Dashboard({ app }: { app: App }) {
     .map((m) => ({ name: m.name, left: stockLeft(m, stock.find((s) => s.medicineId === m.id), doses) }))
     .sort((a, b) => a.left - b.left)[0];
   // Decisions are shown above, with their own buttons.
-  const open = db.get('alert').filter((a) => !a.acknowledged && !a.title.startsWith('Decision needed')).reverse();
-  // Notes (such as an AI line a safety check stopped) are listed below but do not raise the red tile.
+  // AI lines stopped by a safety check stay in the decision log, not among the family's alerts.
+  const open = db.get('alert').filter((a) => !a.acknowledged && !a.title.startsWith('Decision needed') && a.title !== 'An AI reply was blocked').reverse();
+  // Notes are listed below but do not raise the red tile.
   const urgent = open.filter((a) => a.severity !== 'info');
   const notes = open.length - urgent.length;
   const [toast, showToast] = useToast();

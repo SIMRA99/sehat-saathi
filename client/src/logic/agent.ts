@@ -225,8 +225,10 @@ function runCallEvent(session: Session, ctx: AgentContext, event: CallEvent): { 
 }
 
 function execDoseStatus(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolOutcome {
-  const status = strArg(tc.args, 'status', 30);
+  let status = strArg(tc.args, 'status', 30);
   const doseId = strArg(tc.args, 'doseId', 80);
+  // If she doubts whether she took it, no model may turn that into "take it now".
+  if (status && matchIntent(ctx.heard).intent === 'UNSURE' && ['forgot', 'not_taken', 'taking_now', 'needs_confirm'].includes(status)) status = 'unsure';
   if (!status || !doseId) return { ok: false, detail: 'Missing doseId or status', checks: [] };
 
   if (session.previewCall) {
