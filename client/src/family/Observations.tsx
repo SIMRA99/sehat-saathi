@@ -30,7 +30,7 @@ export default function Observations({ app }: { app: App }) {
   );
 
   return (
-    <Section title="Today's observations">
+    <Section title="Today's observations" id="observations">
       <p className="muted">Live record of what {saathi.p.elder.addressAs} said, promised, and took today. Words only — no health interpretation.</p>
       {!items.length && <p className="muted">Nothing recorded yet today.</p>}
       <ul className="list observations-list">

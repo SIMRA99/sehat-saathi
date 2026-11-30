@@ -15,6 +15,8 @@ export default function App() {
   const app = useSaathi();
   const registered = app.saathi.p.activated;
   const [view, setView] = useState<View>(() => fromHash() ?? (registered ? 'agent' : 'home'));
+  // The "How Saathi decided" view on the elder screen is only offered while the demo panel is open.
+  const [demoOpen, setDemoOpen] = useState(false);
   useEffect(() => {
     const onHash = () => { const v = fromHash(); if (v) setView(v); };
     window.addEventListener('hashchange', onHash);
@@ -24,7 +26,8 @@ export default function App() {
 
   let shown = view;
   if (!registered && (view === 'agent' || view === 'family' || view === 'report')) shown = 'home';
-  if (registered && (view === 'home' || view === 'register')) shown = 'agent';
+  // Registered users can still open the welcome page from the menu, but not registration.
+  if (registered && view === 'register') shown = 'agent';
 
   const registerNew = () => {
     if (!window.confirm(`This clears everything about ${app.saathi.p.elder.name}, including their history, and starts a new registration. Continue?`)) return;
@@ -34,11 +37,11 @@ export default function App() {
 
   return (
     <>
-      {shown === 'home' && <Landing app={app} onRegister={() => go('register')} onDemo={() => { app.loadDemo(); go('agent'); }} />}
+      {shown === 'home' && <Landing app={app} onRegister={() => go('register')} onDemo={() => { app.loadDemo(); go('agent'); }} onOpen={() => go('agent')} />}
       {shown === 'register' && <Register app={app} onDone={() => go('agent')} onExit={() => go('home')} />}
-      {shown === 'agent' && <VoiceAgent app={app} onNavigate={(v) => (v === 'new' ? registerNew() : go(v))} />}
+      {shown === 'agent' && <VoiceAgent app={app} showBrain={demoOpen} onNavigate={(v) => (v === 'new' ? registerNew() : go(v))} />}
       {(shown === 'family' || shown === 'report') && <FamilyPage app={app} view={shown} onNavigate={go} />}
-      {registered && <DemoPanel app={app} />}
+      {registered && shown !== 'home' && <DemoPanel app={app} open={demoOpen} onOpenChange={setDemoOpen} />}
     </>
   );
 }

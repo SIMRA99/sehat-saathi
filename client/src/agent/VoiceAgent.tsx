@@ -8,7 +8,7 @@ import type { Decision } from '../store/types';
 import type { App } from '../useSaathi';
 
 export type OrbState = 'idle' | 'listening' | 'speaking' | 'thinking' | 'ringing' | 'emergency';
-type View = 'family' | 'report' | 'new';
+type View = 'home' | 'family' | 'report' | 'new';
 
 const LABEL: Record<OrbState, string> = {
   idle: 'Resting',
@@ -40,9 +40,10 @@ function activeParts(d: Decision | undefined, thinking: boolean): Set<string> {
   return on;
 }
 
-export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(view: View): void }) {
+export default function VoiceAgent({ app, onNavigate, showBrain = false }: { app: App; onNavigate(view: View): void; showBrain?: boolean }) {
   const { saathi, speaker, loop, db } = app;
   const [menu, setMenu] = useState(false);
+  const [brainOpen, setBrainOpen] = useState(false);
   const [typing, setTyping] = useState(false);
   const [text, setText] = useState('');
   const [photoError, setPhotoError] = useState('');
@@ -102,6 +103,7 @@ export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(v
               {open > 0 && <span className="badge inline">{open} to answer</span>}
             </button>
             <button onClick={() => onNavigate('report')}><span>Monthly report</span></button>
+            <button onClick={() => onNavigate('home')}><span>Home</span></button>
             <button onClick={() => onNavigate('new')}><span>Register someone new</span></button>
           </nav>
         )}
@@ -204,12 +206,32 @@ export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(v
           </form>
         )}
 
-        <section className="brain" aria-label="How Saathi decided">
-          <div className="brain-nodes">
-            {BRAIN.map((b) => <span key={b.key} className={`node ${lit.has(b.key) ? 'on' : ''} ${b.key}`} title={b.hint}><i />{b.label}</span>)}
+        {/* For demos and judges only: the elder screen stays calm unless the demo panel is open. */}
+        {showBrain && (
+          <div className="brain-wrap">
+            <button className="ghost brain-toggle" aria-expanded={brainOpen} aria-controls="brain-panel" onClick={() => setBrainOpen(!brainOpen)}>
+              {brainOpen ? 'Hide how Saathi decided' : 'How Saathi decided'}
+            </button>
+            {brainOpen && (
+              <section className="brain" id="brain-panel" aria-label="How Saathi decided">
+                <div className="brain-nodes">
+                  {BRAIN.map((b) => <span key={b.key} className={`node ${lit.has(b.key) ? 'on' : ''} ${b.key}`} title={b.hint}><i />{b.label}</span>)}
+                </div>
+                <p className="brain-why">{recent ? `${recent.intent.replace(/_/g, ' ').toLowerCase()} · ${recent.chosen}` : 'Waiting. Say “Saathi” or “beta” to talk.'}</p>
+                <div className="brain-pills">
+                  <p className="pill">
+                    {loop.recognizer.engine === 'sarvam'
+                      ? `Voice: Sarvam AI (${loop.recognizer.model || 'saaras:v4'})`
+                      : loop.recognizer.engine === 'whisper'
+                        ? `Voice: Whisper ${loop.recognizer.model} on this computer`
+                        : 'Voice: browser speech service (start local Whisper or add Sarvam key for any browser)'}
+                  </p>
+                  {saathi.aiStatus === 'key_not_set' && <p className="pill">Conversation and dose replies use scripted rules (no AI key set).</p>}
+                </div>
+              </section>
+            )}
           </div>
-          <p className="brain-why">{recent ? `${recent.intent.replace(/_/g, ' ').toLowerCase()} · ${recent.chosen}` : 'Waiting. Say “Saathi” or “beta” to talk.'}</p>
-        </section>
+        )}
 
         <div className="agent-hints">
           {loop.micStatus === 'blocked' && <p className="pill warn">Microphone blocked: allow it in the address bar, then tap Talk.</p>}
@@ -223,14 +245,6 @@ export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(v
             </p>
           )}
           {!loop.recognizer.supported && <p className="pill warn">This browser can’t use the microphone. Typing works here.</p>}
-          <p className="pill">
-            {loop.recognizer.engine === 'sarvam'
-              ? `Voice: Sarvam AI (${loop.recognizer.model || 'saaras:v4'})`
-              : loop.recognizer.engine === 'whisper'
-                ? `Voice: Whisper ${loop.recognizer.model} on this computer`
-                : 'Voice: browser speech service (start local Whisper or add Sarvam key for any browser)'}
-          </p>
-          {saathi.aiStatus === 'key_not_set' && <p className="pill">Conversation and dose replies use scripted rules (no AI key set).</p>}
         </div>
       </main>
     </div>

@@ -5,7 +5,7 @@ import { ANCHOR_LABEL } from '../logic/routine';
 import { dateKey } from '../logic/time';
 import type { App } from '../useSaathi';
 import type { Anchor, Belief } from '../store/types';
-import { Section } from './shared';
+import { Section, time12, useToast } from './shared';
 
 const SOURCE_LABEL: Record<string, string> = {
   registration: 'Registration',
@@ -28,15 +28,16 @@ export default function Learned({ app }: { app: App }) {
   ];
   const healthItems = healthMemoryItems(saathi.p);
   const day = saathi.learningDay;
+  const [toast, showToast] = useToast();
   const reminders = db.get('reminder').filter((r) => r.time !== r.slot);
 
   return (
-    <Section title="What Saathi has learned">
+    <Section title="What Saathi has learned" id="learned" fold>
       <p className="muted">{day <= LEARNING_DAYS ? `Learning phase, day ${day} of ${LEARNING_DAYS}: Saathi asks one short question after a dose call.` : 'Routines change only when 3 of the last 5 days agree. Saathi re-checks each item with them after 1, 3, 7, 14 and then every 30 days.'} Your edits count as corrections.</p>
       <ul className="list">
         {rows.map((r) => {
           const belief = beliefs.find((b) => b.key === r.key);
-          return <Row key={`${r.key}:${belief?.value ?? ''}`} label={r.label} type={r.type} fallback={r.fallback} belief={belief} onSave={(v) => saathi.correctBelief(r.key, v)} />;
+          return <Row key={`${r.key}:${belief?.value ?? ''}`} label={r.label} type={r.type} fallback={r.fallback} belief={belief} onSave={(v) => { saathi.correctBelief(r.key, v); showToast(`Saved: ${r.label}`); }} />;
         })}
       </ul>
       <h3>Health details in memory</h3>
@@ -70,9 +71,10 @@ export default function Learned({ app }: { app: App }) {
       {reminders.length > 0 && (
         <>
           <h3>Moved reminders</h3>
-          <ul className="moved-list">{reminders.map((r) => <li key={`${r.medicineId}${r.slot}${r.date ?? ''}`}>{saathi.medName(r.medicineId)}: {r.slot} → {r.time} ({r.date ?? 'every day'})</li>)}</ul>
+          <ul className="moved-list">{reminders.map((r) => <li key={`${r.medicineId}${r.slot}${r.date ?? ''}`}>{saathi.medName(r.medicineId)}: {time12(r.slot)} → {time12(r.time)} ({r.date ?? 'every day'})</li>)}</ul>
         </>
       )}
+      {toast}
     </Section>
   );
 }
