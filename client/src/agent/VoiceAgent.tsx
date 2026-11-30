@@ -10,13 +10,13 @@ import type { App } from '../useSaathi';
 export type OrbState = 'idle' | 'listening' | 'speaking' | 'thinking' | 'ringing' | 'emergency';
 type View = 'family' | 'report' | 'new';
 
-const LABEL: Record<OrbState, [string, string, string]> = {
-  idle: ['Aaram', 'Resting', 'ವಿಶ್ರಾಂತಿ'],
-  listening: ['Sun rahi hoon…', 'Listening…', 'ಕೇಳಿಸಿಕೊಳ್ಳುತ್ತಿದ್ದೇನೆ…'],
-  speaking: ['Bol rahi hoon', 'Speaking', 'ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ'],
-  thinking: ['Soch rahi hoon…', 'Thinking…', 'ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ…'],
-  ringing: ['Dawai ka samay', 'Medicine time', 'ಮಾತ್ರೆಯ ಸಮಯ'],
-  emergency: ['Madad aa rahi hai', 'Help is coming', 'ಸಹಾಯ ಬರುತ್ತಿದೆ'],
+const LABEL: Record<OrbState, string> = {
+  idle: 'Resting',
+  listening: 'Listening…',
+  speaking: 'Speaking',
+  thinking: 'Thinking…',
+  ringing: 'Medicine time',
+  emergency: 'Help is coming',
 };
 
 /** The parts of Saathi's brain, lit by the decision it made last. */
@@ -49,10 +49,9 @@ export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(v
   const p = saathi.p;
   const en = p.elder.language === 'en-IN';
   const kn = p.elder.language === 'kn-IN';
-  const labelIndex = en ? 1 : kn ? 2 : 0;
   const level = saathi.alertLevel;
   const orb: OrbState = level === 'emergency' ? 'emergency' : saathi.ringing ? 'ringing' : speaker.speaking ? 'speaking'
-    : saathi.thinking ? 'thinking' : app.voiceOn && (loop.micStatus === 'listening' || saathi.awaiting()) ? 'listening' : 'idle';
+    : saathi.thinking ? 'thinking' : app.voiceOn && (saathi.awaiting() || (loop.micStatus === 'listening' && (!!saathi.call || !!saathi.question || !!saathi.care.phase || saathi.inConversation))) ? 'listening' : 'idle';
   const busy = !!saathi.call || !!saathi.question || !!saathi.care.phase;
   const asking = saathi.call?.state === 'STOCK_ASK' && p.elder.canTakePhotos;
   const photos = db.get('photo');
@@ -74,6 +73,8 @@ export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(v
     ? (en ? `Medicine time, ${p.elder.addressAs}.` : kn ? `ಮಾತ್ರೆಯ ಸಮಯ, ${p.elder.addressAs}.` : `Dawai ka samay, ${p.elder.addressAs}.`)
     : saathi.lastLine || (kn ? `ನಮಸ್ಕಾರ ${p.elder.addressAs}.` : `Namaste ${p.elder.addressAs}.`);
   const orbClickable = !app.voiceOn || saathi.ringing;
+  // The mic can stay open for distress and the wake word while nothing else is going on.
+  const stateText = orb === 'idle' && app.voiceOn && loop.micStatus === 'listening' ? 'Say “Saathi” to talk' : LABEL[orb];
   const send = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
@@ -111,14 +112,14 @@ export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(v
       <main className="agent-center">
         <button
           className={`orb ${orb} ${orbClickable ? 'clickable' : ''}`}
-          aria-label={app.voiceOn ? LABEL[orb][1] : 'Start Saathi'}
+          aria-label={app.voiceOn ? LABEL[orb] : 'Start Saathi'}
           onClick={() => { if (!app.voiceOn) app.enableVoice(); else if (saathi.ringing) saathi.answer(); }}
         >
           <i /><i /><i /><span className="ripple" /><span className="ripple two" />
         </button>
         <p className={`orb-state ${orb}`}>
           <span className="state-dot" aria-hidden="true" />
-          {app.voiceOn || orb === 'ringing' || orb === 'emergency' ? LABEL[orb][labelIndex] : en ? 'Tap to start' : kn ? 'ಪ್ರಾರಂಭಿಸಲು ಒತ್ತಿರಿ' : 'Shuru karne ke liye dabaiye'}
+          {app.voiceOn || orb === 'ringing' || orb === 'emergency' ? stateText : 'Tap to start'}
         </p>
         <div className="caption-box">
           <p className={`caption ${line.length > 140 ? 'long' : ''}`} aria-live="polite">{line}</p>
@@ -139,7 +140,7 @@ export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(v
         {asking && (
           <>
             <label className="photo-ask">
-              <CameraIcon /> {en ? 'Photo of the strip' : kn ? 'ಮಾತ್ರೆ ಪಟ್ಟಿಯ ಫೋಟೋ' : 'Strip ki photo'}
+              <CameraIcon /> Photo of the strip
               <input
                 className="sr-only"
                 type="file"
@@ -160,11 +161,11 @@ export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(v
           {saathi.ringing ? (
             <>
               <button className="action-primary answer" aria-label="Answer" onClick={() => { app.enableVoice(); saathi.answer(); }}>
-                <PhoneIcon /><span>{en ? 'Answer' : kn ? 'ಉತ್ತರಿಸಿ' : 'Uthaiye'}</span>
+                <PhoneIcon /><span>Answer</span>
               </button>
               <div className="controls-secondary">
                 <button className="action-secondary end" aria-label="End" onClick={() => saathi.end()}>
-                  <CloseIcon /><span>{en ? 'Later' : kn ? 'ಆಮೇಲೆ' : 'Baad mein'}</span>
+                  <CloseIcon /><span>Later</span>
                 </button>
               </div>
             </>
@@ -175,14 +176,14 @@ export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(v
                 aria-label="Talk to Saathi"
                 onClick={() => { if (!app.voiceOn || loop.micStatus === 'blocked') app.enableVoice(); else saathi.answer(); }}
               >
-                <MicIcon /><span>{app.voiceOn ? (en ? 'Talk' : kn ? 'ಮಾತನಾಡಿ' : 'Baat karein') : (en ? 'Start' : kn ? 'ಪ್ರಾರಂಭಿಸಿ' : 'Shuru')}</span>
+                <MicIcon /><span>{app.voiceOn ? 'Talk' : 'Start'}</span>
               </button>
               <div className="controls-secondary">
                 <button className="action-secondary" aria-label="Type instead" aria-pressed={typing} onClick={() => setTyping(!typing)}>
-                  <KeyboardIcon /><span>{en ? 'Type' : kn ? 'ಟೈಪ್ ಮಾಡಿ' : 'Likhein'}</span>
+                  <KeyboardIcon /><span>Type</span>
                 </button>
-                <button className="action-secondary end" aria-label="End" disabled={!busy && !saathi.lastLine} onClick={() => saathi.end()}>
-                  <CloseIcon /><span>{en ? 'End' : kn ? 'ಮುಗಿಸಿ' : 'Band'}</span>
+                <button className="action-secondary end" aria-label="End" disabled={level === 'emergency' || (!busy && !saathi.lastLine)} onClick={() => saathi.end()}>
+                  <CloseIcon /><span>End</span>
                 </button>
               </div>
             </>
@@ -199,7 +200,7 @@ export default function VoiceAgent({ app, onNavigate }: { app: App; onNavigate(v
               onChange={(e) => { setText(e.target.value); loop.hold(!!e.target.value); }}
               onBlur={() => loop.hold(false)}
             />
-            <button className="primary" type="submit">{en ? 'Send' : kn ? 'ಕಳುಹಿಸಿ' : 'Bhejiye'}</button>
+            <button className="primary" type="submit">Send</button>
           </form>
         )}
 

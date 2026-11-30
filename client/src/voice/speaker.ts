@@ -284,7 +284,7 @@ export class Speaker {
     const u = new SpeechSynthesisUtterance(hindi ? toDevanagari(item.text) : item.text);
     if (voice) u.voice = voice;
     u.lang = voice?.lang ?? lang;
-    u.rate = item.slow ? 0.7 : 0.85;
+    u.rate = item.slow ? 0.85 : 1.0;
     u.pitch = 1;
     u.onend = done;
     u.onerror = done;

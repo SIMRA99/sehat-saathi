@@ -102,9 +102,18 @@ function history(p: ProtectedItem, today: string) {
   return { dose, episode, alert, consult };
 }
 
-export function seedTables(now = Date.now()): Tables {
-  const today = dateKey(now);
+/** The demo shown in the app: one medicine in the morning, one at night. */
+export function demoTables(now = Date.now()): Tables {
   const p = seedProtected();
+  p.medicines = p.medicines.filter((m) => m.id === 'bp' || m.id === 'heart');
+  const tables = seedTables(now, p);
+  // Enough stock that the demo calls don't also ask for a count.
+  tables.stock = p.medicines.map((m) => ({ medicineId: m.id, count: 20, seq: 0 }));
+  return tables;
+}
+
+export function seedTables(now = Date.now(), p: ProtectedItem = seedProtected()): Tables {
+  const today = dateKey(now);
   const { dose, episode, alert, consult } = history(p, today);
   const later = atTime(addDays(today, 3), '12:00');
   // Breakfast comes first: it is the belief that is re-checked first in chat.

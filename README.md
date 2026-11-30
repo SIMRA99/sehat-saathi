@@ -113,13 +113,13 @@ npm run build && npm start      # http://localhost:3000
 
 The app opens on a welcome page. **Register a parent** walks through four steps (about them, medicines, trusted people, and a short voice conversation where Saathi checks the details with them), and the progress is saved at every step. Once someone is registered, the app opens straight on the voice agent.
 
-**Try the demo** loads sample data instead: **Amma, 72**, Hindi speaker, with diabetes, BP and a heart stent, three medicines and two months of made-up history. The simulated clock starts at **8:45 am**. The menu (☰) opens the family dashboard and the monthly report.
+**Try the demo** loads sample data instead: **Amma, 72**, Hindi speaker, with diabetes, BP and a heart stent, two medicines (BP at 9:00 am, a heart capsule at 9:00 pm) and two months of made-up history. The simulated clock starts at **8:45 am**. The menu (☰) opens the family dashboard and the monthly report.
 
 How Saathi decides about doses: "theek hai" or "abhi leti hoon" means she will take it, so Saathi checks back 10 minutes later and reminds her again on "no", up to three times. "Bhool gayi" is logged and reported. Whenever she is unsure about a risky medicine, or a dose is past the doctor's window, Saathi gives no instruction and asks the family, then passes on their answer in their name. Health questions ("kya main paracetamol le sakti hoon?") are never answered by Saathi or the AI: they go to the family.
 
 1. Press the microphone to turn on voice. In the **Demo panel**, press **+15 min** (or **Trigger dose now**) so the 9:00 call rings.
-2. Press **Answer** and reply by voice, for example "haan, le li" then "haan". Both 9:00 medicines are asked one after the other. Try "baad mein", "yaad nahi" or "sugar wali kaunsi hai?".
-3. Outside a call, say "Saathi, sugar wali kaunsi hai?".
+2. Press **Answer** and reply by voice, for example "haan, le li" then "haan". Try "baad mein", "yaad nahi" or "BP wali kaunsi hai?".
+3. Outside a call, say "Saathi, BP wali kaunsi hai?".
 4. Say "chakkar aa raha hai" (no wake word needed), answer the sugar question with a number such as "110", then press **+15 min** for the check-back. Reply "abhi bhi waisa hi" to reach Watch, and press **+15 min** again without acknowledging to call the guardian. A low reading such as "65", or a second complaint within 6 hours, goes to Watch straight away.
 5. Say "seene mein dard" to see the Emergency flow. End it with **Mark resolved** on the Family tab.
 6. In the Demo panel, log **breakfast at 10:00** (reminder moves) and **dinner at 22:00** (the heart capsule needs approval). Try the two **Safety rules** buttons.

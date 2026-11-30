@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useState } from 'react';
 import { AGENT_TIMEOUT_MS, type LlmCall, type LlmResponse } from './logic/deliberate';
 import { Saathi } from './logic/engine';
 import { Db } from './store/db';
-import { blankTables, seedTables } from './store/seed';
+import { blankTables, demoTables } from './store/seed';
 import { ListeningLoop } from './voice/listeningLoop';
 import { Speaker } from './voice/speaker';
 import { playRing } from './voice/tone';
@@ -91,12 +91,12 @@ export function useSaathi() {
     }
     setVoiceOn(true);
   };
-  const replaceData = (tables: ReturnType<typeof seedTables>) => {
+  const replaceData = (tables: ReturnType<typeof demoTables>) => {
     app.saathi.forget();
     app.db.replaceAll(tables);
     bump();
   };
-  const loadDemo = () => replaceData(seedTables());
+  const loadDemo = () => replaceData(demoTables());
   const startFresh = () => replaceData(blankTables());
   return { ...app, voiceOn, enableVoice, version, loadDemo, startFresh };
 }

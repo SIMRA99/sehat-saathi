@@ -70,7 +70,7 @@ export async function callSarvamTts(
         target_language_code: req.lang,
         model: SARVAM_TTS_MODEL,
         speaker: SARVAM_TTS_SPEAKER,
-        pace: req.slow ? 0.85 : 0.95,
+        pace: req.slow ? 1.0 : 1.15,
         output_audio_codec: 'wav',
       }),
       signal: AbortSignal.timeout(TTS_TIMEOUT_MS),

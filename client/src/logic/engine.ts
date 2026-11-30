@@ -26,6 +26,8 @@ import { buildTodayContext } from './today';
 
 export const REPLY_TIMEOUT_MS = 8_000;
 const RING_TIMEOUT_MS = 30_000;
+const OKAY_WORDS = new Set(['thik', 'theek', 'teek', 'tik', 'hai', 'he', 'accha', 'achha', 'acha', 'ok', 'okay', 'ಸರಿ'].map((w) => normalize(w)));
+const CALLING_WORDS = new Set(['ji', 'haan', 'han', 'ha', 'haanji', 'yes', 'hello', 'namaste', 'suno', 'sun', 'suniye', 'bolo', 'boliye', 'are', 'arre', 'o', 'hey', 'ಹೇಳು', 'ಹೇಳಿ'].map((w) => normalize(w)));
 export const FALLBACK_LINE = 'मैं समझ नहीं पाई। क्या आप दवाई के बारे में पूछ रही हैं?';
 export const FALLBACK_LINE_EN = "I didn't quite catch that. Are you asking about your medicine?";
 export const FALLBACK_LINE_KN = 'ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ. ನೀವು ಮಾತ್ರೆಯ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಾ?';
@@ -935,6 +937,9 @@ export class Saathi {
     this.care.phase = null;
     this.question = null;
     this.followUpUntil = 0;
+    // Clear the screen so End visibly does something; any goodbye replaces it.
+    this.lastLine = '';
+    this.note = '';
     if (this.call) {
       const remaining = this.call.doses.slice(this.call.index).filter((d) => this.db.get('dose').find((x) => x.id === d.doseId)?.status === 'pending');
       // Ending after "le li" but before confirming must not lead to a second prompt.
@@ -1506,7 +1511,14 @@ export class Saathi {
       this.openConversation();
       this.newTurn();
       this.rec.transcript('amma', u.text, 'chat');
-      this.converse(afterWake ?? u.text);
+      // Just calling her ("ji beta", "haan Saathi") is not a question: invite them to speak, no AI.
+      // The same for a closing "thik hai beta": acknowledge it and leave it there.
+      const words = afterWake?.split(' ').filter(Boolean);
+      if (words?.every((w) => CALLING_WORDS.has(w) || OKAY_WORDS.has(w))) {
+        this.say(words.some((w) => OKAY_WORDS.has(w))
+          ? (this.kn ? `ಸರಿ ${this.elderSpoken}.` : this.en ? `Okay ${this.elderSpoken}.` : `ठीक है ${this.elderSpoken}।`)
+          : (this.kn ? `ಹೇಳಿ ${this.elderSpoken}.` : this.en ? `Yes ${this.elderSpoken}, please tell me.` : `हाँ ${this.elderSpoken}, बोलिए।`));
+      } else this.converse(afterWake ?? u.text);
     } else return this.ignore();
     this.emit();
   }
@@ -1802,9 +1814,28 @@ export class Saathi {
         this.act(text, outcome.response);
         return;
       case 'ok':
+        // The AI may chat, but a clear dose answer must never be left unrecorded: otherwise
+        // the call stays open and she is asked the same question again.
+        if (mode === 'dose' && this.call && this.isClearDoseAnswer(text)
+          && !outcome.staged.some((a) => ['call_transition', 'dose_statement', 'comfort', 'ask_family', 'stock_count'].includes(a.type))) {
+          this.turnAiFailed = true;
+          this.rec.decision({
+            heard: text, route: 'habit', intent: 'AI_DID_NOT_RECORD', guardrails: outcome.checks,
+            options: ['Speak AI reply', 'Record the answer by rules'], chosen: 'Recorded her answer by rules',
+          });
+          this.runScriptedFallback(mode, u, text, 'AI did not record the dose answer');
+          return;
+        }
         this.commitAiResult(mode, u, text, outcome);
         return;
     }
+  }
+
+  /** A reply the dose rules understand on their own: yes, no, later, forgot, or a stock count. */
+  private isClearDoseAnswer(text: string): boolean {
+    if (this.call?.state === 'STOCK_ASK') return parseNumber(text) !== null;
+    return parseYesNo(text) !== null
+      || ['TAKEN', 'NOT_TAKEN', 'TAKING_NOW', 'OK', 'LATER', 'FORGOT', 'UNSURE', 'STOCK_OUT'].includes(matchIntent(text).intent);
   }
 
   private runScriptedFallback(mode: 'dose' | 'question' | 'chat', u: Utterance, text: string, why: string): void {

@@ -97,8 +97,8 @@ export default function Meet({ app, onFix, onDone }: { app: App; onFix(stage: nu
           <span className="muted">{speaking ? 'Saathi is speaking…' : listening ? 'Listening for their answer…' : 'Waiting for their answer'}</span>
           {yesNo ? (
             <div className="row choices">
-              <button type="button" className="primary" onClick={() => handle(en ? 'yes' : kn ? 'ಹೌದು' : 'haan')}>{en ? 'Yes' : kn ? 'ಹೌದು' : 'Haan'}</button>
-              <button type="button" onClick={() => handle(en ? 'no' : kn ? 'ಇಲ್ಲ' : 'nahi')}>{en ? 'No' : kn ? 'ಇಲ್ಲ' : 'Nahi'}</button>
+              <button type="button" className="primary" onClick={() => handle(en ? 'yes' : kn ? 'ಹೌದು' : 'haan')}>Yes</button>
+              <button type="button" onClick={() => handle(en ? 'no' : kn ? 'ಇಲ್ಲ' : 'nahi')}>No</button>
             </div>
           ) : null}
           <form className="row" onSubmit={(e) => { e.preventDefault(); handle(typed); setTyped(''); }}>
