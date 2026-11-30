@@ -14,7 +14,7 @@ Team members:
 
 **Live demo:** https://sehat-saathi-oxxr.onrender.com
 
-It runs with no keys, exactly like `docker compose up`, so use Google Chrome for voice. It is on a free instance that sleeps after 15 idle minutes: the first visit after that takes about a minute to load.
+Sarvam AI voices and AI wording are switched on there, so voice works in any modern browser. It is on a free instance that sleeps after 15 idle minutes: the first visit after that takes about a minute to load. The daily caps are set low; if one is reached, Saathi falls back to scripted lines and the browser's own voice.
 
 ---
 
