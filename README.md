@@ -54,7 +54,7 @@ docker compose up --build
 Open **http://localhost:3000**, press **Tap to start** on the voice screen and allow microphone access.
 
 - **No API keys or downloads are needed** to start the app from a fresh clone or use the main voice flow (browser speech recognition and synthesis work out of the box in Chrome, and Edge/other browsers work with Sarvam AI or optional local Whisper).
-- When `SARVAM_API_KEY` is set, Saathi uses Sarvam AI for speech-to-text (`/api/stt`) and warm Indian-language text-to-speech (`/api/tts`), automatically falling back to browser speech on error or a ~3s timeout so reminders and emergencies are never silent.
+- When `SARVAM_API_KEY` is set, Saathi uses Sarvam AI for speech-to-text (`/api/stt`) and warm Indian-language text-to-speech (`/api/tts`), automatically falling back to browser speech on error or a timeout (6s, or 3s for urgent speech) so reminders and emergencies are never silent.
 - When an LLM key is set, every non-emergency reply—including conversational turns, dose replies, proactive reminders and ring greetings, callbacks, check-backs, learning questions, stock questions, family-consult replies, approval relays, mild/watch care follow-ups, repeats, and goodbyes—is worded by the AI (`openai` default `gpt-4o-mini`, `azure`, or `anthropic`) in her configured language/script. Code still decides every action, enforces guardrails and required facts (medicine in her words, confirmation questions, comfort-plan steps, family name), and drops stale slow lines if something newer arrives. Emergency alert level and high-confidence severe distress stay scripted-only and never call the AI. Without a key (or on error, 3s proactive / 6s agent timeout, invalid output, or guardrail rejection), the app falls back to scripted lines and logs which route was used.
 - If the microphone isn't available, open **Type instead** on the Elder screen. Typed text goes through the same logic as speech.
 
@@ -200,7 +200,7 @@ mic → speech-to-text (+ confidence)
 
 ### Dependencies and fallbacks
 
-- **Sarvam AI (optional):** provides Indian-language TTS (`hi-IN`, `en-IN`, `kn-IN`) and STT when `SARVAM_API_KEY` is configured. Speech audio and spoken text are sent to Sarvam AI's servers. On any error or ~3s timeout, TTS automatically falls back to browser `speechSynthesis` (preferring Microsoft Edge natural voices Swara, Neerja, and Sapna, then other female and Google voices).
+- **Sarvam AI (optional):** provides Indian-language TTS (`hi-IN`, `en-IN`, `kn-IN`) and STT when `SARVAM_API_KEY` is configured. Speech audio and spoken text are sent to Sarvam AI's servers. On any error or timeout (6s, or 3s for urgent speech), TTS automatically falls back to browser `speechSynthesis` (preferring Microsoft Edge natural voices Swara, Neerja, and Sapna, then other female and Google voices).
 - **Web Speech API & local Whisper:** free fallbacks when `SARVAM_API_KEY` is not set. Chrome's Web Speech API sends microphone audio to Google's speech service; for offline on-device STT where audio stays on your machine, start the optional `whisper` Docker profile.
 - **LLM:** optional. The core flows run on rules, so the app keeps working if the LLM is unavailable or too expensive, and the provider can be swapped.
 - **WhatsApp:** uses share links, so there are no API costs.

@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sehat Saathi Pitch Deck</title>
+<style>
+  @page { size: 13.333in 7.5in; margin: 0; }
+  :root {
+    --bg: #FBF7F0;
+    --paper: #FFFDF9;
+    --ink: #1D2A2E;
+    --muted: #5B6A6E;
+    --teal: #0E5C5A;
+    --teal-2: #13807C;
+    --teal-soft: #E3F0EE;
+    --saffron: #E8892B;
+    --saffron-soft: #FCEBD7;
+    --line: #E6DED1;
+    --red: #B4442F;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #D9D3C8; }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, "Nirmala UI", "Mangal", sans-serif;
+    color: var(--ink);
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .slide {
+    width: 13.333in; height: 7.5in;
+    background: var(--bg);
+    position: relative; overflow: hidden;
+    padding: 0.62in 0.8in 0.6in;
+    margin: 0.3in auto;
+    page-break-after: always; break-after: page;
+    display: flex; flex-direction: column;
+  }
+  .slide:last-child { page-break-after: auto; break-after: auto; }
+  @media print {
+    html, body { background: var(--bg); }
+    .slide { margin: 0; box-shadow: none; }
+  }
+  @media screen { .slide { box-shadow: 0 4px 24px rgba(0,0,0,.12); } }
+
+  /* chrome */
+  .slide::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 0.14in;
+    background: linear-gradient(var(--teal), var(--teal-2));
+  }
+  .foot {
+    position: absolute; left: 0.8in; right: 0.8in; bottom: 0.28in;
+    display: flex; justify-content: space-between;
+    font-size: 11pt; color: var(--muted); letter-spacing: .02em;
+  }
+  .foot b { color: var(--teal); font-weight: 600; }
+
+  .eyebrow {
+    font-size: 13pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--saffron); margin-bottom: 0.1in;
+  }
+  h2 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 34pt; line-height: 1.1; font-weight: 700; color: var(--teal);
+    margin-bottom: 0.28in;
+  }
+  h3 { font-size: 17pt; color: var(--teal); margin-bottom: 0.1in; font-weight: 700; }
+  p, li { font-size: 16.5pt; line-height: 1.38; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12.5pt; line-height: 1.4; }
+  em.hi { font-style: normal; color: var(--teal); font-weight: 600; }
+
+  ul.dots { list-style: none; }
+  ul.dots li { position: relative; padding-left: 0.3in; margin-bottom: 0.11in; }
+  ul.dots li::before {
+    content: ""; position: absolute; left: 0.04in; top: 0.13in;
+    width: 0.11in; height: 0.11in; border-radius: 50%; background: var(--saffron);
+  }
+
+  .cols { display: grid; gap: 0.4in; flex: 1; }
+  .c2 { grid-template-columns: 1fr 1fr; }
+  .c3 { grid-template-columns: 1fr 1fr 1fr; }
+  .c-6-4 { grid-template-columns: 1.45fr 1fr; }
+
+  .card {
+    background: var(--paper); border: 1px solid var(--line); border-radius: 14px;
+    padding: 0.26in 0.3in;
+  }
+  .card.teal { background: var(--teal-soft); border-color: #C7E0DC; }
+  .card.saffron { background: var(--saffron-soft); border-color: #F3D2AE; }
+  .card li, .card p { font-size: 15pt; }
+  .card ul.dots li { margin-bottom: 0.08in; }
+
+  .stat { margin-bottom: 0.2in; }
+  .stat .n {
+    font-family: Georgia, serif; font-size: 34pt; font-weight: 700; color: var(--teal); line-height: 1;
+  }
+  .stat .l { font-size: 14pt; line-height: 1.3; margin-top: 0.05in; }
+  .src { font-size: 10.5pt; color: var(--muted); margin-top: 0.03in; }
+
+  .pill {
+    display: inline-block; font-size: 11pt; font-weight: 700; letter-spacing: .04em;
+    padding: 0.03in 0.12in; border-radius: 999px; background: var(--teal); color: #fff;
+    margin-right: 0.06in;
+  }
+  .pill.s { background: var(--saffron); }
+  .pill.r { background: var(--red); }
+  .pill.g { background: #6B7C80; }
+
+  /* title slide */
+  .title { background: var(--teal); color: #fff; padding: 0.9in 0.95in; justify-content: center; }
+  .title::before { background: var(--saffron); width: 0.22in; }
+  .title .eyebrow { color: #F7C08A; }
+  .title h1 {
+    font-family: Georgia, "Times New Roman", serif; font-size: 66pt; line-height: 1; margin-bottom: 0.28in;
+  }
+  .title .tag { font-size: 25pt; line-height: 1.32; max-width: 10.2in; color: #EAF4F2; }
+  .title .tag b { color: #FFD3A3; font-weight: 600; }
+  .title .team { margin-top: 0.55in; font-size: 16pt; color: #CFE5E1; line-height: 1.5; }
+  .title .team b { color: #fff; }
+  .title .ring {
+    position: absolute; right: -1.4in; top: -1.2in; width: 5.2in; height: 5.2in; border-radius: 50%;
+    border: 0.5in solid rgba(255,255,255,.06);
+  }
+  .title .ring.two { right: -0.4in; top: 4.4in; width: 3in; height: 3in; border-color: rgba(232,137,43,.18); }
+
+  /* conversation */
+  .chat { display: flex; flex-direction: column; gap: 0.1in; }
+  .b { font-size: 14.5pt; line-height: 1.35; padding: 0.1in 0.18in; border-radius: 12px; max-width: 92%; }
+  .b small { display: block; font-size: 10pt; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .75; }
+  .b.s { background: var(--teal); color: #fff; align-self: flex-start; }
+  .b.a { background: var(--paper); border: 1px solid var(--line); align-self: flex-end; }
+
+  /* flow */
+  .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.18in; margin-bottom: 0.3in; }
+  .step { background: var(--paper); border: 1px solid var(--line); border-top: 5px solid var(--teal); border-radius: 12px; padding: 0.18in 0.2in; }
+  .step .k { font-size: 11pt; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--saffron); }
+  .step p { font-size: 14.5pt; line-height: 1.32; margin-top: 0.05in; }
+
+  /* table */
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; vertical-align: top; padding: 0.11in 0.16in; font-size: 13.5pt; line-height: 1.32; }
+  th { font-size: 11.5pt; letter-spacing: .08em; text-transform: uppercase; color: #fff; background: var(--teal); }
+  th:first-child { border-top-left-radius: 10px; } th:last-child { border-top-right-radius: 10px; }
+  tr:nth-child(even) td { background: var(--paper); }
+  td:first-child { font-weight: 700; color: var(--teal); width: 2.3in; }
+  td:last-child { width: 2.3in; }
+  .ok { color: var(--teal-2); font-weight: 700; }
+
+  .band {
+    margin-top: auto; background: var(--saffron-soft); border-left: 6px solid var(--saffron);
+    border-radius: 8px; padding: 0.14in 0.22in; font-size: 14.5pt; line-height: 1.35;
+  }
+  .band b { color: #9A5310; }
+
+  .num { display: inline-flex; width: 0.4in; height: 0.4in; border-radius: 50%; background: var(--teal); color: #fff;
+    font-weight: 700; font-size: 14pt; align-items: center; justify-content: center; margin-right: 0.12in; flex: none; }
+  .row { display: flex; align-items: flex-start; margin-bottom: 0.16in; }
+  .row p { font-size: 15.5pt; }
+
+  .closing { background: var(--teal); color: #fff; justify-content: center; }
+  .closing::before { background: var(--saffron); }
+  .closing h2 { color: #fff; font-size: 40pt; max-width: 11in; }
+  .closing .links p { font-size: 19pt; margin-bottom: 0.1in; color: #EAF4F2; }
+  .closing .links b { color: #FFD3A3; }
+  .closing .foot, .title .foot { color: #A9CCC7; }
+</style>
+</head>
+<body>
+
+<!-- 1. Title -->
+<section class="slide title">
+  <div class="ring"></div><div class="ring two"></div>
+  <div class="eyebrow">Scaler × Wispr · “India Runs on Voice”</div>
+  <h1>Sehat Saathi</h1>
+  <p class="tag">A voice companion that helps elderly Indians take their medicines, <b>in their own language</b>, while the <b>family stays in the loop</b>.</p>
+  <p class="team"><b>Team Hack Like Houdini</b><br>Simra Nazim · Divya Baragi · Nithin G</p>
+  <div class="foot"><span>Hindi · Hinglish · English · Kannada (experimental)</span><span>Working prototype</span></div>
+</section>
+
+<!-- 2. Problem -->
+<section class="slide">
+  <div class="eyebrow">The problem</div>
+  <h2>Many daily medicines, managed alone, in a language that isn’t theirs</h2>
+  <div class="cols c-6-4">
+    <div>
+      <ul class="dots">
+        <li>Elders on <b>3+ daily medicines</b>, often living alone or with children in other cities</li>
+        <li>Prescriptions and strips are printed in <b>English</b>; many pills look alike</li>
+        <li>Reminder apps assume <b>literacy, good eyesight and touchscreens</b></li>
+        <li>BP, diabetes and heart doses get <b>missed or doubled</b></li>
+        <li>Families usually find out <b>late</b>, when something has already gone wrong</li>
+      </ul>
+    </div>
+    <div class="card teal">
+      <h3>How many people (approx.)</h3>
+      <div class="stat"><div class="n">~150 million</div><div class="l">Indians aged 60+ today (about 1 in 10)</div><div class="src">UNFPA India Ageing Report 2023 (2021–22 estimates)</div></div>
+      <div class="stat"><div class="n">~1 in 5</div><div class="l">Indians projected to be 60+ by 2050</div><div class="src">UNFPA India Ageing Report 2023</div></div>
+      <div class="stat" style="margin-bottom:0"><div class="l"><b>A large share live with chronic conditions</b> such as hypertension and diabetes</div><div class="src">LASI Wave 1, 2017–18</div></div>
+    </div>
+  </div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>2</span></div>
+</section>
+
+<!-- 3. Solution -->
+<section class="slide">
+  <div class="eyebrow">The solution</div>
+  <h2>A patient voice at her routine moments</h2>
+  <div class="cols c-6-4">
+    <div>
+      <ul class="dots">
+        <li>Speaks <b>Hindi, Hinglish, English</b> (Kannada experimental), one medicine at a time, after breakfast or before sleep</li>
+        <li>Understands natural replies: <em class="hi">“haan le li”</em>, <em class="hi">“baad mein”</em>, <em class="hi">“yaad nahi”</em></li>
+        <li><b>Repeats back</b> and waits for “haan” before logging a dose</li>
+        <li><b>Health questions go to the family</b>, never answered by AI</li>
+        <li>Listens for distress: <b>Comfort · Watch · Emergency</b></li>
+        <li><b>Family dashboard</b>: today card, approvals, plain-English decision log</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>A dose call</h3>
+      <div class="chat">
+        <div class="b s"><small>Saathi</small>Amma, nashte ke baad wali safed goli ka time ho gaya. Le li?</div>
+        <div class="b a"><small>Amma</small>Haan, le li.</div>
+        <div class="b s"><small>Saathi</small>Toh aapne goli le li hai na?</div>
+        <div class="b a"><small>Amma</small>Haan.</div>
+        <div class="b s"><small>Saathi</small>Bahut accha, Amma. <span style="opacity:.8">→ logged as taken</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>3</span></div>
+</section>
+
+<!-- 4. Safety by design -->
+<section class="slide">
+  <div class="eyebrow">How it works</div>
+  <h2>Code decides. AI only words the reply.</h2>
+  <div class="flow">
+    <div class="step"><div class="k">1 · Hear</div><p>Speech to text, with a confidence score. Typing works too.</p></div>
+    <div class="step"><div class="k">2 · Decide (code)</div><p>Rules pick every action: log, remind later, ask family, alert.</p></div>
+    <div class="step"><div class="k">3 · Word (optional AI)</div><p>AI phrases the reply warmly. Guardrails check it before it is spoken.</p></div>
+    <div class="step"><div class="k">4 · Record</div><p>Saved to memory, with a decision log entry: rules, AI or fallback.</p></div>
+  </div>
+  <div class="cols c2" style="gap:0.3in">
+    <ul class="dots">
+      <li><b>Emergencies use fixed scripts</b> and never call the AI</li>
+      <li>Never changes a dose or suggests an extra one</li>
+      <li><b>Family approves</b> any change to health details</li>
+    </ul>
+    <ul class="dots">
+      <li>Every choice lands in a <b>decision log</b> the family can read</li>
+      <li>Clear replies (“haan”) answered by rules in <b>~0.1s</b></li>
+      <li>AI-worded replies in about <b>1.5–2s</b>; scripted fallback on timeout or rejection</li>
+    </ul>
+  </div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>4</span></div>
+</section>
+
+<!-- 5. Who it is for -->
+<section class="slide">
+  <div class="eyebrow">Who it is for</div>
+  <h2>Built for the elder, paid for by the family</h2>
+  <div class="cols c3">
+    <div class="card teal">
+      <span class="pill">Primary users</span>
+      <h3 style="margin-top:0.14in">Elders 60+</h3>
+      <ul class="dots">
+        <li>On several daily medicines</li>
+        <li>Hindi-speaking first</li>
+        <li>Comfortable talking, not tapping</li>
+      </ul>
+    </div>
+    <div class="card saffron">
+      <span class="pill s">Buyers</span>
+      <h3 style="margin-top:0.14in">Adult children, caregivers</h3>
+      <ul class="dots">
+        <li>Often in another city</li>
+        <li>Want to know doses were taken</li>
+        <li>Want to be asked when it matters</li>
+      </ul>
+    </div>
+    <div class="card">
+      <span class="pill g">Later partners</span>
+      <h3 style="margin-top:0.14in">Care ecosystem</h3>
+      <ul class="dots">
+        <li>Clinics and pharmacies</li>
+        <li>Elder-care services</li>
+        <li>Insurers</li>
+      </ul>
+    </div>
+  </div>
+  <div class="band"><b>How many (approx.):</b> ~150 million Indians aged 60+ today, heading to ~1 in 5 of the population by 2050 (UNFPA India Ageing Report 2023); a large share live with chronic conditions such as hypertension and diabetes (LASI 2017–18).</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>5</span></div>
+</section>
+
+<!-- 6. Dependencies -->
+<section class="slide">
+  <div class="eyebrow">What it depends on</div>
+  <h2 style="margin-bottom:0.2in">Costly or down? Saathi still works.</h2>
+  <table>
+    <thead><tr><th>Service</th><th>What it does</th><th>If costly or down</th></tr></thead>
+    <tbody>
+      <tr><td>Sarvam AI</td><td>Indian-language voice: bulbul:v3 (speech) and saaras:v4 (listening). Optional.</td><td><span class="ok">Free browser speech</span> on any error, or after 6s (3s for urgent speech); optional on-device Whisper</td></tr>
+      <tr><td>LLM</td><td>Azure OpenAI, OpenAI or Anthropic, swappable by one setting. Optional.</td><td><span class="ok">Scripted rule-based replies</span>; core flows run without AI</td></tr>
+      <tr><td>WhatsApp</td><td>Daily summary and alerts via prefilled share links</td><td><span class="ok">No API cost</span></td></tr>
+      <tr><td>Phone calls</td><td>Simulated on screen in the prototype</td><td>Production: Exotel or Twilio</td></tr>
+      <tr><td>Storage</td><td>The browser (localStorage); no server database</td><td><span class="ok">No database cost</span></td></tr>
+    </tbody>
+  </table>
+  <div class="band" style="margin-top:0.22in"><b>Cost controls in the server:</b> per-IP rate limits, daily caps per API (over the cap, the app falls back to scripted lines and browser voice), and an optional demo passcode.</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>6</span></div>
+</section>
+
+<!-- 7. Launch plan -->
+<section class="slide">
+  <div class="eyebrow">Launch plan</div>
+  <h2>Start close to home, then grow through trust</h2>
+  <div class="cols c2">
+    <div>
+      <div class="row"><span class="num">1</span><p><b>First users:</b> our own families, then RWAs and senior citizen clubs in 1–2 cities</p></div>
+      <div class="row"><span class="num">2</span><p><b>Referrals:</b> partner with local clinics and pharmacies</p></div>
+      <div class="row"><span class="num">3</span><p><b>Revenue:</b> caregiver-paid subscription for the family dashboard; <b>free for the elder</b></p></div>
+    </div>
+    <div>
+      <div class="row"><span class="num">4</span><p><b>Reach:</b> phone-call reminders (IVR) for elders without smartphones</p></div>
+      <div class="row"><span class="num">5</span><p><b>Languages:</b> add each with native-speaker review (Kannada review pending)</p></div>
+      <div class="row"><span class="num">6</span><p><b>Measure:</b> dose adherence and how fast families respond</p></div>
+    </div>
+  </div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>7</span></div>
+</section>
+
+<!-- 8. Built today -->
+<section class="slide">
+  <div class="eyebrow">What’s built today</div>
+  <h2>A working prototype, one command to run</h2>
+  <div class="cols c-6-4">
+    <ul class="dots">
+      <li>Voice dose calls with <b>repeat-back confirmation</b>, check-backs and at most two callbacks per dose</li>
+      <li><b>Distress listening</b> with Comfort, Watch and Emergency levels</li>
+      <li><b>Family dashboard</b>: doses, stock, alerts, approvals, decision log, daily summary shared via WhatsApp link</li>
+      <li>Four-step <b>registration</b> ending in a short voice check with the elder</li>
+      <li><b>Learns her routine</b> and her names for medicines; family approves health changes</li>
+      <li>Optional <b>photo reading</b>, only when a family member presses the button</li>
+    </ul>
+    <div class="card teal">
+      <div class="stat"><div class="n">275</div><div class="l">automated tests pass</div></div>
+      <div class="stat"><div class="n" style="font-size:24pt">docker compose up</div><div class="l">one-command start on port 3000</div></div>
+      <div class="stat" style="margin-bottom:0"><div class="n" style="font-size:24pt">No keys needed</div><div class="l">runs on rules and free browser speech; AI and Sarvam are optional</div></div>
+    </div>
+  </div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>8</span></div>
+</section>
+
+<!-- 9. Honest limits -->
+<section class="slide">
+  <div class="eyebrow">Honest limits</div>
+  <h2>What this prototype does not do yet</h2>
+  <div class="cols c2">
+    <ul class="dots">
+      <li><b>Calls and WhatsApp messages are simulated</b>: calls ring on screen, and a person has to press send</li>
+      <li>Safety checks are <b>pattern-based</b>, not clinically validated</li>
+      <li><b>Not a medical device</b>; gives no medical advice</li>
+    </ul>
+    <ul class="dots">
+      <li>Reminders only run <b>while the app is open</b></li>
+      <li>Data lives in one browser; no accounts or sync yet</li>
+      <li><b>Kannada</b> not yet reviewed by a native speaker</li>
+    </ul>
+  </div>
+  <div class="band"><b>Next:</b> real calls (IVR), background reminders, accounts with sync, clinical review of the safety rules, and native-speaker review for each language.</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>9</span></div>
+</section>
+
+<!-- 10. Closing -->
+<section class="slide closing">
+  <div class="eyebrow" style="color:#F7C08A">Sehat Saathi</div>
+  <h2>Every elder deserves a patient voice that reminds them, and a family that knows.</h2>
+  <div class="links" style="margin-top:0.2in">
+    <p><b>GitHub:</b> https://github.com/SIMRA99/sehat-saathi</p>
+    <p><b>Live demo:</b> (link)</p>
+  </div>
+  <p style="margin-top:0.45in;font-size:17pt;color:#CFE5E1"><b style="color:#fff">Team Hack Like Houdini</b> · Simra Nazim · Divya Baragi · Nithin G</p>
+  <div class="foot"><span>Scaler × Wispr · “India Runs on Voice”</span><span>10</span></div>
+</section>
+
+</body>
+</html>

@@ -2,7 +2,7 @@
 
 **Deadline:** Sun 30 Nov, 11:59 PM IST. Only one submission is allowed. Aim to submit by **10:30 PM**.
 **Repo:** https://github.com/SIMRA99/sehat-saathi (owner: Simra). Working branch: `build`.
-**Last updated:** 30 Nov, about 6:15 PM
+**Last updated:** 30 Nov, about 6:00 PM
 
 ---
 
@@ -103,8 +103,9 @@ Legend: ✅ done · 🔄 in progress · ☐ not started · ⚠️ needs your att
 - ✅ "Kya main aam kha sakti hoon?" goes to the family: "जी अम्मा, मैं राहुल से यह सवाल पूछ लूँगी…" (AI, about 1.5s)
 - ✅ "Aaj mausam kaisa hai?" gets a warm AI reply that turns the conversation back to how she feels
 - ✅ "Chakkar aa raha hai" starts the care flow: "घबराइए मत, अम्मा… शुगर कितनी आई?"
-- 🔄 "Seene mein dard" emergency flow with the new calm audio
-- 🔄 Family dashboard and decision log click-through
+- ✅ "Seene mein dard": the elder hears only calm Hindi ("मदद आ रही है… मैंने Rahul और Mrs. Sharma को खबर कर दी है"). Call cards show 112 marked as a simulated call.
+- ✅ Family dashboard works: "Amma today" card, the mango question waiting for the family, the dose logged with her own words
+- ✅ Sadness: "मैं आपकी बात समझ रही हूँ, अम्मा। मैं Rahul को बता दूँगी…"
 - ⚠️ Not tested: a real microphone (needs you), and photo reading with a real image
 
 ### 6. Repo, README and Docker
@@ -115,8 +116,9 @@ Legend: ✅ done · 🔄 in progress · ☐ not started · ⚠️ needs your att
   - "Limits" section;
   - free deploy section.
 - ✅ Typecheck, build and all **275 tests** pass
-- ☐ Commit and push to `build`
-- ☐ Fresh clone, then `docker compose up --build` **with no `.env`**, then check that the main screen opens and shows "key not set"
+- ✅ Committed and pushed to `build` (`f13da1d`, `de16026`, `a5d5b7d`). Commits use your personal GitHub noreply address.
+- ✅ With **no keys**: the server starts, reports `key_not_set`, the landing page loads, and the whole demo runs on scripted replies
+- ⚠️ `docker compose up --build` on a fresh clone: **waiting for you to start Docker Desktop**
 - ⚠️ Default branch and public repo (see B1 and B2)
 
 ### 7. Live link (optional bonus)
@@ -129,8 +131,9 @@ Legend: ✅ done · 🔄 in progress · ☐ not started · ⚠️ needs your att
 - Note: the free plan sleeps after 15 minutes idle, so the first visit takes about 1 minute. Open it before the judges do.
 
 ### 8. Pitch deck (PDF)
-- ☐ Draft the slide text: problem, solution, users and market size, what it depends on and fallbacks, launch plan, honest limits, team
-- ☐ Export to PDF and check the text is selectable
+- ✅ 10-slide deck drafted: [deck/sehat-saathi-deck.html](deck/sehat-saathi-deck.html). Claims checked against the code; all text fits on every slide.
+- ⚠️ Please check: market numbers (~150M aged 60+, ~1 in 5 by 2050, UNFPA India Ageing Report 2023) come from memory and are labelled "approx."
+- ✅ PDF: [deck/Sehat-Saathi-Pitch-Deck.pdf](deck/Sehat-Saathi-Pitch-Deck.pdf) (10 pages, real text). Re-export after the live link is added to slide 10.
 
 ### 9. Demo video (3 minutes or less)
 - ☐ Script (draft): 0:00 the problem in one line → 0:20 Amma's dose call with voice → 1:00 "Kya main aam kha sakti hoon?" goes to the family → 1:30 dizziness care flow → 2:00 family dashboard and decision log → 2:40 safety design and limits
