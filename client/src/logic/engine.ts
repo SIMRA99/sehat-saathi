@@ -4,7 +4,7 @@ import { canRemindNow, deadline, FOLLOW_UP_MIN, isHighRisk, isMedicalQuestion } 
 import { FOLLOW_UP_MS, stripWakeWord } from '../voice/listeningLoop';
 import type { Utterance } from '../voice/recognizer';
 import type { SayOptions } from '../voice/speaker';
-import { hasFamilyMentioned, hasMedicineInHerWords, hasMinutesMentioned, hasQuestionPrompt, runAgentLoop, type AgentLoopOutcome } from './agent';
+import { endsWithQuestion, hasFamilyMentioned, hasMedicineInHerWords, hasMinutesMentioned, hasQuestionPrompt, runAgentLoop, spellsMedicineInHindi, type AgentLoopOutcome } from './agent';
 import { Care, type PhrasePrompt } from './care';
 import { AGENT_TIMEOUT_MS, buildRequest, MAX_AGENT_STEPS, PROACTIVE_TIMEOUT_MS, vetReply, type BuildRequestExtra, type LlmCall, type LlmResponse } from './deliberate';
 import { cleanName, consolidate, findUsedName, learningDay, LEARNING_DAYS, parseNameStatement, type BeliefChange } from './consolidation';
@@ -904,8 +904,9 @@ export class Saathi {
             followUp: dose?.followUp ?? false,
           },
           fallback,
-          require: (r) => (!medWords || hasMedicineInHerWords(r, medWords))
+          require: (r) => (!medWords || (hasMedicineInHerWords(r, medWords) && spellsMedicineInHindi(r, medWords)))
             && hasQuestionPrompt(r)
+            && endsWithQuestion(r)
             && (!dose?.promised?.minutes || hasMinutesMentioned(r, dose.promised.minutes)),
           timeoutMs: PROACTIVE_TIMEOUT_MS,
           intent: 'REMINDER_GREETING',
@@ -1349,7 +1350,7 @@ export class Saathi {
         },
         fallback,
         require: (r) => hasFamilyMentioned(r, family)
-          && (!medWords || hasMedicineInHerWords(r, medWords))
+          && (!medWords || (hasMedicineInHerWords(r, medWords) && spellsMedicineInHindi(r, medWords)))
           && (choice !== 'take_now' || hasMinutesMentioned(r, FOLLOW_UP_MIN))
           && (!customText || normalize(r).includes(normalize(customText))),
         timeoutMs: PROACTIVE_TIMEOUT_MS,

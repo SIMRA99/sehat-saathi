@@ -81,6 +81,23 @@ export function hasMedicineInHerWords(reply: string, medWords: string): boolean 
   return words.every((w) => normReply.includes(w));
 }
 
+/**
+ * A Hindi reminder must spell her words for the medicine the way Saathi itself would.
+ * The looser check above accepts "चोटी" for "छोटी" (both read "choti"), and she would see and hear the wrong word.
+ */
+export function spellsMedicineInHindi(reply: string, medWords: string): boolean {
+  const plain = (s: string) => s.normalize('NFC').replace(/़/g, '');
+  const text = plain(reply);
+  if (!/[ऀ-ॿ]/.test(text)) return true;
+  return plain(toDevanagari(medWords))
+    .split(/\s+/)
+    .filter((w) => /^[ऀ-ॿ]+$/.test(w))
+    .every((w) => new RegExp(`(^|[^\\u0900-\\u097F])${w}([^\\u0900-\\u097F]|$)`).test(text));
+}
+
+/** A reminder stops on its question, so she knows it is her turn to speak. */
+export const endsWithQuestion = (reply: string): boolean => /[?？]["”']?\s*$/.test(reply.trim());
+
 export function hasQuestionPrompt(reply: string): boolean {
   const norm = normalize(reply);
   return /[?？]/.test(reply) || /\b(sahi|le li|le liya|taken|right|ತೆಗೆದುಕೊಂಡಿರಾ|ಹೌದಾ|ಸರಿನಾ)\b/.test(norm);

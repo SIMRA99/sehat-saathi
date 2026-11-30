@@ -12,7 +12,7 @@ import type { MicStatus, RecognizerHandlers } from './recognizer';
 const TARGET_RATE = 16000;
 const START_MS = 150;      // this much loud audio starts an utterance
 const END_SILENCE_MS = 750; // this much quiet ends it
-const MIN_MS = 350;         // shorter clips are clicks and coughs
+const MIN_MS = 250;         // a quick "हाँ" is about 0.2 s of sound and must get through; clicks never pass START_MS
 const MAX_MS = 12_000;
 const PRE_ROLL_MS = 300;    // keep the start of the first word
 
