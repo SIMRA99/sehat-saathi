@@ -12,6 +12,8 @@ Team members:
 - Divya Baragi
 - Nithin G
 
+**Demo video (2 min 43 s):** https://youtu.be/gFjcV4KT30s
+
 **Live demo:** https://sehat-saathi-oxxr.onrender.com
 
 Sarvam AI voices and AI wording are switched on there, so voice works in any modern browser. It is on a free instance that sleeps after 15 idle minutes: the first visit after that takes about a minute to load. The daily caps are set low; if one is reached, Saathi falls back to scripted lines and the browser's own voice.
