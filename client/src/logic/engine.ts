@@ -62,6 +62,8 @@ export class Saathi {
   question: (Question & { retried?: boolean }) | null = null;
   lastLine = '';
   note = '';
+  /** What she last said to Saathi, shown back on her screen. Speech that was not for Saathi is never kept. */
+  said = '';
   aiStatus: 'unknown' | 'key_set' | 'key_not_set' = 'unknown';
   aiProvider: 'openai' | 'anthropic' | 'azure' | null = null;
   photoSuggestions: Record<string, PhotoExtraction> = {};
@@ -336,13 +338,14 @@ export class Saathi {
     if (this.call || this.care.phase) return;
     this.newTurn();
     this.context = 'chat';
-    const fallback = this.kn ? `ನಮಸ್ಕಾರ ${this.elderSpoken}.` : `Namaste ${this.elderSpoken}.`;
-    this.sayAi({
-      action: 'voice_enable_greeting',
-      facts: { elderName: this.p.elder.addressAs },
-      fallback,
-      intent: 'GREETING',
-    });
+    // A fixed line, not AI: the first thing she hears is always well-formed, and it teaches the wake word.
+    const wake = this.p.settings.wakeWord.split(',')[0]?.trim() || 'saathi';
+    this.say(this.kn
+      ? `ನಮಸ್ಕಾರ ${this.elderSpoken}.`
+      : this.en
+        ? `Hello ${this.elderSpoken}. I am Saathi. Just say ${wake.charAt(0).toUpperCase()}${wake.slice(1)} whenever you need me.`
+        : `नमस्ते ${this.elderSpoken}। मैं साथी हूँ। जब भी ज़रूरत हो, बस ${toDevanagari(wake)} कहकर बुलाइए।`);
+    this.emit();
   }
 
   private isDoseLowConfidence(u: Utterance, text: string): boolean {
@@ -482,6 +485,7 @@ export class Saathi {
     this.ringStarted = { sim: this.now(), real: this.realNow() };
     this.context = 'dose';
     this.note = '';
+    this.said = '';
     this.lastLine = '';
     this.lastHeard = '';
     this.heardFor = '';
@@ -931,6 +935,7 @@ export class Saathi {
     this.followUpUntil = 0;
     this.lastLine = '';
     this.note = '';
+    this.said = '';
     this.emit();
   }
 
@@ -945,6 +950,7 @@ export class Saathi {
     // Clear the screen so End visibly does something; any goodbye replaces it.
     this.lastLine = '';
     this.note = '';
+    this.said = '';
     if (this.call) {
       const remaining = this.call.doses.slice(this.call.index).filter((d) => this.db.get('dose').find((x) => x.id === d.doseId)?.status === 'pending');
       // Ending after "le li" but before confirming must not lead to a second prompt.
@@ -1469,6 +1475,7 @@ export class Saathi {
 
   /** Decide whether something heard is for Saathi at all; ignored speech is never stored. */
   hear(u: Utterance): void {
+    this.said = u.text;
     const wakeWord = this.p.settings.wakeWord;
     const afterWake = [u.text, ...u.alternatives].map((t) => stripWakeWord(t, wakeWord)).find((t) => t !== null) ?? null;
 
@@ -1550,6 +1557,7 @@ export class Saathi {
   }
 
   private ignore(): void {
+    this.said = '';
     this.note = 'Not for Saathi (no wake word), so it was ignored.';
     this.emit();
   }

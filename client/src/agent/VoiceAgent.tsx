@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { readImage } from '../elder/image';
 import SafetyPanel from '../elder/SafetyPanel';
 import { BrandMark, CameraIcon, ClockIcon, CloseIcon, KeyboardIcon, MenuIcon, MicIcon, PhoneIcon } from '../icons';
 import { FINAL_STATES } from '../logic/doseCall';
+import { toDevanagari } from '../logic/normalize';
 import { clockText, MINUTE } from '../logic/time';
 import type { Decision } from '../store/types';
 import type { App } from '../useSaathi';
@@ -30,6 +31,18 @@ const BRAIN = [
 ] as const;
 const MEMORY_INTENTS = new Set(['REMINDER', 'ROUTINE_SHIFT', 'BELIEF_CHECK', 'CONSOLIDATION', 'CORRECTION', 'MEDICINE_NAME', 'ALLOWED_FOODS', 'BP_READING', 'FAMILY_HEALTH_EDIT', 'HEALTH_CHANGE_PROPOSED', 'AI_PHOTO_SUGGESTION']);
 
+/**
+ * The family may type comfort steps in Roman Hindi ("Baith jaiye."). On a Hindi screen, show such a
+ * sentence in Devanagari when every word is known; otherwise leave it exactly as written.
+ */
+function hindiCaption(line: string): string {
+  return line.replace(/[^.!?।]+[.!?।]?/g, (sentence) => {
+    if (/[ऀ-ॿ]/.test(sentence)) return sentence;
+    const converted = toDevanagari(sentence);
+    return /[A-Za-z]/.test(converted) ? sentence : converted.replace(/\./g, '।');
+  });
+}
+
 function activeParts(d: Decision | undefined, thinking: boolean): Set<string> {
   const on = new Set<string>(thinking ? ['deliberate'] : []);
   if (!d) return on;
@@ -47,6 +60,19 @@ export default function VoiceAgent({ app, onNavigate, showBrain = false }: { app
   const [typing, setTyping] = useState(false);
   const [text, setText] = useState('');
   const [photoError, setPhotoError] = useState('');
+  const orbRef = useRef<HTMLButtonElement>(null);
+  // The ring around the orb follows the loudness of her voice, eased so it does not flicker.
+  useEffect(() => {
+    let frame = 0;
+    let shown = 0;
+    const tick = () => {
+      shown += (loop.recognizer.level - shown) * 0.35;
+      orbRef.current?.style.setProperty('--level', shown.toFixed(3));
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [loop]);
   const p = saathi.p;
   const en = p.elder.language === 'en-IN';
   const kn = p.elder.language === 'kn-IN';
@@ -70,9 +96,10 @@ export default function VoiceAgent({ app, onNavigate, showBrain = false }: { app
   const last = db.get('decision').at(-1);
   const recent = last && saathi.now() - last.ts < 3 * MINUTE ? last : undefined;
   const lit = activeParts(recent, saathi.thinking);
-  const line = saathi.ringing
-    ? (en ? `Medicine time, ${p.elder.addressAs}.` : kn ? `ಮಾತ್ರೆಯ ಸಮಯ, ${p.elder.addressAs}.` : `Dawai ka samay, ${p.elder.addressAs}.`)
-    : saathi.lastLine || (kn ? `ನಮಸ್ಕಾರ ${p.elder.addressAs}.` : `Namaste ${p.elder.addressAs}.`);
+  const spoken = saathi.ringing
+    ? (en ? `Medicine time, ${p.elder.addressAs}.` : kn ? `ಮಾತ್ರೆಯ ಸಮಯ, ${p.elder.addressAs}.` : `दवाई का समय, ${toDevanagari(p.elder.addressAs)}।`)
+    : saathi.lastLine || (kn ? `ನಮಸ್ಕಾರ ${p.elder.addressAs}.` : en ? `Hello ${p.elder.addressAs}.` : `Namaste ${p.elder.addressAs}.`);
+  const line = en || kn ? spoken : hindiCaption(spoken);
   const orbClickable = !app.voiceOn || saathi.ringing;
   // The mic can stay open for distress and the wake word while nothing else is going on.
   const stateText = orb === 'idle' && app.voiceOn && loop.micStatus === 'listening' ? 'Say “Saathi” to talk' : LABEL[orb];
@@ -113,6 +140,7 @@ export default function VoiceAgent({ app, onNavigate, showBrain = false }: { app
 
       <main className="agent-center">
         <button
+          ref={orbRef}
           className={`orb ${orb} ${orbClickable ? 'clickable' : ''}`}
           aria-label={app.voiceOn ? LABEL[orb] : 'Start Saathi'}
           onClick={() => { if (!app.voiceOn) app.enableVoice(); else if (saathi.ringing) saathi.answer(); }}
@@ -123,6 +151,7 @@ export default function VoiceAgent({ app, onNavigate, showBrain = false }: { app
           <span className="state-dot" aria-hidden="true" />
           {app.voiceOn || orb === 'ringing' || orb === 'emergency' ? stateText : 'Tap to start'}
         </p>
+        {saathi.said && !loop.interim && <p className="said"><MicIcon className="icon" />{saathi.said}</p>}
         <div className="caption-box">
           <p className={`caption ${line.length > 140 ? 'long' : ''}`} aria-live="polite">{line}</p>
           <p className="heard">{loop.interim ? `“${loop.interim}”` : saathi.note}</p>

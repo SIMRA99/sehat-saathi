@@ -21,6 +21,8 @@ export const whisperSupported = (): boolean => typeof navigator !== 'undefined' 
 export class WhisperRecognizer {
   lang = 'hi-IN';
   status: MicStatus = whisperSupported() ? 'off' : 'unsupported';
+  /** How loud the microphone is right now, 0 to 1. The screen uses it to show that Saathi is hearing her. */
+  level = 0;
   private wanted = false;
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
@@ -76,6 +78,7 @@ export class WhisperRecognizer {
     this.stream = null;
     void this.ctx?.close().catch(() => {});
     this.ctx = null;
+    this.level = 0;
     this.reset();
   }
 
@@ -90,10 +93,11 @@ export class WhisperRecognizer {
     if (!this.ctx) return;
     const data = new Float32Array(input);
     const ms = (data.length / this.ctx.sampleRate) * 1000;
-    if (this.busy()) { this.reset(); this.preRoll = []; return; }
+    if (this.busy()) { this.reset(); this.preRoll = []; this.level = 0; return; }
     let sum = 0;
     for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
     const rms = Math.sqrt(sum / data.length);
+    this.level = Math.min(1, rms * 9);
     const threshold = Math.max(0.012, this.noise * 3.5);
 
     if (!this.speaking) {
