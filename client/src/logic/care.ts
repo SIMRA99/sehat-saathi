@@ -201,12 +201,11 @@ export class Care {
         : this.en
           ? `Okay, ${this.elderSpoken}. I will check on you again shortly.`
           : `ठीक है, ${this.elderSpoken}। मैं थोड़ी देर में फिर पूछूंगी।`;
-      return this.speak({
-        action: 'care_sugar_ok',
-        facts: { elderName: this.elder, reading: value },
-        fallback,
-        intent: 'CARE_SUGAR_OK',
-      });
+      // A fixed line, never AI: given the number, a model tends to say "your sugar is fine",
+      // and judging a reading is exactly what Saathi must not do.
+      this.lastLine = fallback;
+      this.host.say(fallback);
+      return;
     }
     const result = guard('suggestion', checkSuggestion(entry.lowSugarStep, p.comfortPlan, p.elder, true));
     this.rec.decision({

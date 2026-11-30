@@ -30,6 +30,7 @@ Sehat Saathi talks to the elder in their own language, at their own routine mome
 
 - **Reminders in her own words**, one medicine at a time, linked to her routine (after breakfast, after bath)
 - **Understands natural replies**: "abhi leti hoon", "baad mein", "sugar wali kaunsi hai?", "yaad nahi"
+- **Shows that it is listening**: what Saathi heard appears on screen as her side of the chat, and a ring around the orb follows the loudness of her voice
 - **Always listening for distress** ("chakkar aa raha hai", "seene mein dard", "gir gayi"), with three levels: Comfort, Watch and Emergency
 - **Family dashboard**: doses taken or missed, stock, a weekly summary of how she's feeling, alerts, and a daily summary you create with a **Generate now** button and share through a WhatsApp link
 - **Guardrails in code**: never changes doses, never suggests extra doses, never suggests anything outside the family-approved comfort plan
@@ -193,7 +194,7 @@ mic → speech-to-text (+ confidence)
 
 | Part | Tool |
 |---|---|
-| Frontend | React (Vite) |
+| Frontend | React (Vite). Type is Baloo 2 (SIL Open Font License), bundled so Devanagari and Latin look the same on every machine |
 | Backend | Node.js + Express (serves the app and `/api/tts`, `/api/stt`, `/api/chat`, `/api/read-photo`) |
 | Speech-to-text and text-to-speech | Sarvam AI (`saaras:v4` / `bulbul:v3`, optional) with free fallbacks: Web Speech API (`hi-IN`, `en-IN`, `kn-IN`) and optional local Whisper |
 | Tests | Vitest |
