@@ -1,0 +1,30 @@
+# Render Blueprint: one free Docker web service built from the existing Dockerfile.
+# PORT is injected by Render and read by server/index.ts (process.env.PORT).
+# Secrets (sync: false) are entered in the Render dashboard, never in this file.
+services:
+  - type: web
+    name: sehat-saathi
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    branch: build
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: "1"
+      - key: LLM_PROVIDER
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: AZURE_OPENAI_ENDPOINT
+        sync: false
+      - key: AZURE_OPENAI_API_VERSION
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: DEMO_PASSCODE
+        sync: false

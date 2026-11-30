@@ -13,6 +13,12 @@ services:
       - LLM_MODEL=${LLM_MODEL:-}
       - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT:-}
       - AZURE_OPENAI_API_VERSION=${AZURE_OPENAI_API_VERSION:-}
+      - DAILY_LIMIT_CHAT=${DAILY_LIMIT_CHAT:-2000}
+      - DAILY_LIMIT_TTS=${DAILY_LIMIT_TTS:-3000}
+      - DAILY_LIMIT_STT=${DAILY_LIMIT_STT:-2000}
+      - DAILY_LIMIT_PHOTO=${DAILY_LIMIT_PHOTO:-100}
+      - DEMO_PASSCODE=${DEMO_PASSCODE:-}
+      - TRUST_PROXY=${TRUST_PROXY:-}
 
   # Optional local Whisper speech-to-text: docker compose --profile whisper up --build
   # Download a model first: .\stt\download-model.ps1 [small|turbo|medium]

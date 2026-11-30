@@ -74,3 +74,64 @@ export function createRateLimiter({ windowMs = 60_000, max, now = Date.now }: Ra
     next();
   };
 }
+
+export interface DailyCapOptions {
+  max: number;
+  now?: () => number;
+  windowMs?: number;
+}
+
+/**
+ * Global (not per-IP) daily cap for one paid API route. In-memory counter that resets
+ * every 24 hours. When exceeded, returns 429 { status: 'daily_limit' } so the client
+ * falls back to scripted lines and browser voice. max <= 0 disables the route entirely.
+ */
+export function createDailyCap({ max, now = Date.now, windowMs = 24 * 60 * 60 * 1000 }: DailyCapOptions) {
+  let count = 0;
+  let resetAt = now() + windowMs;
+  return (_req: Request, res: Response, next: NextFunction): void => {
+    const ts = now();
+    if (ts >= resetAt) {
+      count = 0;
+      resetAt = ts + windowMs;
+    }
+    if (count >= max) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((resetAt - ts) / 1000))));
+      res.status(429).json({ status: 'daily_limit' });
+      return;
+    }
+    count++;
+    next();
+  };
+}
+
+/** Parse a non-negative integer env value, falling back to the default when unset or invalid. */
+export function readLimit(raw: string | undefined, fallback: number): number {
+  const s = raw?.trim();
+  if (!s) return fallback;
+  const n = Number(s);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * Optional demo passcode. When `passcode` is empty, every request passes (no behaviour change).
+ * Otherwise /api/* (except /api/health) needs header `x-demo-pass` or query `?pass=` to match.
+ */
+export function createDemoPasscodeGate(passcode: string | undefined) {
+  const expected = passcode?.trim() ?? '';
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!expected || req.path === '/health') return next();
+    const rawHeader = req.headers['x-demo-pass'];
+    const header = (Array.isArray(rawHeader) ? rawHeader[0] : rawHeader)?.trim() ?? '';
+    const query = typeof req.query.pass === 'string' ? req.query.pass.trim() : '';
+    if (safeEqual(header, expected) || safeEqual(query, expected)) return next();
+    res.status(401).json({ status: 'passcode_required' });
+  };
+}
