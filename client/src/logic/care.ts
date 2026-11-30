@@ -1,6 +1,6 @@
 import { hasFamilyMentioned } from './agent';
 import { assessOk, assessRecovery, detectDistress, type Distress } from './distress';
-import { CHECKBACK_MIN, emergencyScript, familyScript, guardianScript, REASSURANCE, REASSURE_MS, symptomLabel, WATCH_ACK_MIN } from './escalation';
+import { CHECKBACK_MIN, emergencyScript, familyScript, guardianScript, REASSURANCE, REASSURE_MS, safeNow, symptomLabel, WATCH_ACK_MIN } from './escalation';
 import { checkSuggestion, guard } from './guardrails';
 import { normalize, parseNumber, toDevanagari } from './normalize';
 import { newId, type Records } from './records';
@@ -116,12 +116,32 @@ export class Care {
 
   private escalate(heard: string): void {
     if (this.severity === 'severe') return this.emergency([this.symptom], heard);
+    if (this.symptom === 'low sugar') return this.lowSugar(heard);
     const from = this.rec.now() - REPEAT_WINDOW_MIN * MINUTE;
     const recent = this.rec.db.get('episode').filter((e) => e.type === 'distress' && e.ts >= from).length;
     if (recent < 2) return this.comfort(this.symptom, heard);
     this.rec.finishTasks((t) => t.kind === 'checkback');
     this.rec.task({ kind: 'checkback', due: this.rec.now() + CHECKBACK_MIN * MINUTE, symptom: this.symptom });
     this.watch(this.symptom, heard, `This is complaint number ${recent} in the last ${REPEAT_WINDOW_MIN / 60} hours.`);
+  }
+
+  /** Low sugar she reports herself: say what to do at once (no AI wait), tell the family, check back. */
+  private lowSugar(heard: string): void {
+    const { p } = this.host;
+    const step = p.comfortPlan.find((e) => e.lowSugarStep)?.lowSugarStep;
+    const result = step ? guard('suggestion', checkSuggestion(step, p.comfortPlan, p.elder, true)) : null;
+    const allowed = result?.allowed ? step : undefined;
+    this.phase = null;
+    this.rec.decision({
+      heard, route: 'reflex', intent: 'LOW_SUGAR', guardrails: result?.checks ?? [], contacted: [this.family],
+      chosen: allowed ? `Suggest: ${allowed}` : 'No approved step: keep her seated and alert the family',
+    });
+    if (allowed) this.rec.episode('comfort_step', allowed);
+    this.rec.finishTasks((t) => t.kind === 'checkback');
+    this.rec.task({ kind: 'checkback', due: this.rec.now() + CHECKBACK_MIN * MINUTE, symptom: 'low sugar' });
+    this.watch('low sugar', heard, 'Possible low sugar.', false);
+    const notify = this.kn ? `ನಾನು ${this.family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am letting ${this.family} know.` : `मैं ${this.family} को खबर कर रही हूँ।`;
+    this.host.say([safeNow('low sugar', this.lang), allowed, notify].filter(Boolean).join(' '), { priority: true });
   }
 
   /** Mild: only comfort-plan steps, each checked, then a check-back. */
@@ -154,13 +174,16 @@ export class Care {
     }
     if (blocked.length) this.rec.alert('urgent', 'A comfort step was blocked', blocked.map((b) => b.step).join(' '));
     this.rec.episode('comfort_step', safe.join(' '));
+    // The family hears about every complaint, not only the repeated ones.
+    this.rec.alert('info', `${p.elder.name} reports ${symptomLabel(symptom)}`, `She said: "${heard}". Saathi suggested only the approved comfort steps and will check back.`);
+    const told = this.kn ? `ನಾನು ${this.family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am letting ${this.family} know.` : `मैं ${this.family} को खबर कर रही हूँ।`;
     const askSugar = Boolean(entry?.lowSugarStep && p.elder.hasGlucometer);
     const dontWorry = this.kn ? `ಭಯಪಡಬೇಡಿ, ${this.elderSpoken}.` : this.en ? `Don't worry, ${this.elderSpoken}.` : `घबराइए मत, ${this.elderSpoken}।`;
     const sugarQ = this.kn ? 'ಶುಗರ್ ಎಷ್ಟು ಬಂದಿದೆ?' : this.en ? 'What is your sugar reading?' : 'शुगर कितनी आई?';
-    const fallback = [dontWorry, ...safe, ...(askSugar ? [sugarQ] : [])].join(' ');
+    const fallback = [dontWorry, ...safe, told, ...(askSugar ? [sugarQ] : [])].join(' ');
     const spec: PhrasePrompt = {
       action: 'care_comfort',
-      facts: { elderName: this.elder, symptom, comfortSteps: safe, askSugar, checkbackMin: CHECKBACK_MIN },
+      facts: { elderName: this.elder, familyName: this.family, symptom, comfortSteps: safe, askSugar, checkbackMin: CHECKBACK_MIN },
       fallback,
       require: (r) => safe.every((s) => normalize(r).includes(normalize(s))) && (!askSugar || /[?？]/.test(r)),
       intent: 'CARE_COMFORT',
@@ -385,6 +408,7 @@ export class Care {
       chosen: 'No remedies. Alert family and guardian, call the emergency number', contacted: [family.name, guardian.name, emergency.phone],
     });
     this.host.say(REASSURANCE(this.elder, this.lang), { priority: true });
+    this.host.say(safeNow(symptoms[0], this.lang), { priority: true });
     this.host.say(script, { lang: 'en-IN', priority: true });
     this.host.say(REASSURANCE(this.elder, this.lang), { priority: true });
     this.lastReassured = this.realNow();

@@ -1,7 +1,7 @@
 import type { AgentStep, AgentToolCall, AgentToolResult } from '../../../server/llm';
 import { AGENT_TIMEOUT_MS, buildRequest, MAX_AGENT_STEPS, vetReply, type BuildRequestExtra, type LlmCall, type LlmResponse } from './deliberate';
 import { DEFAULT_CALLBACK_MIN, transition, type Call, type CallEffect, type CallEvent } from './doseCall';
-import { canRemindNow, deadline, FOLLOW_UP_MIN, isHighRisk, unsurePlan } from './dosePolicy';
+import { canRemindNow, deadline, FOLLOW_UP_MIN, isHighRisk, isMedicalQuestion, unsurePlan } from './dosePolicy';
 import { checkAvoid, checkCombination, checkDoseStatus, checkDoseWords, checkMedicalAdvice, checkSuggestion, guard } from './guardrails';
 import { isAskingAllowedFoods, type ProposedHealthChange } from './healthMemory';
 import { matchIntent, parseYesNo } from './intents';
@@ -128,6 +128,14 @@ function callEffectsPrompt(effects: CallEffect[]): { spoken: string[]; nextPromp
   const spoken = effects.filter((e): e is Extract<CallEffect, { type: 'say' }> => e.type === 'say').map((e) => e.text);
   const nextPrompt = spoken.at(-1);
   return { spoken, nextPrompt };
+}
+
+/** Speech often arrives without "?", so question words count too. */
+function soundsLikeAsking(heard: string): boolean {
+  if (isMedicalQuestion(heard) || /[?？]/.test(heard)) return true;
+  const norm = normalize(heard);
+  return /\b(kya|kyaa|kab|kaise|kyun|kyon|kitni|kitna|kaun|kaunsi|kaunsa|sakti|sakta|sakte|poo?ch\w*|puch\w*|bulao|can|could|should|may|what|when|why|how|which|ask|call)\b/.test(norm)
+    || /(?:ಏನು|ಯಾವ|ಯಾವಾಗ|ಹೇಗೆ|ಎಷ್ಟು|ಏಕೆ|ಯಾಕೆ|ಬಹುದಾ|ಬಹುದೇ|ಕೇಳಿ)/.test(norm);
 }
 
 function addCallRequiredChecks(session: Session, ctx: AgentContext, nextCall: Call, effects: CallEffect[]): void {
@@ -760,6 +768,10 @@ function execTool(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolO
     }
 
     case 'ask_family': {
+      // A statement is not a question for the family: let the model answer what she said instead.
+      if (!soundsLikeAsking(ctx.heard)) {
+        return { ok: true, result: { ok: false, detail: 'She did not ask anything. Do not involve the family; reply to what she said.' } };
+      }
       const reason = strArg(tc.args, 'reason', 200) ?? 'AI asked the family';
       session.staged.push({ type: 'ask_family', reason });
       const prompt = ctx.p.elder.language === 'kn-IN'

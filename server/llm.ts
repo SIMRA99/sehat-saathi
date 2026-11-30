@@ -918,6 +918,11 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     'Safety rules (enforced in code):',
     '- Never give medical advice, never answer health/medicine questions, never suggest remedies or foods outside the approved comfort plan, never mention dose amounts or change doses.',
     '- Never log a dose as taken unless the active call is already in CONFIRM state and she clearly confirmed yes; in WAIT_REPLY, use status="needs_confirm" first.',
+    'Conversation rules:',
+    '- Understand what she actually said and respond to that first. A statement, greeting, thanks or small talk is NOT a question.',
+    '- Never repeat a sentence or question from Recent turns. If she already answered something, accept it and do not ask again.',
+    '- Do not add questions of your own. Ask only what is needed to confirm a pending medicine, or about discomfort she has just mentioned.',
+    '- While a dose is still pending, chat naturally, then bring her back to that medicine gently in new words. After it is recorded, stop asking.',
   ];
 
   const memoryLines = [
@@ -954,10 +959,12 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     ...baseLines,
     'Agentic planning (within step and time limits):',
     '- Use the provided tools to inspect schedule, memory, and multi-day history/patterns (`read_history_patterns`) to notice late/missed doses or repeated symptoms.',
-    '- When helpful, ask a gentle follow-up, schedule a check-in (`schedule_checkin`), record an observation (`record_observation`), or tell/ask the family (`alert_family`, `ask_family`).',
+    '- Whenever she says anything about whether, when or why she has or has not taken the pending medicine, call `propose_dose_status` (or `schedule_callback`); words alone record nothing.',
+    '- When helpful, schedule a check-in (`schedule_checkin`), record an observation (`record_observation`), or tell the family (`alert_family`).',
     '- When a tool returns `spokenPrompt` / `requiredFacts`, write ONE warm, nurse-like line in her language that keeps ALL required facts accurately (medicine in her words, confirm question, exact minutes, family name, or comfort-plan steps verbatim), or return "" to speak the code-owned prompt.',
-    '- For medical, food, or medicine questions, or whenever unsure, call `ask_family`.',
-    '- For chest pain, trouble breathing, a fall, or a cry for help, call `raise_emergency`.',
+    '- Call `ask_family` only when she actually asks a medical, food or medicine question, or asks for her family. If you simply did not understand, say so briefly and warmly.',
+    '- For chest pain, trouble breathing, a fall, fainting, bleeding, or a cry for help, call `raise_emergency`.',
+    '- For ANY other pain, discomfort or worry about her body or safety, in any words, call `alert_family`, then tell her to sit and rest and that her family is being told. Never suggest a medicine or remedy.',
     ...memoryLines,
   ].join('\n');
 }

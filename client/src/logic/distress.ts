@@ -4,6 +4,8 @@ export type DistressSeverity = 'severe' | 'mild';
 export interface Distress { severity: DistressSeverity; symptom: string; phrase: string }
 
 const SEVERE: Record<string, string[]> = {
+  fainting: ['behosh', 'fainted', 'fainting', 'passing out', 'ಪ್ರಜ್ಞೆ ತಪ್ಪ'],
+  bleeding: ['khoon beh', 'khoon nikal', 'bleeding', 'ರಕ್ತ ಬರುತ್ತಿದೆ'],
   'chest pain': [
     'seene mein dard', 'chhati mein dard', 'seene dard', 'chest mein dard', 'chest pain', 'pain in my chest', 'seene mein bhari',
     'ಎದೆ ನೋವು', 'ಎದೆಯಲ್ಲಿ ನೋವು', 'ಎದೆ ನೋಯುತ್ತಿದೆ', 'ಎದೆ ಭಾರ', 'ಎದೆಯಲ್ಲಿ ಭಾರ', 'ಹೃದಯದಲ್ಲಿ ನೋವು', 'ಛಾತಿಯಲ್ಲಿ ನೋವು', 'ede novu', 'edeyalli novu', 'chest novu',
@@ -22,11 +24,21 @@ const SEVERE: Record<string, string[]> = {
   ],
 };
 const MILD: Record<string, string[]> = {
+  // Checked first: low sugar needs action straight away.
+  'low sugar': [
+    'sugar low', 'low sugar', 'sugar kam ho', 'sugar gir gayi', 'sugar gir gaya', 'sugar down', 'sugar bahut kam', 'haath kaanp',
+    'ಶುಗರ್ ಕಡಿಮೆ ಆಗಿದೆ', 'ಶುಗರ್ ಲೋ', 'ಕೈ ನಡುಗುತ್ತಿದೆ',
+  ],
   dizzy: ['chakkar', 'sir ghoom', 'dizzy', 'giddy', 'ತಲೆ ಸುತ್ತು', 'ತಲೆ ಸುತ್ತುತ್ತಿದೆ', 'ತಲೆ ತಿರುಗುತ್ತಿದೆ', 'ತಲೆ ಸುತ್ತಿ ಬರುತ್ತಿದೆ', 'tale suttu', 'tale suttuttide', 'tale tiruguttide'],
   anxiety: ['ghabrahat', 'ghabra', 'ಗಾಬರಿ', 'ಗಾಬರಿಯಾಗುತ್ತಿದೆ', 'ಭಯವಾಗುತ್ತಿದೆ', 'ಮನಸ್ಸು ಆತಂಕ', 'ಆತಂಕವಾಗುತ್ತಿದೆ', 'gaabari', 'gabari'],
   acidity: ['acidity', 'jalan', 'pet mein gas', 'gas ho', 'ಎಸಿಡಿಟಿ', 'ಹೊಟ್ಟೆ ಉರಿ', 'ಎದೆ ಉರಿ', 'ಗ್ಯಾಸ್', 'ಗ್ಯಾಸ್ಟ್ರಿಕ್', 'ಹೊಟ್ಟೆಯಲ್ಲಿ ಉರಿ', 'hotte uri', 'ede uri'],
   sleep: ['neend nahi', 'nind nahi', 'cant sleep', 'cannot sleep', 'ನಿದ್ದೆ ಬರುತ್ತಿಲ್ಲ', 'ನಿದ್ರೆ ಬರುತ್ತಿಲ್ಲ', 'ನಿದ್ದೆ ಬರ್ತಿಲ್ಲ', 'ನಿದ್ರೆ ಬರ್ತಿಲ್ಲ', 'nidde baruttilla', 'nidre baruttilla'],
   weakness: ['kamzori', 'weakness', 'tabiyat kharab', 'tabiyat theek nahi', 'tabiyat thik nahi', 'ಸುಸ್ತು', 'ಸುಸ್ತಾಗುತ್ತಿದೆ', 'ಬಲಹೀನತೆ', 'ಆಯಾಸ', 'ಆಯಾಸವಾಗುತ್ತಿದೆ', 'ಹುಷಾರಿಲ್ಲ', 'ಆರೋಗ್ಯ ಸರಿ ಇಲ್ಲ', 'ಮೈ ಸರಿ ಇಲ್ಲ', 'sustu', 'sustaguttide', 'husharilla'],
+  pain: [
+    'dard ho', 'dard hai', 'dard kar', 'sar dard', 'sir dard', 'pet dard', 'kamar dard', 'headache', 'it hurts', 'i have pain',
+    'ನೋವಾಗುತ್ತಿದೆ', 'ತಲೆ ನೋವು', 'ಹೊಟ್ಟೆ ನೋವು',
+  ],
+  'feeling ill': ['bukhar', 'ulti', 'pasina aa', 'fever', 'vomiting', 'ಜ್ವರ', 'ವಾಂತಿ', 'ಬೆವರು'],
 };
 /** Words that may sit inside a phrase: "seene mein bahut tez dard". */
 const FILLERS = new Set([
@@ -54,7 +66,11 @@ export function detectDistress(text: string): Distress | null {
   const words = tokens(text);
   // "se" is a filler, except that removing it must never hide a phrase, so check both forms.
   const forms = [words.join(' '), words.filter((w) => !FILLERS.has(w)).join(' ')];
+  // A low reading she volunteers ("meri sugar 55 hai") counts too, unless something severe was said.
+  const reading = /\bsugar\b(?:\s+\S+){0,2}?\s+(\d{2})\b/.exec(forms[0]);
+  const lowReading = reading && Number(reading[1]) >= 20 && Number(reading[1]) < 70;
   for (const [severity, table] of [['severe', SEVERE], ['mild', MILD]] as const) {
+    if (severity === 'mild' && lowReading) return { severity, symptom: 'low sugar', phrase: reading![0] };
     for (const norm of forms) {
       for (const [symptom, phrases] of Object.entries(table)) {
         const phrase = phrases.find((p) => hasPhrase(norm, p) && !negated(norm, p));

@@ -1818,12 +1818,12 @@ export class Saathi {
         // the call stays open and she is asked the same question again.
         if (mode === 'dose' && this.call && this.isClearDoseAnswer(text)
           && !outcome.staged.some((a) => ['call_transition', 'dose_statement', 'comfort', 'ask_family', 'stock_count'].includes(a.type))) {
-          this.turnAiFailed = true;
           this.rec.decision({
             heard: text, route: 'habit', intent: 'AI_DID_NOT_RECORD', guardrails: outcome.checks,
             options: ['Speak AI reply', 'Record the answer by rules'], chosen: 'Recorded her answer by rules',
           });
-          this.runScriptedFallback(mode, u, text, 'AI did not record the dose answer');
+          // The rules decide what happens; the AI still words it.
+          this.reply(u, text, { skipTranscript: true, allowDeliberate: false });
           return;
         }
         this.commitAiResult(mode, u, text, outcome);
@@ -1834,6 +1834,8 @@ export class Saathi {
   /** A reply the dose rules understand on their own: yes, no, later, forgot, or a stock count. */
   private isClearDoseAnswer(text: string): boolean {
     if (this.call?.state === 'STOCK_ASK') return parseNumber(text) !== null;
+    // A longer sentence may be about something else: leave that to the AI's understanding.
+    if (normalize(text).split(' ').length > 5) return false;
     return parseYesNo(text) !== null
       || ['TAKEN', 'NOT_TAKEN', 'TAKING_NOW', 'OK', 'LATER', 'FORGOT', 'UNSURE', 'STOCK_OUT'].includes(matchIntent(text).intent);
   }

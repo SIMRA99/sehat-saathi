@@ -12,6 +12,19 @@ export const REASSURANCE = (elder: string, lang: Elder['language'] = 'hi-IN') =>
       ? `Help is on the way, ${elder}. I am right here.`
       : `मदद आ रही है, ${toDevanagari(elder)}। मैं यहीं हूँ।`;
 
+/** What to do while help comes: staying safe only, never a medicine or remedy. */
+const SAFE_NOW: Record<string, [string, string, string]> = {
+  'chest pain': ['आराम से बैठ जाइए, चलिए-फिरिए मत।', 'Sit down and rest. Do not walk around.', 'ಆರಾಮವಾಗಿ ಕುಳಿತುಕೊಳ್ಳಿ, ಓಡಾಡಬೇಡಿ.'],
+  'trouble breathing': ['सीधे बैठिए और धीरे-धीरे सांस लीजिए।', 'Sit upright and breathe slowly.', 'ನೆಟ್ಟಗೆ ಕುಳಿತು ನಿಧಾನವಾಗಿ ಉಸಿರಾಡಿ.'],
+  'a fall': ['उठने की कोशिश मत कीजिए, वहीं रहिए।', 'Do not try to get up. Stay where you are.', 'ಏಳಲು ಪ್ರಯತ್ನಿಸಬೇಡಿ, ಅಲ್ಲೇ ಇರಿ.'],
+  fainting: ['ज़मीन पर बैठ या लेट जाइए, खड़े मत होइए।', 'Sit or lie down. Do not stand up.', 'ಕುಳಿತುಕೊಳ್ಳಿ ಅಥವಾ ಮಲಗಿ, ನಿಲ್ಲಬೇಡಿ.'],
+  bleeding: ['साफ़ कपड़े से उस जगह को दबाकर रखिए।', 'Press a clean cloth firmly on it.', 'ಸ್ವಚ್ಛ ಬಟ್ಟೆಯಿಂದ ಅಲ್ಲಿ ಒತ್ತಿ ಹಿಡಿಯಿರಿ.'],
+};
+export const safeNow = (symptom: string, lang: Elder['language'] = 'hi-IN'): string => {
+  const [hi, en, kn] = SAFE_NOW[symptom] ?? ['वहीं आराम से बैठिए।', 'Stay seated where you are.', 'ಅಲ್ಲೇ ಆರಾಮವಾಗಿ ಕುಳಿತುಕೊಳ್ಳಿ.'];
+  return lang === 'kn-IN' ? kn : lang === 'en-IN' ? en : hi;
+};
+
 export const SYMPTOM_ENGLISH: Record<string, string> = {
   dizzy: 'dizziness', anxiety: 'anxiety', acidity: 'acidity', sleep: 'trouble sleeping', weakness: 'weakness',
   silence: 'no reply after reporting a problem',
