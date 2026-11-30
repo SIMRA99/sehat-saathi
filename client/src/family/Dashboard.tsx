@@ -35,6 +35,9 @@ export default function Dashboard({ app }: { app: App }) {
     .sort((a, b) => a.left - b.left)[0];
   // Decisions are shown above, with their own buttons.
   const open = db.get('alert').filter((a) => !a.acknowledged && !a.title.startsWith('Decision needed')).reverse();
+  // Notes (such as an AI line a safety check stopped) are listed below but do not raise the red tile.
+  const urgent = open.filter((a) => a.severity !== 'info');
+  const notes = open.length - urgent.length;
   const [toast, showToast] = useToast();
   const taken = today.filter((d) => d.status === 'taken').length;
   const next = today.filter((d) => d.status === 'pending' && d.scheduled >= now).sort((a, b) => a.scheduled - b.scheduled)[0];
@@ -71,7 +74,7 @@ export default function Dashboard({ app }: { app: App }) {
       <Consults app={app} />
       <div className="tiles">
         <div className="card tile"><span>Lowest stock</span><strong>{lowest?.left ?? '–'}</strong><span>{lowest ? lowest.name : 'No medicines'}{lowest && lowest.left <= LOW_STOCK ? ' · low' : ''}</span></div>
-        <div className={`card tile ${open.length ? 'alerting' : ''}`}><span>Alerts</span><strong>{open.length}</strong><span>{open[0]?.title ?? 'All clear'}</span></div>
+        <div className={`card tile ${urgent.length ? 'alerting' : ''}`}><span>Alerts</span><strong>{urgent.length}</strong><span>{urgent[0]?.title ?? (notes ? `All clear · ${notes} note${notes === 1 ? '' : 's'} below` : 'All clear')}</span></div>
       </div>
       {open.length > 0 && (
         <Section title="Open alerts">

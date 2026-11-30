@@ -76,6 +76,27 @@ export function intentText(intent: string): string {
 
 const ROUTE_TEXT: Record<Decision['route'], string> = { reflex: 'Reflex', habit: 'Rules', deliberate: 'AI' };
 
+/** Why a scripted line was spoken instead of an AI-worded one, in words a family member can read. */
+const FALLBACK_TEXT: Record<string, string> = {
+  key_not_set: 'no AI key set',
+  guardrail_rejected: 'the AI wording was stopped by a safety check',
+  missing_required_content: 'the AI wording left out a required fact',
+  invalid_output: 'the AI answer was not usable',
+  empty_output: 'the AI gave no answer',
+  timeout: 'the AI was too slow',
+};
+
+/** "Scripted fallback (guardrail_rejected): ..." becomes "Scripted line (the AI wording was stopped by a safety check): ...". */
+export function plainChosen(chosen: string): string {
+  return chosen.replace(/^Scripted fallback \(([a-z_]+)[^)]*\)/, (whole, code: string) => (FALLBACK_TEXT[code] ? `Scripted line (${FALLBACK_TEXT[code]})` : whole));
+}
+
+/** When Saathi speaks first there is nothing heard; the record holds the name of the prompt instead. */
+export function plainHeard(heard: string): string {
+  if (!heard) return '(nothing)';
+  return /^[a-z]+(_[a-z]+)+$/.test(heard) ? `Nothing. Saathi spoke first (${heard.replace(/_/g, ' ')}).` : heard;
+}
+
 const involvesFamily = (d: Decision) =>
   d.contacted.length > 0 || d.intent.startsWith('CONSULT') || d.intent === 'ASK_FAMILY' || d.intent === 'FAMILY_ANSWER';
 
@@ -94,14 +115,14 @@ export default function DecisionLog({ app }: { app: App }) {
         return (
           <details key={d.id} className="decision" open={failed || d.intent === 'EMERGENCY'}>
             <summary>
-              <span>{clockText(d.ts)} · <strong>{intentText(d.intent)}</strong> · {d.chosen}</span>
+              <span>{clockText(d.ts)} · <strong>{intentText(d.intent)}</strong> · {plainChosen(d.chosen)}</span>
               <span className={`route-badge ${d.route}`}>{ROUTE_TEXT[d.route] ?? d.route}</span>
               {involvesFamily(d) && <span className="route-badge family">Family</span>}
-              {failed ? <span className="status missed">rule failed</span> : d.guardrails.length > 0 && <span className="status taken">Safety checks passed ✓</span>}
+              {failed ? <span className="status unsure">Stopped by a safety check</span> : d.guardrails.length > 0 && <span className="status taken">Safety checks passed ✓</span>}
               {d.review && <span className={`status ${d.review === 'appropriate' ? 'taken' : 'unsure'}`}>{d.review.replace('_', ' ')}</span>}
             </summary>
             <ol className="tree">
-              <li><b>Heard</b> {d.heard || '(nothing)'}</li>
+              <li><b>Heard</b> {plainHeard(d.heard)}</li>
               <li><b>Route</b> {ROUTE_TEXT[d.route] ?? d.route} <span className="muted">({d.intent})</span></li>
               <li><b>Safety checks</b>
                 {d.guardrails.length ? (
@@ -109,7 +130,7 @@ export default function DecisionLog({ app }: { app: App }) {
                 ) : ' none needed'}
               </li>
               <li><b>Options considered</b> {d.options_considered.join(' · ')}</li>
-              <li><b>Chosen</b> {d.chosen}</li>
+              <li><b>Chosen</b> {plainChosen(d.chosen)}</li>
               <li><b>Contacted</b> {d.contacted.join(', ') || 'no one'}</li>
             </ol>
             <p className="muted">Record versions used: {Object.entries(d.record_versions_used).map(([k, v]) => `${k} v${v}`).join(', ')}</p>
