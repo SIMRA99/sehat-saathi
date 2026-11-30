@@ -12,7 +12,7 @@ Team members:
 - Divya Baragi
 - Nithin G
 
-**Demo video (2 min 43 s):** https://youtu.be/gFjcV4KT30s
+**Demo video (2 min 46 s):** https://youtu.be/ylxEWmPDweI
 
 **Live demo:** https://sehat-saathi-oxxr.onrender.com
 

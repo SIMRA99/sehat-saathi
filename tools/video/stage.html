@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sehat Saathi demo stage</title>
+<!--
+  The 1920x1080 "stage" that the recorder films. It shows the real app in an iframe (left)
+  and a side panel (right) with the chapter, an English note and the dialogue with translations.
+  The recorder only relies on window.stage and on #app being the iframe.
+-->
+<style>
+  @font-face {
+    font-family: 'Baloo 2'; font-weight: 400 800; font-display: block;
+    src: url('fonts/baloo-2-devanagari-wght-normal.woff2') format('woff2');
+    unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF;
+  }
+  @font-face {
+    font-family: 'Baloo 2'; font-weight: 400 800; font-display: block;
+    src: url('fonts/baloo-2-latin-wght-normal.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  }
+
+  :root {
+    --ink: #1a1512;
+    --stage-bg: #15110d;
+    --cream: #fff8ec;
+    --muted: #b9ab97;
+    --sun: #ffb627;
+    --sun-soft: #ffedc2;
+    --teal: #0e6f62;
+    --mint: #dcf5ea;
+    --display: 'Baloo 2', 'Segoe UI', 'Nirmala UI', sans-serif;
+    --body: 'Segoe UI', 'Nirmala UI', Arial, sans-serif;
+
+    /* The iframe's own CSS viewport is --app-w x --app-h; it is then scaled up. */
+    --pad: 36px;
+    --side-w: 440px;
+    --app-w: 1150px;
+    --app-h: 840px;
+    --app-scale: 1.2;       /* 1150 x 840 scaled 1.2 = 1380 x 1008 on the stage */
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; color: var(--cream); font-family: var(--body); }
+  body {
+    background:
+      radial-gradient(700px 520px at 100% 0%, rgba(255, 182, 39, 0.16), transparent 70%),
+      radial-gradient(760px 560px at 72% 100%, rgba(14, 111, 98, 0.3), transparent 70%),
+      var(--stage-bg);
+  }
+
+  .app-wrap {
+    position: absolute; left: var(--pad); top: var(--pad);
+    width: calc(var(--app-w) * var(--app-scale)); height: calc(var(--app-h) * var(--app-scale));
+    border-radius: 28px; overflow: hidden; background: var(--cream);
+    box-shadow: 0 0 0 2px rgba(255, 248, 236, 0.14), 0 24px 70px rgba(0, 0, 0, 0.55);
+  }
+  #app {
+    width: var(--app-w); height: var(--app-h); border: 0; display: block;
+    transform: scale(var(--app-scale)); transform-origin: 0 0;
+  }
+
+  .side {
+    position: absolute; top: var(--pad); right: var(--pad); bottom: var(--pad);
+    width: var(--side-w);
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .brand { font-family: var(--display); font-size: 30px; font-weight: 800; letter-spacing: -0.01em; line-height: 1; }
+  .brand span { color: var(--muted); font-weight: 600; margin-left: 8px; }
+  .chapter {
+    font-family: var(--display); font-size: 23px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+    color: var(--sun); min-height: 30px; margin-top: 14px; transition: opacity 0.3s;
+  }
+  .note {
+    font-family: var(--display); font-size: 33px; line-height: 1.24; font-weight: 600; min-height: 124px;
+    transition: opacity 0.3s;
+  }
+  .lines { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
+  .line { border-radius: 22px; padding: 12px 18px 14px; max-width: 97%; animation: rise 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+  .line.saathi { background: var(--teal); color: #fff; align-self: flex-start; border-bottom-left-radius: 7px; }
+  .line.amma { background: var(--sun-soft); color: var(--ink); align-self: flex-end; border-bottom-right-radius: 7px; }
+  .line .who { font-size: 13px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.72; }
+  .line .text { font-family: var(--display); font-size: 25px; font-weight: 600; line-height: 1.32; }
+  .line .tr { font-size: 18px; line-height: 1.35; margin-top: 3px; opacity: 0.82; }
+  .live {
+    display: flex; gap: 10px; align-items: flex-start;
+    font-size: 15px; line-height: 1.4; color: var(--muted);
+    border-top: 1px solid rgba(255, 248, 236, 0.16); padding-top: 12px;
+  }
+  .live i { flex: none; width: 9px; height: 9px; margin-top: 6px; border-radius: 50%; background: #4ade80; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
+
+  /* Full-screen title cards: a cream one that looks like the app's first page, and an ink one to close. */
+  .card {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; justify-content: center; padding: 0 150px;
+    opacity: 0; pointer-events: none; transition: opacity 0.5s ease;
+  }
+  .card.on { opacity: 1; }
+  .card.light {
+    color: var(--ink);
+    background:
+      radial-gradient(760px 560px at 88% 22%, rgba(255, 182, 39, 0.34), transparent 70%),
+      radial-gradient(820px 600px at 4% 2%, rgba(94, 234, 212, 0.3), transparent 70%),
+      var(--cream);
+  }
+  .card.dark {
+    color: var(--cream);
+    background:
+      radial-gradient(760px 560px at 92% 8%, rgba(255, 182, 39, 0.2), transparent 70%),
+      radial-gradient(820px 600px at 0% 100%, rgba(14, 111, 98, 0.42), transparent 70%),
+      var(--stage-bg);
+  }
+  .card .kicker { font-family: var(--display); font-size: 34px; font-weight: 700; letter-spacing: 0.01em; }
+  .card.light .kicker { color: var(--teal); }
+  .card.dark .kicker { color: var(--sun); }
+  .card .title { font-family: var(--display); font-size: 112px; line-height: 1.06; font-weight: 800; letter-spacing: -0.02em; margin-top: 14px; max-width: 1500px; }
+  .card.big .title { font-size: 300px; line-height: 1.12; margin-top: 0; }
+  .card .title mark {
+    color: inherit; padding: 0 0.08em; border-radius: 12px;
+    background: linear-gradient(transparent 56%, var(--sun) 56%, var(--sun) 90%, transparent 90%);
+  }
+  .card .sub { font-size: 40px; line-height: 1.32; margin-top: 24px; max-width: 1380px; }
+  .card.big .sub { margin-top: 44px; }
+  .card.light .sub { color: #4b4339; }
+  .card.dark .sub { color: #e9dfcf; }
+  .card .foot { position: absolute; left: 150px; right: 150px; bottom: 64px; font-size: 22px; line-height: 1.5; }
+  .card.light .foot { color: #6b6156; }
+  .card.dark .foot { color: var(--muted); }
+  .card .foot b { font-weight: 600; }
+  .card.dark .foot b { color: var(--cream); }
+  .hide { opacity: 0; }
+</style>
+</head>
+<body>
+  <div class="app-wrap"><iframe id="app" title="Sehat Saathi" allow="microphone; autoplay"></iframe></div>
+
+  <aside class="side">
+    <div class="brand">Sehat Saathi<span lang="hi">सेहत साथी</span></div>
+    <div class="chapter" id="chapter"></div>
+    <div class="note" id="note"></div>
+    <div class="lines" id="lines"></div>
+    <div class="live"><i></i><span>Live build, not a mock-up. Amma’s lines are voice clips played into the app’s microphone input. Recognition, decisions and replies happen as you watch.</span></div>
+  </aside>
+
+  <section class="card" id="card">
+    <div class="kicker" id="card-kicker"></div>
+    <div class="title" id="card-title"></div>
+    <div class="sub" id="card-sub"></div>
+    <div class="foot" id="card-foot"></div>
+  </section>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const MAX_LINES = 4;
+  const WHO = { saathi: 'Saathi', amma: 'Amma' };
+
+  // The app to film. The recorder passes ?app=http://localhost:3100/
+  $('app').src = new URLSearchParams(location.search).get('app') || 'http://localhost:3100/';
+
+  function swap(el, text) {
+    if (el.textContent === (text || '')) return;
+    el.classList.add('hide');
+    setTimeout(() => { el.textContent = text || ''; el.classList.remove('hide'); }, 180);
+  }
+
+  window.stage = {
+    /**
+     * Full-screen title card over everything. Pass null to fade it out.
+     * { theme: 'light' | 'dark', big: true for a poster-size title, kicker, title, mark (highlighted end of the title),
+     *   sub, foot: string or array of lines; a line starting with "*" is shown brighter }
+     */
+    card(c) {
+      const card = $('card');
+      if (!c) { card.classList.remove('on'); return; }
+      card.className = `card ${c.theme === 'dark' ? 'dark' : 'light'}${c.big ? ' big' : ''}`;
+      $('card-kicker').textContent = c.kicker || '';
+      const title = $('card-title');
+      title.lang = c.big ? 'hi' : 'en';
+      title.replaceChildren(document.createTextNode(c.title || ''));
+      if (c.mark) { const m = document.createElement('mark'); m.textContent = c.mark; title.append(m); }
+      $('card-sub').textContent = c.sub || '';
+      const foot = $('card-foot');
+      foot.replaceChildren();
+      for (const raw of [].concat(c.foot || [])) {
+        const div = document.createElement('div');
+        if (raw.startsWith('*')) { const b = document.createElement('b'); b.textContent = raw.slice(1); div.append(b); } else div.textContent = raw;
+        foot.append(div);
+      }
+      void card.offsetWidth; // let the new content lay out before the fade starts
+      card.classList.add('on');
+    },
+    /** Small heading in the side panel, e.g. "1 · The dose call". */
+    chapter(text) { swap($('chapter'), text); },
+    /** One or two sentences of English explanation in the side panel. */
+    note(text) { swap($('note'), text); },
+    /** A dialogue line with an optional English translation. Keeps the last few. */
+    line(who, text, translation) {
+      const el = document.createElement('div');
+      el.className = `line ${who === 'amma' ? 'amma' : 'saathi'}`;
+      const w = document.createElement('div'); w.className = 'who'; w.textContent = WHO[who] || who;
+      const t = document.createElement('div'); t.className = 'text'; t.lang = 'hi'; t.textContent = text || '';
+      el.append(w, t);
+      if (translation) { const tr = document.createElement('div'); tr.className = 'tr'; tr.textContent = translation; el.append(tr); }
+      const lines = $('lines');
+      lines.append(el);
+      while (lines.children.length > MAX_LINES) lines.firstElementChild.remove();
+    },
+    /** Replace the text of Saathi's latest line, once she has finished saying all of it. */
+    amend(text) {
+      const all = $('lines').querySelectorAll('.line.saathi .text');
+      if (all.length && text) all[all.length - 1].textContent = text;
+    },
+    clearLines() { $('lines').replaceChildren(); },
+  };
+</script>
+</body>
+</html>

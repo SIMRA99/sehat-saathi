@@ -6,3 +6,5 @@ dist-server
 .git
 *.log
 stt
+tools/video
+.scratch
