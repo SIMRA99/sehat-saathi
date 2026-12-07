@@ -1,4 +1,6 @@
 /** Optional "Deliberate" route: a provider-agnostic LLM call over plain fetch. */
+import { photoNoteLines, sanitizeImageNotes, type ImageNote } from './photoShape';
+
 export const ACTIONS = ['none', 'log_routine', 'answer_pill', 'comfort', 'alert_family', 'ask_family', 'emergency'] as const;
 export type Action = (typeof ACTIONS)[number];
 export interface LlmReply { reply: string; action: Action; params: Record<string, string> }
@@ -122,7 +124,7 @@ export function parseReply(raw: string): LlmReply | null {
   }
 }
 
-function providerRequest(config: LlmConfig, payload: { openaiBody: object; anthropicBody: object }): { url: string; headers: Record<string, string>; body: object } {
+export function providerRequest(config: LlmConfig, payload: { openaiBody: object; anthropicBody: object }): { url: string; headers: Record<string, string>; body: object } {
   if (config.provider === 'openai') {
     return {
       url: 'https://api.openai.com/v1/chat/completions',
@@ -162,7 +164,7 @@ function replyText(provider: LlmConfig['provider'], data: unknown): string {
   return d.content?.filter((b) => b.type === 'text').map((b) => b.text).join('') ?? '';
 }
 
-async function fetchProviderText(
+export async function fetchProviderText(
   config: LlmConfig,
   req: { url: string; headers: Record<string, string>; body: object },
   timeoutMs: number,
@@ -649,6 +651,7 @@ export interface AgentRequest {
   today?: AgentTodayContext;
   importantEpisodes?: Array<{ date: string; time: string; type: string; text: string; salience: number }>;
   dailySummaries?: Array<{ date: string; text: string }>;
+  imageNotes?: ImageNote[];
   call?: AgentCallState;
   question?: { key: string; text: string };
   phrase?: AgentPhraseSpec;
@@ -892,6 +895,7 @@ export function sanitizeAgentRequest(body: unknown): AgentRequest | null {
         })),
       }
       : {}),
+    ...(Array.isArray(body.imageNotes) ? { imageNotes: sanitizeImageNotes(body.imageNotes) } : {}),
     call,
     question,
     phrase,
@@ -943,6 +947,7 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     req.dailySummaries?.length ? `Recent daily summaries: ${JSON.stringify(req.dailySummaries)}` : 'Recent daily summaries: none',
     req.call ? `Active dose call: ${JSON.stringify(req.call)}` : 'Active dose call: none',
     req.question ? `Active learning/check question: ${JSON.stringify(req.question)}` : 'Active learning/check question: none',
+    ...photoNoteLines(req.imageNotes),
     `Recent turns: ${JSON.stringify(req.turns)}`,
   ];
 

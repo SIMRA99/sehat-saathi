@@ -2,7 +2,7 @@
 import type { AgentCallState, AgentPhraseSpec, AgentRequest, AgentStep, AgentTodayContext, AgentToolCall } from '../../../server/llm';
 import { checkReply, guard } from './guardrails';
 import { assembleMemoryContext } from './memory';
-import type { AlertLevel, Belief, Consult, Dose, Episode, GuardrailCheck, ProtectedItem, Summary, Task, TranscriptLine } from '../store/types';
+import type { AlertLevel, Belief, Consult, Dose, Episode, GuardrailCheck, ImageRecord, ProtectedItem, Summary, Task, TranscriptLine } from '../store/types';
 
 export type { AgentCallState, AgentPhraseSpec, AgentRequest, AgentStep, AgentTodayContext, AgentToolCall };
 
@@ -32,6 +32,7 @@ export interface BuildRequestExtra {
   episodes?: Episode[];
   consults?: Consult[];
   summaries?: Summary[];
+  images?: ImageRecord[];
   now?: number;
   phrase?: AgentPhraseSpec;
   steps?: AgentStep[];
@@ -54,6 +55,7 @@ export function buildRequest(
     episodes: extra.episodes ?? [],
     consults: extra.consults ?? [],
     summaries: extra.summaries ?? [],
+    images: extra.images,
     transcripts: recentTurns,
     now: extra.now ?? Date.now(),
     alertLevel: extra.alertLevel ?? 'calm',

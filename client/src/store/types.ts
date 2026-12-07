@@ -1,3 +1,4 @@
+import type { ImageKind } from '../../../server/photoShape';
 import type { Call } from '../logic/doseCall';
 
 export type Anchor = 'breakfast' | 'lunch' | 'dinner' | 'bath' | 'wake' | 'prayer' | 'sleep';
@@ -91,19 +92,23 @@ export interface ApprovalPayload {
   prescriptionPhotoId?: string;
   tabletPhotoId?: string;
   medicineId?: string;
+  /** for photo notes: check the description, or say whether it is the same item as an earlier one */
+  photoAction?: 'confirm' | 'same';
 }
 export interface Approval {
   id: string; ts: number; medicineId: string; slot: string; to: string; reason: string;
   /** set for a one-day shift; omitted for a standing change */
   date?: string; status: 'pending' | 'approved' | 'rejected';
-  /** omitted for routine shifts; 'health' for elder/AI health-field updates */
-  kind?: 'routine' | 'health';
+  /** omitted for routine shifts; 'health' for elder/AI health-field updates; 'photo' for photo notes */
+  kind?: 'routine' | 'health' | 'photo';
   field?: HealthFieldKey;
   fromValue?: string;
   toValue?: string;
   payload?: ApprovalPayload;
   source?: MemorySource;
   photoId?: string;
+  /** the `image` row a photo approval is about */
+  imageId?: string;
 }
 export interface Reminder { medicineId: string; slot: string; time: string; date?: string }
 export interface GuardrailCheck { rule: string; passed: boolean; detail?: string }
@@ -115,6 +120,22 @@ export interface Decision {
 export interface TranscriptLine { id: string; ts: number; who: 'amma' | 'saathi'; text: string; context: 'dose' | 'chat' | 'distress' }
 export interface Summary { date: string; text: string; generatedAt: number }
 export interface Photo { id: string; ts: number; kind: 'prescription' | 'strip' | 'tablet' | 'proof'; medicineId?: string; dataUrl: string }
+/**
+ * One version of what Saathi remembers about a photographed item. Only this text lives in the browser;
+ * the original picture stays in server storage under `blobId`. An update adds a row and keeps the old ones.
+ */
+export interface ImageRecord {
+  id: string; blobId: string; kind: ImageKind; subjectKey: string; description: string; fields: Record<string, string>;
+  capturedAt: number; version: number;
+  /** earlier versions of the same item, oldest first */
+  previousVersionIds: string[];
+  status: 'pending' | 'approved' | 'rejected';
+  confidence: number;
+  /** false when nothing could be read from it (blurry, no AI key, or the AI failed) */
+  readable: boolean;
+  /** a possible earlier record the family has not yet said yes or no to */
+  maybeSameAs?: string;
+}
 export interface CallCard { id: string; ts: number; name: string; relation: string; phone: string; script: string }
 
 /** What the family can tell Saathi to do about a dose it would not decide on alone. */
@@ -153,6 +174,6 @@ export interface AppState {
 export interface Tables {
   protected_item: ProtectedItem; stock: StockRecord[]; dose: Dose[]; task: Task[]; episode: Episode[]; belief: Belief[];
   alert: Alert[]; approval: Approval[]; reminder: Reminder[]; decision: Decision[]; transcript: TranscriptLine[];
-  summary: Summary[]; photo: Photo[]; consult: Consult[]; state: AppState;
+  summary: Summary[]; photo: Photo[]; consult: Consult[]; state: AppState; image: ImageRecord[];
 }
 export type TableName = keyof Tables;

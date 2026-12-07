@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { AGENT_TIMEOUT_MS, type LlmCall, type LlmResponse } from './logic/deliberate';
 import { Saathi } from './logic/engine';
+import { forgetStoredPhotos } from './logic/photoApi';
 import { Db } from './store/db';
 import { blankTables, demoTables } from './store/seed';
 import { ListeningLoop } from './voice/listeningLoop';
@@ -97,7 +98,11 @@ export function useSaathi() {
     bump();
   };
   const loadDemo = () => replaceData(demoTables());
-  const startFresh = () => replaceData(blankTables());
+  const startFresh = () => {
+    // Clearing everything includes the original pictures kept on the server.
+    void forgetStoredPhotos(app.db.get('image').length > 0);
+    replaceData(blankTables());
+  };
   return { ...app, voiceOn, enableVoice, version, loadDemo, startFresh };
 }
 export type App = ReturnType<typeof useSaathi>;

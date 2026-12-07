@@ -14,6 +14,8 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0
 COPY --from=build /app/dist-server ./dist-server
 COPY --from=build /app/client/dist ./client/dist
+# Original photos (only used when PHOTO_STORE_DIR=/data/photos). A new named volume copies this ownership.
+RUN mkdir -p /data/photos && chown node:node /data/photos
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1
