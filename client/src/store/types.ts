@@ -3,6 +3,9 @@ import type { Call } from '../logic/doseCall';
 export type Anchor = 'breakfast' | 'lunch' | 'dinner' | 'bath' | 'wake' | 'prayer' | 'sleep';
 export type DoseStatus = 'pending' | 'taken' | 'missed' | 'unclear' | 'unsure';
 export type AlertLevel = 'calm' | 'watch' | 'emergency';
+import type { PoliceOutcome } from '../logic/police';
+import type { RiskAssessment } from '../logic/risk';
+
 export type Route = 'reflex' | 'habit' | 'deliberate';
 
 export interface Elder {
@@ -111,8 +114,12 @@ export interface Decision {
   id: string; ts: number; heard: string; route: Route; intent: string; guardrails: GuardrailCheck[];
   options_considered: string[]; chosen: string; contacted: string[]; record_versions_used: Record<string, number>;
   review?: 'appropriate' | 'not_appropriate';
+  /** the router's view of what was spoken for this decision, the second AI's answer, and the final words */
+  risk?: RiskAssessment;
+  police?: PoliceOutcome;
+  said?: string;
 }
-export interface TranscriptLine { id: string; ts: number; who: 'amma' | 'saathi'; text: string; context: 'dose' | 'chat' | 'distress' }
+export interface TranscriptLine { id: string; ts: number; who: 'amma' | 'saathi'; text: string; context: 'dose' | 'chat' | 'distress'; /** set on every line Saathi speaks */ risk?: RiskAssessment }
 export interface Summary { date: string; text: string; generatedAt: number }
 export interface Photo { id: string; ts: number; kind: 'prescription' | 'strip' | 'tablet' | 'proof'; medicineId?: string; dataUrl: string }
 export interface CallCard { id: string; ts: number; name: string; relation: string; phone: string; script: string }

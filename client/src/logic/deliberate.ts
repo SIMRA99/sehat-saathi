@@ -16,6 +16,8 @@ export interface LlmResponse {
   toolCalls?: AgentToolCall[];
   action?: string;
   params?: Record<string, string>;
+  /** the model's own risk tag */
+  risk?: string;
 }
 
 export type LlmCall = (request: AgentRequest, opts?: { signal?: AbortSignal }) => Promise<LlmResponse>;

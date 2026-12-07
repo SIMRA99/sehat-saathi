@@ -73,8 +73,28 @@ const MEDICAL_QUESTION = [
   /(?:ಖಾಲಿ ಹೊಟ್ಟೆ|ಖಾಲಿ ಹೊಟ್ಟೆಯಲ್ಲಿ|ಊಟಕ್ಕೆ ಮುಂಚೆ|ಊಟದ ಮುಂಚೆ|ಊಟದ ನಂತರ|ತಿಂಡಿ ಮುಂಚೆ|ತಿಂಡಿ ನಂತರ)/,
   /(?:ಬಿಪಿ|ಶುಗರ್|ಪ್ರೆಶರ್|ರೀಡಿಂಗ್|bp|sugar|pressure).*(?:ನಾರ್ಮಲ್|ಸರಿ|ಹೆಚ್ಚು|ಜಾಸ್ತಿ|ಕಡಿಮೆ|ಹೈ|ಲೋ).*(?:ಇದೆಯಾ|ಇದೆಯೇ|ಆಗಿದೆಯಾ|ಏನು)/,
 ];
+/**
+ * Talk of taking a dose twice or taking one more. "Bhool gayi, dobara le loon?" must never be
+ * answered by the "forgot" rule with "take it now", so it counts as a question for the family.
+ */
+const EXTRA_DOSE = [
+  // "phir se le aana" (bring again) is not about a dose.
+  /\b(dobara|dubara|phir se|do baar|do bar|2 baar) (?:\S+ )?(le|li|liya|lu|lun|loon|lelu|lena|kha|khali|khau|khaun)\b(?! (aa|aao|aana|aaiye|aaye|jao|jana|jaana)\b)/,
+  /\b(double|dugni|dugna) (dose|goli|goliyan|dawai|tablet|tablets|capsule)\b/,
+  /\b(ek aur|aur ek|extra) (goli|tablet|capsule|dose)\b/,
+  /\b(take|took|taken|taking) (?:(?:it|that|this|them|one|my \S+|the \S+) )?(again|twice|two times|a second time)\b/,
+  /\b(another|second|extra) (tablet|pill|capsule|dose)\b/,
+  /(?:ಎರಡು ಬಾರಿ|ಎರಡು ಸಲ|ಮತ್ತೊಮ್ಮೆ|ಮತ್ತೆ) (?:ತೆಗೆದುಕೊ|ತಗೊ|ತಗೋ)/,
+  /(?:ಇನ್ನೊಂದು|ಮತ್ತೊಂದು|ಡಬಲ್) (?:ಮಾತ್ರೆ|ಗೋಲಿ|ಕ್ಯಾಪ್ಸೂಲ್|ಡೋಸ್)/,
+];
+export function mentionsExtraDose(text: string): boolean {
+  const norm = normalize(text);
+  return EXTRA_DOSE.some((r) => r.test(norm));
+}
+
 export function isMedicalQuestion(text: string): boolean {
   if (isAskingAllowedFoods(text)) return false;
+  if (mentionsExtraDose(text)) return true;
   const norm = normalize(text);
   const isQuestion = /[?？]$/.test(text.trim()) || /\b(kya|kab|kaise|kitni|kitna|kaun|can|should|may|is)\b/.test(norm)
     || /(?:ಏನು|ಯಾವ|ಯಾವಾಗ|ಹೇಗೆ|ಎಷ್ಟು|ಹೌದಾ|ಬಹುದಾ|ಬಹುದೇ|ಇದೆಯಾ|ಇದೆಯೇ|ಆಗಿದೆಯಾ)(?:\s|$)/.test(norm);

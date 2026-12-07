@@ -10,6 +10,7 @@ import {
   SARVAM_TTS_MODEL,
   sanitizeTtsRequest,
 } from './sarvam';
+import { registerPolice } from './police';
 import { createDailyCap, createDemoPasscodeGate, createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 export interface CreateAppOptions {
@@ -128,6 +129,8 @@ export function createApp(opts: CreateAppOptions = {}) {
     const reply = await callAgentLlm(llm, context, fetchImpl);
     res.json(reply ? { status: 'ok', ...reply } : { status: 'error' });
   });
+
+  registerPolice(app, { env, fetchImpl, now });
 
   app.use('/api', (_req, res) => res.status(404).json({ status: 'not_found' }));
   app.use(express.static(clientDir));

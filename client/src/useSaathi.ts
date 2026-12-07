@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { AGENT_TIMEOUT_MS, type LlmCall, type LlmResponse } from './logic/deliberate';
 import { Saathi } from './logic/engine';
+import type { PoliceCall, PoliceResponse } from './logic/police';
 import { Db } from './store/db';
 import { blankTables, demoTables } from './store/seed';
 import { ListeningLoop } from './voice/listeningLoop';
@@ -23,11 +24,19 @@ const askAi: LlmCall = async (request, opts) => {
   }
 };
 
+/** The second AI that checks risky wording. The engine applies its own short timeout. */
+const policeAi: PoliceCall = async (request, opts) => {
+  const res = await fetch('/api/police', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request), signal: opts?.signal,
+  });
+  return res.ok ? ((await res.json()) as PoliceResponse) : { status: 'error' };
+};
+
 function create(onChange: () => void) {
   // A first visit starts with nothing registered; the demo loads the sample data on request.
   const db = new Db(window.localStorage, blankTables);
   const speaker = new Speaker();
-  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi);
+  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi, { police: policeAi });
   const loop = new ListeningLoop(speaker, saathi, onChange);
   return { db, speaker, saathi, loop };
 }

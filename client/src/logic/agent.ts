@@ -5,6 +5,7 @@ import { canRemindNow, deadline, FOLLOW_UP_MIN, isHighRisk, isMedicalQuestion, u
 import { checkAvoid, checkCombination, checkDoseStatus, checkDoseWords, checkMedicalAdvice, checkSuggestion, guard } from './guardrails';
 import { isAskingAllowedFoods, type ProposedHealthChange } from './healthMemory';
 import { matchIntent, parseYesNo } from './intents';
+import { higherRisk, type RiskLevel } from './risk';
 import type { Question } from './learning';
 import { summarizeHistoryPatterns } from './memory';
 import { normalize, toDevanagari } from './normalize';
@@ -62,6 +63,8 @@ export type AgentLoopOutcome =
     toolsUsed: string[];
     checks: GuardrailCheck[];
     clearQuestion: boolean;
+    /** the highest risk the model itself reported in any step */
+    aiRisk?: RiskLevel;
   };
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -869,6 +872,7 @@ export async function runAgentLoop(
     clearQuestion: false,
   };
   const steps: AgentStep[] = [];
+  let aiRisk: RiskLevel | undefined;
 
   const finalizeReply = (rawReply: string): { ok: true; reply: string } | { ok: false; blocked: string } => {
     const reply = rawReply.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -916,6 +920,8 @@ export async function runAgentLoop(
       return { outcome: 'fallback', reason: 'error', detail: 'AI route returned an error', checks: session.checks };
     }
 
+    if (res.risk === 'low' || res.risk === 'medium' || res.risk === 'high' || res.risk === 'emergency') aiRisk = higherRisk(aiRisk ?? 'low', res.risk);
+
     // Legacy single-turn action compatibility (used by existing llm.test.ts mocks)
     if (!res.toolCalls?.length && res.action) {
       return { outcome: 'legacy', response: res };
@@ -945,6 +951,7 @@ export async function runAgentLoop(
         toolsUsed: session.toolsUsed,
         checks: session.checks,
         clearQuestion: session.clearQuestion,
+        aiRisk,
       };
     }
 
@@ -976,6 +983,7 @@ export async function runAgentLoop(
           toolsUsed: session.toolsUsed,
           checks: session.checks,
           clearQuestion: session.clearQuestion,
+          aiRisk,
         };
       }
     }

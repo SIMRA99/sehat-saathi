@@ -111,6 +111,21 @@ docker compose --profile whisper up --build
 
 All API routes (`/api/tts`, `/api/stt`, `/api/chat`, `/api/read-photo`) reject cross-origin requests, apply per-minute per-IP rate limits and a global daily cap (see [Deploy (free)](#deploy-free)). When `npm start` runs outside Docker, `.env` is loaded automatically if present.
 
+### Risk router and the second ("police") AI
+
+Every line Saathi speaks is tagged with a route (`reflex`, `rules`, `ai`, `family`) and a risk level, shown in the family's decision log. Code sets the minimum level from what she said, the dose and medicine involved, and the draft reply; the AI can only raise it.
+
+| Level | Typical cause | What happens |
+|---|---|---|
+| low | greetings, small talk | spoken directly |
+| medium | a high-risk medicine, a dose not yet taken | the code guardrails |
+| high | symptoms; a double, unsure or missed risky dose; a health question; a food or medicine interaction; an allergy or avoid item | guardrails, and AI wording also goes to `/api/police` |
+| emergency | chest pain, a fall, trouble breathing, a cry for help | fixed scripts, no AI wait |
+
+The second AI answers only `approve`, `block` or `ask_family`; it never writes words. On anything but `approve`, including an error, a timeout (about 3 seconds) or no configuration, Saathi uses its own scripted line and the family is told. Set `POLICE_LLM_PROVIDER`, `POLICE_LLM_API_KEY`, `POLICE_LLM_MODEL` to use a different model; empty values fall back to `LLM_*`. `DAILY_LIMIT_POLICE` defaults to `1000`. It receives her words, the draft reply, medicines, conditions, allergies, avoid list, combinations, allowed foods and comfort steps; never the address or phone numbers. Without any LLM key nothing is sent. These checks are not clinically validated.
+
+With Sarvam speech-to-text there is no confidence score, so the low-confidence check relies only on how clearly the words match; a dose is still logged as taken only after the repeat-back.
+
 ### Optional: AI photo reading
 
 In registration and **Edit details**, uploaded medical-proof, prescription, and tablet photos show a **Read this photo** button next to the photo with a notice naming the configured AI provider (`OpenAI`, `Azure OpenAI`, or `Anthropic`). Nothing is ever sent automatically: the image is sent to `/api/read-photo` (and forwarded to the configured provider) only when a family member presses **Read this photo**. Extracted values are strict, validated JSON suggestions only. Allowed foods and BP machine status go to **Approvals** as pending items; everything else that is read (for example medicine names or doses) is only shown as a note next to the photo. Nothing alters live records until approved, and photo reading never adds, removes, or changes medicines, doses, or schedules on its own. Without an API key, the button is disabled with an explanation and everything else keeps working.

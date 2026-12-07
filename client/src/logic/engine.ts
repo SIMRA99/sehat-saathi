@@ -18,6 +18,8 @@ import { anchorPhrase, describePill, FINAL_STATES, LOW_STOCK, PURPOSE_LABEL_EN, 
 import { extractPurpose, matchIntent, NEGATED_TAKEN, parseYesNo } from './intents';
 import { findPhrase, normalize, parseNumber, toDevanagari } from './normalize';
 import { newId, Records } from './records';
+import { askPolice, buildPoliceRequest, type PoliceCall, type PoliceOutcome } from './police';
+import { assessRisk, unsafeTakeNow, type RiskAssessment, type RiskInput } from './risk';
 import { ANCHORS, parseRoutine, planRoutineShift, withReminder } from './routine';
 import { dailySummary } from './summary';
 import { dueDoses, dueTasks, expiredDoses, RING_AGAIN_MIN, stockLeft, syncDoses } from './scheduler';
@@ -51,6 +53,10 @@ function isSafeConsultReply(reply: string): boolean {
   );
 }
 
+/** One alert covers the replies held back within this time, so the dashboard is not flooded. */
+const HELD_ALERT_MS = 30 * MINUTE;
+const HELD_TITLE = 'Saathi held back an AI reply';
+
 export interface Voice { say(text: string, opts?: SayOptions): void; stop(): void }
 
 /** Saathi's brain: takes what was heard and what time it is, decides what to say and record. */
@@ -73,6 +79,8 @@ export class Saathi {
   private followUpUntil = 0;
   private turn = 0;
   private context: TranscriptLine['context'] = 'chat';
+  /** the AI wording about to be spoken, so say() can tell it apart from code's own lines */
+  private aiLine: { reply: string; aiRisk?: string; scripted?: string } | null = null;
   private listeners = new Set<() => void>();
 
   constructor(
@@ -80,8 +88,8 @@ export class Saathi {
     private voice: Voice,
     private realNow: () => number = Date.now,
     private llm?: LlmCall,
-    /** fastClearAnswers (default on): clear dose replies skip the AI round-trip. */
-    private agentOpts: { timeoutMs?: number; maxSteps?: number; fastClearAnswers?: boolean } = {},
+    /** fastClearAnswers (default on): clear dose replies skip the AI round-trip. police: checks risky AI wording. */
+    private agentOpts: { timeoutMs?: number; maxSteps?: number; fastClearAnswers?: boolean; police?: PoliceCall; policeTimeoutMs?: number } = {},
   ) {
     this.rec = new Records(db, realNow);
     const engine = this;
@@ -178,8 +186,92 @@ export class Saathi {
     if (!this.turnOpen) this.lastLine = text;
     else if (!this.lastLine.endsWith(text)) this.lastLine = `${this.lastLine} ${text}`;
     this.turnOpen = true;
-    this.rec.transcript('saathi', text, this.context);
+    const ai = this.aiLine?.reply === text ? this.aiLine : null;
+    const risk = this.assess(text, ai ? { aiWorded: true, aiRisk: ai.aiRisk, scripted: ai.scripted } : {});
+    this.rec.transcript('saathi', text, this.context, risk);
+    this.rec.spoke(text, risk);
     this.voice.say(text, { lang: this.p.elder.language, ...opts });
+  }
+
+  // ---------- risk and the second AI ----------
+  private riskInput(reply: string, extra: Partial<RiskInput> = {}): RiskInput {
+    return {
+      heard: this.rec.turn.heard,
+      reply,
+      p: this.p,
+      medicineId: this.rec.turn.medicineId ?? this.call?.doses[this.call.index]?.medicineId,
+      alertLevel: this.alertLevel,
+      distress: this.context === 'distress',
+      family: this.rec.turn.family,
+      ...extra,
+    };
+  }
+  private assess(reply: string, extra: Partial<RiskInput> = {}): RiskAssessment {
+    return assessRisk(this.riskInput(reply, extra));
+  }
+
+  /**
+   * AI wording about to be spoken. Low and medium risk go straight on (the guardrails have run).
+   * High risk waits for the second AI; anything but its "approve" holds the line back.
+   * `done(null)` means no check was needed. `stale` runs if something newer happened while waiting.
+   */
+  private screen(draft: string, extra: Partial<RiskInput>, done: (verdict: PoliceOutcome | null) => void, stale: () => void = () => {}): void {
+    const input = this.riskInput(draft, { ...extra, aiWorded: true });
+    const risk = assessRisk(input);
+    const settle = (verdict: PoliceOutcome) => {
+      this.rec.policed(verdict);
+      done(verdict);
+    };
+    if (unsafeTakeNow(input)) return settle({ verdict: 'block', reason: 'A doubt about a dose must never end in "take it"' });
+    // Emergencies use fixed scripts and are never delayed by a second model.
+    if (risk.level === 'emergency') return settle({ verdict: 'block', reason: 'Emergencies use fixed lines only' });
+    if (risk.level !== 'high') return done(null);
+    const police = this.agentOpts.police;
+    if (!police) return settle({ verdict: 'unavailable', reason: 'The safety checker is not set up' });
+    const turn = this.turn;
+    this.thinking = true;
+    const request = buildPoliceRequest(this.p, input.heard, draft, risk.reasons, input.medicineId);
+    void askPolice(police, request, this.agentOpts.policeTimeoutMs).then((verdict) => {
+      if (this.turn !== turn || this.alertLevel === 'emergency') {
+        if (this.turn === turn) this.thinking = false;
+        stale();
+        return;
+      }
+      this.thinking = false;
+      this.turnOpen = false;
+      settle(verdict);
+      this.emit();
+    });
+  }
+
+  private policeCheck(verdict: PoliceOutcome) {
+    return { rule: 'Second AI safety check', passed: verdict.verdict === 'approve', detail: verdict.reason || verdict.verdict };
+  }
+
+  /** Tell the family once about held-back replies; skip it if this turn already told them something. */
+  private tellFamilyHeld(heard: string, draft: string, verdict: PoliceOutcome): void {
+    if (this.rec.turn.alerted) return;
+    const line = `${this.p.elder.addressAs} said: "${heard || '(nothing)'}". Saathi did not say: "${draft}". ${verdict.reason}.`;
+    const open = this.db.get('alert').find((a) => a.title === HELD_TITLE && !a.acknowledged && this.now() - a.ts < HELD_ALERT_MS);
+    if (!open) this.rec.alert('info', HELD_TITLE, line);
+    else if (heard && !open.message.includes(`"${heard}"`)) {
+      this.db.update('alert', (all) => all.map((a) => (a.id === open.id ? { ...a, message: `${a.message} Also: ${line}`.slice(0, 1200) } : a)));
+    }
+  }
+
+  /** The safe line when a held-back reply leaves nothing else to say. */
+  private heldLine(): string {
+    const family = this.p.contacts.family.name;
+    return this.kn ? `ನಾನು ${family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am letting ${family} know.` : `मैं ${family} को खबर कर रही हूँ।`;
+  }
+
+  /** After a held-back reply: the family decides or is told, and she is never left without an answer. */
+  private afterHeld(heard: string, draft: string, verdict: PoliceOutcome, spoke: boolean): void {
+    if (verdict.verdict === 'ask_family' && !this.rec.turn.alerted) {
+      return this.consultQuestion(heard, 'blocked', 'The safety checker says the family should decide', !spoke);
+    }
+    this.tellFamilyHeld(heard, draft, verdict);
+    if (!spoke) this.say(this.heldLine());
   }
   private get kn(): boolean { return this.p.elder.language === 'kn-IN'; }
   private get en(): boolean { return this.p.elder.language === 'en-IN'; }
@@ -207,13 +299,15 @@ export class Saathi {
    */
   private sayAi(spec: PhrasePrompt & { text?: string; heard?: string; skipAi?: boolean }): void {
     const budgetExhausted = this.turnAiFailed || this.turnAiCalls >= MAX_AGENT_STEPS || Boolean(spec.skipAi);
-    if (this.alertLevel === 'emergency' || !this.aiEnabled() || budgetExhausted) {
+    // What she just said sounds like an emergency: the fixed line at once, with no AI wait.
+    const urgent = this.assess(spec.fallback, { heard: spec.heard ?? this.rec.turn.heard }).level === 'emergency';
+    if (urgent || !this.aiEnabled() || budgetExhausted) {
       this.say(spec.fallback, spec.opts);
       if (this.call && !FINAL_STATES.includes(this.call.state)) {
         this.call.lastLine = spec.fallback;
         this.setCall(this.call);
       }
-      if (this.llm && this.alertLevel !== 'emergency' && !budgetExhausted) {
+      if (this.llm && !urgent && !budgetExhausted) {
         this.rec.decision({
           heard: spec.heard ?? spec.text ?? spec.action,
           route: 'habit',
@@ -281,6 +375,7 @@ export class Saathi {
       this.thinking = false;
       this.turnOpen = false;
 
+      const heard = spec.heard ?? this.rec.turn.heard;
       let chosenLine = spec.fallback;
       let route: 'deliberate' | 'habit' = 'habit';
       let reason = 'scripted fallback';
@@ -316,20 +411,37 @@ export class Saathi {
         }
       }
 
-      this.say(chosenLine, spec.opts);
-      if (this.call && !FINAL_STATES.includes(this.call.state)) {
-        this.call.lastLine = chosenLine;
-        this.setCall(this.call);
-      }
-      this.rec.decision({
-        heard: spec.heard ?? spec.text ?? spec.action,
-        route,
-        intent: spec.intent ?? spec.action.toUpperCase(),
-        guardrails: checks,
-        options: ['Use AI wording', 'Fall back to scripted line'],
-        chosen: route === 'deliberate' ? `AI-worded: ${chosenLine}` : `Scripted fallback (${reason}): ${chosenLine}`,
+      const aiRisk = res && typeof res === 'object' ? res.risk : undefined;
+      const finish = () => {
+        this.aiLine = route === 'deliberate' ? { reply: chosenLine, aiRisk, scripted: spec.fallback } : null;
+        this.say(chosenLine, spec.opts);
+        if (this.call && !FINAL_STATES.includes(this.call.state)) {
+          this.call.lastLine = chosenLine;
+          this.setCall(this.call);
+        }
+        this.rec.decision({
+          heard: spec.heard ?? spec.text ?? spec.action,
+          route,
+          intent: spec.intent ?? spec.action.toUpperCase(),
+          guardrails: checks,
+          options: ['Use AI wording', 'Fall back to scripted line'],
+          chosen: route === 'deliberate' ? `AI-worded: ${chosenLine}` : `Scripted fallback (${reason}): ${chosenLine}`,
+        });
+        this.emit();
+      };
+      if (route !== 'deliberate') return finish();
+
+      const draft = chosenLine;
+      this.screen(draft, { heard, aiRisk, scripted: spec.fallback }, (verdict) => {
+        if (verdict) checks = [...checks, this.policeCheck(verdict)];
+        if (verdict && verdict.verdict !== 'approve') {
+          chosenLine = spec.fallback;
+          route = 'habit';
+          reason = `police_${verdict.verdict}`;
+          this.tellFamilyHeld(heard, draft, verdict);
+        }
+        finish();
       });
-      this.emit();
     });
   }
 
@@ -365,6 +477,8 @@ export class Saathi {
     this.turnOpen = false;
     this.note = '';
     this.thinking = false;
+    this.aiLine = null;
+    this.rec.beginTurn();
     if (!preserveBudget) {
       this.turnAiCalls = 0;
       this.turnAiFailed = false;
@@ -1189,6 +1303,7 @@ export class Saathi {
   private openConsult(kind: ConsultKind, summary: string, heard: string, doseId?: string): Consult {
     const c: Consult = { id: newId(), ts: this.now(), kind, doseId, heard, summary, options: CONSULT_OPTIONS[kind], status: 'open' };
     this.db.update('consult', (all) => [...all, c].slice(-100));
+    this.rec.turn.family = true;
     this.rec.episode('consult', `Asked the family: ${summary}`);
     this.rec.alert('urgent', `Decision needed: ${summary}`, `${this.p.elder.addressAs} said: "${heard || '(nothing)'}". Saathi has not given her any instruction and is waiting for your answer on the dashboard.`);
     return c;
@@ -1199,6 +1314,7 @@ export class Saathi {
     const d = this.db.get('dose').find((x) => x.id === doseId);
     if (!d) return;
     const med = this.p.medicines.find((m) => m.id === d.medicineId)!;
+    this.rec.turn.medicineId = med.id;
     const who = this.p.elder.addressAs;
     const what = `the ${med.name} dose due at ${d.slot}`;
     const summary = {
@@ -1286,6 +1402,8 @@ export class Saathi {
     const name = dose ? this.spokenDose(dose.medicineId) : (this.kn ? 'ಮಾತ್ರೆ' : this.en ? 'medicine' : 'दवाई');
     this.newTurn();
     this.context = 'chat';
+    this.rec.turn.family = true;
+    this.rec.turn.medicineId = med?.id;
     const choice = c.answer?.choice;
     const lines: string[] = [];
     if (choice === 'take_now' && dose) {
@@ -1576,6 +1694,7 @@ export class Saathi {
     // The dose table shows everything she said about this medicine, e.g. "haan le li · haan".
     this.lastHeard = this.heardFor === dose.doseId && this.lastHeard ? `${this.lastHeard} · ${u.text}` : u.text;
     this.heardFor = dose.doseId;
+    this.rec.turn.medicineId = dose.medicineId;
     const used = findUsedName(text);
     const med = this.p.medicines.find((m) => m.id === dose.medicineId)!;
     if (used && used !== normalize(med.description)) this.noteName(med.id, used, false, u.text);
@@ -1838,7 +1957,7 @@ export class Saathi {
         this.care.emergency([outcome.symptom || 'a serious problem'], text, 'deliberate');
         return;
       case 'legacy':
-        this.act(text, outcome.response);
+        this.actScreened(text, outcome.response);
         return;
       case 'ok':
         // The AI may chat, but a clear dose answer must never be left unrecorded: otherwise
@@ -1853,9 +1972,69 @@ export class Saathi {
           this.reply(u, text, { skipTranscript: true, allowDeliberate: false });
           return;
         }
-        this.commitAiResult(mode, u, text, outcome);
+        this.screenAiResult(mode, u, text, outcome);
         return;
     }
+  }
+
+  private screenAiResult(mode: 'dose' | 'question' | 'chat', u: Utterance, text: string, res: Extract<AgentLoopOutcome, { outcome: 'ok' }>): void {
+    // The model rating its own turn an emergency raises it to the fixed emergency script.
+    if (res.aiRisk === 'emergency') {
+      this.pauseCall();
+      this.question = null;
+      return this.care.emergency(['a serious problem'], text, 'deliberate');
+    }
+    const scripted = res.spokenPrompts.join(' ');
+    const commit = () => {
+      this.aiLine = res.reply ? { reply: res.reply, aiRisk: res.aiRisk, scripted } : null;
+      this.commitAiResult(mode, u, text, res);
+    };
+    if (!res.reply) return commit();
+    this.screen(res.reply, { heard: text, aiRisk: res.aiRisk, scripted }, (verdict) => {
+      if (!verdict) return commit();
+      res.checks = [...res.checks, this.policeCheck(verdict)];
+      if (verdict.verdict === 'approve') return commit();
+      // Her words are still acted on by the rules; only the model's wording is dropped.
+      this.commitAiResult(mode, u, text, { ...res, reply: '' }, { draft: res.reply, verdict });
+    }, () => this.keepFamilyActions(text, res.staged));
+  }
+
+  /** Something newer arrived during the safety check: what was meant for the family still reaches them. */
+  private keepFamilyActions(heard: string, staged: Extract<AgentLoopOutcome, { outcome: 'ok' }>['staged']): void {
+    for (const a of staged) {
+      if (a.type === 'alert_family') this.rec.alert(a.severity, a.title, a.message);
+      else if (a.type === 'ask_family') this.consultQuestion(heard, 'blocked', a.reason, false);
+      else if (a.type === 'comfort') this.rec.alert('info', `${this.p.elder.name} reports ${a.symptom}`, `She said: "${heard}".`);
+    }
+  }
+
+  /** The single-action route: only replies spoken in the model's own words need the check. */
+  private actScreened(heard: string, r: LlmResponse): void {
+    if (r.risk === 'emergency') return this.act(heard, { ...r, action: 'emergency' });
+    const modelWords = !['emergency', 'comfort', 'answer_pill', 'ask_family'].includes(r.action ?? '');
+    const draft = r.reply?.trim();
+    if (!modelWords || !draft || !vetReply(r, this.p).allowed) return this.act(heard, r);
+    const speak = () => {
+      this.aiLine = { reply: draft, aiRisk: r.risk };
+      this.act(heard, r);
+    };
+    const alertIfAsked = () => {
+      if (r.action === 'alert_family') this.rec.alert('urgent', `${this.p.elder.name} may need you`, `${this.p.elder.addressAs} said: "${heard}"`);
+    };
+    this.screen(draft, { heard, aiRisk: r.risk }, (verdict) => {
+      if (!verdict || verdict.verdict === 'approve') return speak();
+      this.rec.decision({
+        heard, route: 'deliberate', intent: `LLM_${(r.action ?? 'none').toUpperCase()}`, guardrails: [this.policeCheck(verdict)],
+        options: ['Speak and act', 'Use the safe line'], chosen: `Scripted fallback (police_${verdict.verdict}): ${this.heldLine()}`,
+        contacted: [this.p.contacts.family.name],
+      });
+      alertIfAsked();
+      const params = r.params ?? {};
+      if (r.action === 'log_routine' && (ANCHORS as string[]).includes(params.anchor) && /^([01]\d|2[0-3]):[0-5]\d$/.test(params.time ?? '')) {
+        this.logRoutine(params.anchor as Anchor, params.time, heard);
+      }
+      this.afterHeld(heard, draft, verdict, false);
+    }, alertIfAsked);
   }
 
   private get fastPath(): boolean { return this.agentOpts.fastClearAnswers !== false; }
@@ -1886,8 +2065,10 @@ export class Saathi {
     u: Utterance,
     text: string,
     res: Extract<AgentLoopOutcome, { outcome: 'ok' }>,
+    held?: { draft: string; verdict: PoliceOutcome },
   ): void {
     let spokeAlready = false;
+    const linesBefore = this.rec.turn.said.length;
     let askedFollowUpQuestion = false;
     let recordedObservation = false;
     const contacted: string[] = [];
@@ -1899,6 +2080,7 @@ export class Saathi {
           if (activeDose) {
             this.lastHeard = this.heardFor === activeDose.doseId && this.lastHeard ? `${this.lastHeard} · ${u.text}` : u.text;
             this.heardFor = activeDose.doseId;
+            this.rec.turn.medicineId = activeDose.medicineId;
             const used = findUsedName(text);
             const med = this.p.medicines.find((m) => m.id === activeDose.medicineId);
             if (used && med && used !== normalize(med.description)) this.noteName(med.id, used, false, u.text);
@@ -2011,7 +2193,11 @@ export class Saathi {
     if (mode === 'question' && !askedFollowUpQuestion) this.question = null;
     if (!spokeAlready) {
       if (res.reply) this.say(res.reply);
-      else if (mode === 'question') this.say(this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : this.en ? 'Okay, thank you.' : 'ठीक है, धन्यवाद।');
+      else if (mode === 'question' && !held) this.say(this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : this.en ? 'Okay, thank you.' : 'ठीक है, धन्यवाद।');
+    }
+    if (held) {
+      this.afterHeld(text, held.draft, held.verdict, this.rec.turn.said.length > linesBefore);
+      contacted.push(this.p.contacts.family.name);
     }
     if (!recordedObservation && mode !== 'dose') {
       this.rec.episode('note', `${this.p.elder.addressAs} said: "${text}"`, {
@@ -2210,7 +2396,7 @@ export class Saathi {
         this.fallback(text, 'The AI route returned invalid output');
       } else {
         if (response.status === 'key_not_set') this.aiStatus = 'key_not_set';
-        if (response.status === 'ok' && response.reply) this.act(text, response);
+        if (response.status === 'ok' && response.reply) this.actScreened(text, response);
         else this.fallback(text, response.status === 'key_not_set' ? 'AI key not set' : 'The AI route failed');
       }
       this.emit();

@@ -122,7 +122,7 @@ export function parseReply(raw: string): LlmReply | null {
   }
 }
 
-function providerRequest(config: LlmConfig, payload: { openaiBody: object; anthropicBody: object }): { url: string; headers: Record<string, string>; body: object } {
+export function providerRequest(config: LlmConfig, payload: { openaiBody: object; anthropicBody: object }): { url: string; headers: Record<string, string>; body: object } {
   if (config.provider === 'openai') {
     return {
       url: 'https://api.openai.com/v1/chat/completions',
@@ -162,7 +162,7 @@ function replyText(provider: LlmConfig['provider'], data: unknown): string {
   return d.content?.filter((b) => b.type === 'text').map((b) => b.text).join('') ?? '';
 }
 
-async function fetchProviderText(
+export async function fetchProviderText(
   config: LlmConfig,
   req: { url: string; headers: Record<string, string>; body: object },
   timeoutMs: number,
@@ -658,6 +658,17 @@ export interface AgentRequest {
 export interface AgentLlmReply {
   reply: string;
   toolCalls: AgentToolCall[];
+  /** the model's own risk tag; the client only ever lets it raise the level */
+  risk?: 'low' | 'medium' | 'high' | 'emergency';
+}
+
+const RISK_TAG = /\s*\[risk:\s*(low|medium|high|emergency)\]/gi;
+
+/** Remove the tag so it is never spoken, and keep what it said. */
+function takeRiskTag(raw: string): { reply: string; risk?: AgentLlmReply['risk'] } {
+  const found = [...raw.matchAll(RISK_TAG)].map((m) => m[1].toLowerCase());
+  const risk = (['emergency', 'high', 'medium', 'low'] as const).find((r) => found.includes(r));
+  return { reply: raw.replace(RISK_TAG, '').trim(), ...(risk ? { risk } : {}) };
 }
 
 const isPlainObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -920,6 +931,7 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     'Safety rules (enforced in code):',
     '- Never give medical advice, never answer health/medicine questions, never suggest remedies or foods outside the approved comfort plan, never mention dose amounts or change doses.',
     '- Never log a dose as taken unless the active call is already in CONFIRM state and she clearly confirmed yes; in WAIT_REPLY, use status="needs_confirm" first.',
+    '- If she mentions a symptom, a doubt about a dose or food with medicine, or you are not sure your line is safe, end your line with the tag [risk:high]. It is removed before speaking.',
     'Conversation rules:',
     '- Understand what she actually said and respond to that first. A statement, greeting, thanks or small talk is NOT a question.',
     '- Never repeat a sentence or question from Recent turns. If she already answered something, accept it and do not ask again.',
@@ -1043,7 +1055,7 @@ export function parseAgentResponse(provider: LlmConfig['provider'], data: unknow
     if (!Array.isArray(choices) || !choices.length || !isPlainObj(choices[0])) return null;
     const msg = choices[0].message;
     if (!isPlainObj(msg)) return null;
-    const reply = typeof msg.content === 'string' ? msg.content.trim() : '';
+    const { reply, risk } = takeRiskTag(typeof msg.content === 'string' ? msg.content.trim() : '');
     if (reply.length > 260) return null;
     const toolCalls: AgentToolCall[] = [];
     if (msg.tool_calls !== undefined) {
@@ -1063,7 +1075,7 @@ export function parseAgentResponse(provider: LlmConfig['provider'], data: unknow
       }
     }
     if (!reply && !toolCalls.length) return null;
-    return { reply, toolCalls };
+    return { reply, toolCalls, ...(risk ? { risk } : {}) };
   }
 
   if (data.stop_reason === 'refusal') return null;
@@ -1080,10 +1092,10 @@ export function parseAgentResponse(provider: LlmConfig['provider'], data: unknow
     }
   }
   if (toolCalls.length > 6) return null;
-  const reply = textParts.join(' ').trim();
+  const { reply, risk } = takeRiskTag(textParts.join(' ').trim());
   if (reply.length > 260) return null;
   if (!reply && !toolCalls.length) return null;
-  return { reply, toolCalls };
+  return { reply, toolCalls, ...(risk ? { risk } : {}) };
 }
 
 /** Relay one native tool-calling or phrasing step to OpenAI, Azure OpenAI, or Anthropic. Never logs conversation text or keys. */
