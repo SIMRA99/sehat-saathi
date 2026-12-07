@@ -5,14 +5,14 @@
   "description": "Voice-first medication companion for elderly Indians",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "vite",
     "dev:server": "npm run build:server && node dist-server/index.cjs",
     "typecheck": "tsc --noEmit",
     "build:client": "vite build",
-    "build:server": "esbuild server/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist-server/index.cjs",
+    "build:server": "esbuild server/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist-server/index.cjs",
     "build": "npm run typecheck && npm run build:client && npm run build:server",
     "start": "node dist-server/index.cjs",
     "test": "vitest run"

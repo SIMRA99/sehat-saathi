@@ -1,5 +1,6 @@
 # Build stage: install everything, build the React client and bundle the server.
-FROM node:20-alpine AS build
+# Node 22+ is needed for the built-in WebSocket used by realtime speech-to-text.
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -9,7 +10,7 @@ COPY client ./client
 RUN npm run build
 
 # Runtime stage: only the bundled server and the static client (no node_modules).
-FROM node:20-alpine
+FROM node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0
 COPY --from=build /app/dist-server ./dist-server

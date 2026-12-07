@@ -98,6 +98,8 @@ docker compose --profile whisper up --build
 | `DAILY_LIMIT_CHAT` / `_TTS` / `_STT` / `_PHOTO` | `2000` / `3000` / `2000` / `100` | Global per-route requests per 24h (in memory, resets on restart). Over the cap the server returns `429` and the app falls back to scripted lines and browser voice. `0` turns a route off |
 | `DEMO_PASSCODE` | empty (off) | When set, every `/api/*` call except `/api/health` must send header `x-demo-pass` (or `?pass=`) with this value |
 | `TRUST_PROXY` | empty | Set `1` behind a hosting proxy (Render) so per-IP rate limits see the real client IP |
+| `DAILY_LIMIT_STT_STREAM` | `3600` | Seconds of audio per 24h for realtime speech-to-text (see [Interrupting Saathi](#interrupting-saathi)). `0` turns streaming off |
+| `STT_STREAM_MAX_SESSIONS` | `4` | Realtime streams that may be open at once |
 
 ### What is sent to external APIs
 
@@ -117,13 +119,34 @@ In registration and **Edit details**, uploaded medical-proof, prescription, and 
 
 ### Run without Docker
 
-Needs Node.js 20 or newer.
+Needs Node.js 22 or newer.
 
 ```bash
 npm ci
 npm test
 npm run build && npm start      # http://localhost:3000
 ```
+
+---
+
+## Interrupting Saathi
+
+She can talk over Saathi, and Saathi adjusts (`client/src/logic/interrupt.ts`):
+
+| She says, while Saathi is talking | Saathi |
+|---|---|
+| "hmm", "accha", "theek hai" | carries on |
+| "haan" to a question that is not finished yet | finishes, then asks again. It never counts |
+| "ruko", "ek minute", "bas" | stops, and waits at least 30 seconds |
+| a correction or something new | stops and handles it |
+| "seene mein dard", "bachao" and other distress | stops at once: the usual reflex path |
+
+- A dose record never changes from speech heard over Saathi or mixed with its voice: "le li" goes to the usual repeat-back, anything else is asked again.
+- The fixed emergency lines are never cut off. Distress said over them is still handled.
+- With `SARVAM_API_KEY`, audio is streamed to Sarvam realtime STT (`saaras:v4`) **only during a conversation** (Saathi speaking, a reply awaited, or a dose call), with the names of her medicines, the wake word and the primary family member's name as `keyterms`. Streaming is billed by audio time. At other times, and automatically if streaming fails, short recorded clips are used as before (without interruption).
+- The browser talks to our server (`POST /api/stt-stream`, events returned on the same response); only the server holds the key and the Sarvam socket. A session ends after 180 s, or 10 s without audio. A hosting proxy must not buffer that response.
+- Without a Sarvam key, interruption works through the browser's own recogniser. Local Whisper cannot be interrupted.
+- **Echo:** the microphone asks for `echoCancellation`. Server voices play through an ordinary `<audio>` element, which desktop Chrome and Edge are expected to cancel; the browser `speechSynthesis` fallback is rendered by the operating system and may not be cancelled at all. This has not been measured on real devices, so Saathi also cuts its own words out of what it hears. A TV or another person talking can still interrupt it during a conversation.
 
 ---
 

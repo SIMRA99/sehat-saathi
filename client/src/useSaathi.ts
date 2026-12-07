@@ -46,6 +46,7 @@ export function useSaathi() {
         stt?: 'ok' | 'off';
         sttModel?: string;
         sttEngine?: 'sarvam' | 'whisper' | 'browser';
+        sttStream?: boolean;
         tts?: 'sarvam' | 'browser';
         ttsEngine?: 'sarvam' | 'browser';
       }>)
@@ -57,6 +58,7 @@ export function useSaathi() {
         if (h.stt === 'ok') {
           app.loop.recognizer.model = h.sttModel ?? '';
           app.loop.recognizer.setEngine(h.sttEngine === 'sarvam' ? 'sarvam' : 'whisper');
+          app.loop.recognizer.streaming = h.sttEngine === 'sarvam' && Boolean(h.sttStream);
         }
         bump();
       })
