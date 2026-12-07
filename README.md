@@ -1,8 +1,8 @@
 # Sehat Saathi
 
-**A voice-first medication companion for elderly Indians, in Hindi, Hinglish, English, and experimental Kannada.**
+**A voice-first medication companion for elderly Indians, in Hindi, Hinglish and English.**
 
-> **Note on Kannada (`kn-IN`):** Kannada voice/text support is **experimental** and has **not yet been reviewed by a native speaker**. Please review the phrases in [docs/KANNADA_REVIEW.md](docs/KANNADA_REVIEW.md) before using Kannada with an elder.
+> **Kannada is a future plan.** An early draft (`kn-IN`) is in the code and can be selected, but it is not ready for use: it has **not been reviewed by a native speaker**. The phrases waiting for review are in [docs/KANNADA_REVIEW.md](docs/KANNADA_REVIEW.md).
 
 Built by **Team Hack Like Houdini** for the Scaler × Wispr "India Runs on Voice" hackathon.
 
@@ -202,7 +202,7 @@ mic → speech-to-text (+ confidence)
 |---|---|
 | Frontend | React (Vite). Type is Baloo 2 (SIL Open Font License), bundled so Devanagari and Latin look the same on every machine |
 | Backend | Node.js + Express (serves the app and `/api/tts`, `/api/stt`, `/api/chat`, `/api/read-photo`) |
-| Speech-to-text and text-to-speech | Sarvam AI (`saaras:v4` / `bulbul:v3`, optional) with free fallbacks: Web Speech API (`hi-IN`, `en-IN`, `kn-IN`) and optional local Whisper |
+| Speech-to-text and text-to-speech | Sarvam AI (`saaras:v4` / `bulbul:v3`, optional) with free fallbacks: Web Speech API (`hi-IN`, `en-IN`) and optional local Whisper |
 | Tests | Vitest |
 | AI chat (optional) | OpenAI / Azure OpenAI / Anthropic API, via the backend |
 | Storage | Browser localStorage |
@@ -210,7 +210,7 @@ mic → speech-to-text (+ confidence)
 
 ### Dependencies and fallbacks
 
-- **Sarvam AI (optional):** provides Indian-language TTS (`hi-IN`, `en-IN`, `kn-IN`) and STT when `SARVAM_API_KEY` is configured. Speech audio and spoken text are sent to Sarvam AI's servers. On any error or timeout (6s, or 3s for urgent speech), TTS automatically falls back to browser `speechSynthesis` (preferring Microsoft Edge natural voices Swara, Neerja, and Sapna, then other female and Google voices).
+- **Sarvam AI (optional):** provides Indian-language TTS (`hi-IN`, `en-IN`) and STT when `SARVAM_API_KEY` is configured. Speech audio and spoken text are sent to Sarvam AI's servers. On any error or timeout (6s, or 3s for urgent speech), TTS automatically falls back to browser `speechSynthesis` (preferring Microsoft Edge natural voices Swara, Neerja, and Sapna, then other female and Google voices).
 - **Web Speech API & local Whisper:** free fallbacks when `SARVAM_API_KEY` is not set. Chrome's Web Speech API sends microphone audio to Google's speech service; for offline on-device STT where audio stays on your machine, start the optional `whisper` Docker profile.
 - **LLM:** optional. The core flows run on rules, so the app keeps working if the LLM is unavailable or too expensive, and the provider can be swapped.
 - **WhatsApp:** uses share links, so there are no API costs.
@@ -246,6 +246,10 @@ sehat-saathi/
 - Sehat Saathi is not a medical device.
 - Reminders run only while the app is open in the browser.
 - Data lives in the browser's localStorage; there is no account or sync between devices.
+
+## Future plans
+
+- **Kannada support**, after a native speaker has reviewed every scripted line.
 
 ---
 
