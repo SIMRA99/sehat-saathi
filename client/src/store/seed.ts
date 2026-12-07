@@ -133,7 +133,7 @@ export function seedTables(now = Date.now(), p: ProtectedItem = seedProtected())
   return {
     protected_item: p,
     stock: [{ medicineId: 'bp', count: 12, seq: 0 }, { medicineId: 'sugar', count: 20, seq: 0 }, { medicineId: 'heart', count: 6, seq: 0 }],
-    dose, episode, belief, task: [], alert, approval: [], reminder: [], decision: [], transcript: [], summary: [], photo: [], consult,
+    dose, episode, belief, task: [], alert, approval: [], reminder: [], decision: [], transcript: [], summary: [], photo: [], consult, image: [],
     // The demo clock starts a little before the morning medicines. The learning week ended long ago.
     state: {
       clock: { sim: atTime(today, '08:45'), real: now }, alertLevel: 'calm', callCards: [], learningStart: addDays(today, -HISTORY_DAYS),
@@ -156,7 +156,7 @@ export function blankTables(now = Date.now()): Tables {
       settings: { homeListening: true, confidenceThreshold: 0.6, wakeWord: 'saathi, beta' },
       declarationAccepted: false, declaration: { accurate: false, doctorReviewed: false, terms: false }, activated: false,
     },
-    stock: [], dose: [], task: [], episode: [], belief: [], alert: [], approval: [], reminder: [], decision: [], transcript: [], summary: [], photo: [], consult: [],
+    stock: [], dose: [], task: [], episode: [], belief: [], alert: [], approval: [], reminder: [], decision: [], transcript: [], summary: [], photo: [], consult: [], image: [],
     state: { clock: { sim: now, real: now }, alertLevel: 'calm', callCards: [], learningStart: dateKey(now), learnIndex: 0, seq: 1, onboarding: { stage: 1 } },
   };
 }

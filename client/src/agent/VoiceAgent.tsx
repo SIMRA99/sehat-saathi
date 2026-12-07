@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import AddPhoto from '../elder/AddPhoto';
 import { readImage } from '../elder/image';
 import SafetyPanel from '../elder/SafetyPanel';
 import { BrandMark, CameraIcon, ClockIcon, CloseIcon, KeyboardIcon, MenuIcon, MicIcon, PhoneIcon } from '../icons';
@@ -187,6 +188,11 @@ export default function VoiceAgent({ app, onNavigate, showBrain = false }: { app
             {photoError && <p className="pill warn" role="alert">{photoError}</p>}
           </>
         )}
+
+        {/* Hidden rather than removed, so a photo being taken when a call rings is not lost. */}
+        <div style={{ display: asking || saathi.ringing || level === 'emergency' ? 'none' : 'contents' }}>
+          <AddPhoto app={app} camera />
+        </div>
 
         <footer className="controls">
           {saathi.ringing ? (

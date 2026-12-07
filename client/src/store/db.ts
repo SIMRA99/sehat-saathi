@@ -8,7 +8,7 @@ export interface Version<T> { version: number; ts: number; by: Actor; data: T }
 const KEEP_OLD = 2;
 const PREFIX = 'sehat.';
 /** Bulky or high-churn tables keep only the previous version. */
-const KEEP_ONE: TableName[] = ['photo', 'state', 'transcript', 'decision'];
+const KEEP_ONE: TableName[] = ['photo', 'state', 'transcript', 'decision', 'image'];
 
 export function memoryStorage(): KeyValue {
   const map = new Map<string, string>();

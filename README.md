@@ -115,6 +115,16 @@ All API routes (`/api/tts`, `/api/stt`, `/api/chat`, `/api/read-photo`) reject c
 
 In registration and **Edit details**, uploaded medical-proof, prescription, and tablet photos show a **Read this photo** button next to the photo with a notice naming the configured AI provider (`OpenAI`, `Azure OpenAI`, or `Anthropic`). Nothing is ever sent automatically: the image is sent to `/api/read-photo` (and forwarded to the configured provider) only when a family member presses **Read this photo**. Extracted values are strict, validated JSON suggestions only. Allowed foods and BP machine status go to **Approvals** as pending items; everything else that is read (for example medicine names or doses) is only shown as a note next to the photo. Nothing alters live records until approved, and photo reading never adds, removes, or changes medicines, doses, or schedules on its own. Without an API key, the button is disabled with an explanation and everything else keeps working.
 
+### Optional: photo memory
+
+Off unless `PHOTO_STORE_DIR` is set (Docker Compose: `/data/photos`, a named volume that survives restarts; `npm start`: for example `./photo-store`). Then the voice screen has a **Show a photo** button and the family dashboard a **Photos** section.
+
+- **Where things live:** the original picture is stored on the server (AES-256-GCM encrypted if `PHOTO_ENCRYPTION_KEY` is set to 64 hex characters; losing the key loses the photos). The browser keeps only a short note that points to it. Originals keep their camera metadata, which may include location.
+- **What the AI sees:** only after a consent notice, one smaller copy of the chosen photo plus the short notes of earlier items go to the configured provider (`/api/photos/analyse`). Current notes are also part of the chat memory context, marked confirmed or not. Without an API key the photo is stored and the note says it could not be read.
+- **Updates:** a photo recognised as the same item becomes a new version; older pictures and notes are kept until someone deletes them. If the match is doubtful, it stays separate and the family is asked in **Approvals**.
+- **Safety:** text in a photo is treated as data. A photo never changes medicines, doses, schedules or health facts; approving it only confirms the note.
+- **Access is not real authentication.** Each browser holds a random token that is needed to read or delete its photos; anyone who copies it can too, and clearing browser data loses access (the files stay on the server). **Do not use this for real patients on a public server.** `DEMO_PASSCODE`, rate limits and daily caps (`DAILY_LIMIT_PHOTO_UPLOAD`, `DAILY_LIMIT_PHOTO`) apply.
+
 ### Run without Docker
 
 Needs Node.js 20 or newer.

@@ -10,11 +10,14 @@
  * - Trimmable history is dropped lowest-salience / oldest first:
  *   1) oldest conversation turns (down to 2)
  *   2) oldest daily summaries
- *   3) lowest-salience (then oldest) episodes
- *   4) remaining turns if still over budget
+ *   3) oldest photo notes
+ *   4) lowest-salience (then oldest) episodes
+ *   5) remaining turns if still over budget
  * - NEVER includes the elder's address, any phone number, or guardian details.
  */
+import type { ImageNote } from '../../../server/photoShape';
 import { symptomLabel } from './escalation';
+import { imageNotes } from './photoMemory';
 import { addDays, clockText, dateKey, MINUTE } from './time';
 import { buildTodayContext, type TodayContext } from './today';
 import type {
@@ -23,6 +26,7 @@ import type {
   Consult,
   Dose,
   Episode,
+  ImageRecord,
   ProtectedItem,
   Summary,
   Task,
@@ -77,6 +81,8 @@ export interface MemoryContext {
   importantEpisodes: MemoryEpisodeItem[];
   dailySummaries: Array<{ date: string; text: string }>;
   turns: Array<{ who: 'amma' | 'saathi'; text: string }>;
+  /** descriptions of photographed items, newest first; omitted when there are none */
+  imageNotes?: ImageNote[];
 }
 
 export interface MemoryContextInput {
@@ -88,6 +94,7 @@ export interface MemoryContextInput {
   consults: Consult[];
   summaries: Summary[];
   transcripts: TranscriptLine[];
+  images?: ImageRecord[];
   now: number;
   alertLevel?: AlertLevel;
   learningDay?: number;
@@ -201,10 +208,14 @@ export function assembleMemoryContext(input: MemoryContextInput, budgetChars = M
     turns,
   };
 
+  const notes = imageNotes(input.images ?? []).map((n) => ({ ...n, description: redactPrivate(n.description, p) }));
+  if (notes.length) ctx.imageNotes = notes;
+
   // Enforce documented budget by trimming only lowest-salience / oldest history; pinned items are never touched.
   const size = () => JSON.stringify(ctx).length;
   while (ctx.turns.length > 2 && size() > budgetChars) ctx.turns.shift();
   while (ctx.dailySummaries.length > 0 && size() > budgetChars) ctx.dailySummaries.shift();
+  while (ctx.imageNotes && ctx.imageNotes.length > 0 && size() > budgetChars) ctx.imageNotes.pop();
   while (ctx.importantEpisodes.length > 0 && size() > budgetChars) ctx.importantEpisodes.pop();
   while (ctx.turns.length > 0 && size() > budgetChars) ctx.turns.shift();
   while (ctx.today && ctx.today.symptomsAndComfort.length > 0 && size() > budgetChars) {

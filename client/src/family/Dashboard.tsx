@@ -8,6 +8,7 @@ import DecisionLog from './DecisionLog';
 import DoseTable from './DoseTable';
 import Learned from './Learned';
 import Observations from './Observations';
+import PhotoMemory from './PhotoMemory';
 import Setup from './Setup';
 import { Section, useToast, WhatsAppButton } from './shared';
 import Transcripts from './Transcripts';
@@ -17,6 +18,7 @@ const CHIPS = [
   ['observations', 'Today'],
   ['doses', 'Doses'],
   ['approvals', 'Approvals'],
+  ['photos', 'Photos'],
   ['transcripts', 'Transcripts'],
   ['decisions', 'Decision log'],
   ['learned', 'Learned'],
@@ -96,6 +98,7 @@ export default function Dashboard({ app }: { app: App }) {
       <DoseTable app={app} />
       <WeeklySummary app={app} />
       <Approvals app={app} />
+      <PhotoMemory app={app} />
       <Transcripts app={app} />
       <DecisionLog app={app} />
       <Learned app={app} />

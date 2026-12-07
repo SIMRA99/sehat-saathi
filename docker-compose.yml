@@ -20,6 +20,12 @@ services:
       - DAILY_LIMIT_PHOTO=${DAILY_LIMIT_PHOTO:-100}
       - DEMO_PASSCODE=${DEMO_PASSCODE:-}
       - TRUST_PROXY=${TRUST_PROXY:-}
+      # Photo memory is off unless set. Use /data/photos here: it is the volume below.
+      - PHOTO_STORE_DIR=${PHOTO_STORE_DIR:-}
+      - PHOTO_ENCRYPTION_KEY=${PHOTO_ENCRYPTION_KEY:-}
+      - DAILY_LIMIT_PHOTO_UPLOAD=${DAILY_LIMIT_PHOTO_UPLOAD:-100}
+    volumes:
+      - photos:/data/photos
 
   # Optional local Whisper speech-to-text: docker compose --profile whisper up --build
   # Download a model first: .\stt\download-model.ps1 [small|turbo|medium]
@@ -33,3 +39,6 @@ services:
       - ./stt/models:/stt/models:ro
     ports:
       - "127.0.0.1:8765:8765"
+
+volumes:
+  photos:

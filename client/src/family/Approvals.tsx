@@ -1,6 +1,8 @@
+import { photoApprovalTitle } from '../logic/photoMemory';
 import type { Approval } from '../store/types';
 import type { App } from '../useSaathi';
 import { Section, time12, useToast } from './shared';
+import StoredPhoto from './StoredPhoto';
 
 const FIELD_LABEL: Record<string, string> = {
   allowed: 'Allowed foods',
@@ -18,6 +20,7 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 function approvalTitle(app: App, a: Approval): string {
+  if (a.kind === 'photo') return photoApprovalTitle(app.db.get('image'), a);
   if (a.kind === 'health') {
     const label = FIELD_LABEL[a.field ?? ''] ?? a.field ?? 'Health detail';
     return `${label}: ${a.fromValue ?? 'old'} → ${a.toValue ?? a.to}`;
@@ -34,7 +37,8 @@ export default function Approvals({ app }: { app: App }) {
   const [toast, showToast] = useToast();
   const decide = (a: Approval, approve: boolean) => {
     app.saathi.decideApproval(a.id, approve);
-    showToast(approve ? `Approved: ${approvalTitle(app, a).replace(/\?$/, '')}` : 'Rejected. Nothing was changed.');
+    const done = a.kind === 'photo' ? 'Saved your answer about the photo.' : approve ? `Approved: ${approvalTitle(app, a).replace(/\?$/, '')}` : 'Rejected. Nothing was changed.';
+    showToast(done);
   };
 
   return (
@@ -43,10 +47,12 @@ export default function Approvals({ app }: { app: App }) {
       <ul className="list">
         {all.map((a) => {
           const photo = a.photoId ? photos.find((p) => p.id === a.photoId) : undefined;
+          const image = a.imageId ? app.db.get('image').find((x) => x.id === a.imageId) : undefined;
           return (
             <li key={a.id}>
               <div className="approval-body">
                 {photo && <img className="photo-thumb-sm" src={photo.dataUrl} alt="Source document" />}
+                {image && <StoredPhoto blobId={image.blobId} className="photo-thumb-sm" alt="Added photo" />}
                 <div>
                   <strong>{approvalTitle(app, a)}</strong>
                   <div className="muted">
@@ -57,8 +63,8 @@ export default function Approvals({ app }: { app: App }) {
               </div>
               {a.status === 'pending' ? (
                 <div className="row">
-                  <button className="primary" onClick={() => decide(a, true)}>Approve</button>
-                  <button onClick={() => decide(a, false)}>Reject</button>
+                  <button className="primary" onClick={() => decide(a, true)}>{a.payload?.photoAction === 'same' ? 'Yes, same item' : 'Approve'}</button>
+                  <button onClick={() => decide(a, false)}>{a.payload?.photoAction === 'same' ? 'No, keep separate' : 'Reject'}</button>
                 </div>
               ) : <span className={`status ${a.status === 'approved' ? 'taken' : a.status === 'rejected' ? 'missed' : 'pending'}`}>{a.status}</span>}
             </li>

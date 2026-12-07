@@ -10,6 +10,7 @@ import { AGENT_TIMEOUT_MS, buildRequest, MAX_AGENT_STEPS, PROACTIVE_TIMEOUT_MS, 
 import { cleanName, consolidate, findUsedName, learningDay, LEARNING_DAYS, parseNameStatement, type BeliefChange } from './consolidation';
 import { detectBpReading, detectElderHealthChange, isAskingAllowedFoods, syncHealthBeliefs } from './healthMemory';
 import type { PhotoExtraction } from './photoRead';
+import { decidePhotoApproval } from './photoMemory';
 import { checkQuestion, parseTimeAnswer, questionBank, recheckDays, type Question } from './learning';
 import { worstDistress } from './distress';
 import { CHECKBACK_MIN } from './escalation';
@@ -196,6 +197,7 @@ export class Saathi {
       episodes: this.db.get('episode'),
       consults: this.db.get('consult'),
       summaries: this.db.get('summary'),
+      images: this.db.get('image'),
       now: this.now(),
       ...extra,
     });
@@ -621,6 +623,11 @@ export class Saathi {
     const a = this.db.get('approval').find((x) => x.id === id);
     if (!a || a.status !== 'pending') return;
     this.db.update('approval', (all) => all.map((x) => (x.id === id ? { ...x, status: approve ? 'approved' : 'rejected' } : x)), 'family');
+    if (a.kind === 'photo') {
+      decidePhotoApproval(this.rec, a, approve);
+      this.emit();
+      return;
+    }
     if (a.kind === 'health') {
       if (approve && a.payload) {
         const payload = a.payload;
@@ -1163,6 +1170,14 @@ export class Saathi {
     if (left > LOW_STOCK) return;
     this.db.update('stock', (all) => all.map((s) => (s.medicineId === medicineId ? { ...s, lowAlerted: true } : s)));
     this.rec.alert('info', `${med.name} medicine is running low`, `Only ${left} ${med.unit === 'goli' ? 'tablets' : 'capsules'} of ${med.name} left. Please arrange a refill.`);
+  }
+
+  /** A short fixed line about something done on screen, e.g. a photo was saved. Never talks over a call, a question or care. */
+  announce(line: string): void {
+    if (this.alertLevel === 'emergency' || this.call || this.question || this.care.phase || this.thinking) return;
+    this.newTurn(true);
+    this.say(line);
+    this.emit();
   }
 
   /** A photo of the medicine strip, for elders who can take one. */
