@@ -4,10 +4,28 @@
  * (Edge, Chrome, Firefox).
  *
  * The browser listens with a simple energy-based voice detector, cuts out each thing she says,
- * and sends it as a 16 kHz WAV clip to `/api/stt`. While Saathi itself is speaking the microphone
- * is ignored, so it never transcribes its own voice.
+ * and sends it as a 16 kHz WAV clip to `/api/stt`. While Saathi itself is speaking the clip path
+ * ignores the microphone, so it never transcribes its own voice.
+ *
+ * During a conversation, when the server offers it, the audio is streamed instead (including while
+ * Saathi speaks, so she can interrupt). The clip detector keeps running underneath: if streaming
+ * fails, what she was saying is still sent as a clip.
+ *
+ * Echo: the microphone asks for `echoCancellation`. Server voices play through an <audio> element,
+ * which desktop Chrome and Edge can usually cancel; the `speechSynthesis` fallback is rendered by
+ * the operating system and is often not cancelled at all. So some of Saathi's voice is expected to
+ * get through, and the text filter in `logic/interrupt.ts` is what keeps it from being acted on.
  */
+import { RealtimeStream, type StreamEvent, type StreamOptions } from './realtimeStream';
 import type { MicStatus, RecognizerHandlers } from './recognizer';
+
+export interface StreamHooks {
+  /** true only during a conversation: streaming is billed by audio time */
+  wanted(): boolean;
+  keyterms(): string[];
+  /** for tests */
+  open?: (opts: StreamOptions, onEvent: (event: StreamEvent) => void) => Pick<RealtimeStream, 'push' | 'close'>;
+}
 
 const TARGET_RATE = 16000;
 const START_MS = 150;      // this much loud audio starts an utterance
@@ -15,6 +33,12 @@ const END_SILENCE_MS = 750; // this much quiet ends it
 const MIN_MS = 250;         // a quick "हाँ" is about 0.2 s of sound and must get through; clicks never pass START_MS
 const MAX_MS = 12_000;
 const PRE_ROLL_MS = 300;    // keep the start of the first word
+const ROTATE_MS = 150_000;  // start a fresh stream before the server's session limit
+const FINAL_TIMEOUT_MS = 6_000; // speech ended but no transcript: the stream is stuck
+const OPEN_UTTERANCE_MS = 15_000;
+const HELD_CLIP_MS = 8_000;
+const RETRY_MS = 30_000;
+const MAX_RETRY_MS = 300_000;
 
 export const whisperSupported = (): boolean => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof AudioContext !== 'undefined';
 
@@ -34,9 +58,20 @@ export class WhisperRecognizer {
   private chunks: Float32Array[] = [];
   private preRoll: Float32Array[] = [];
   private queue: Promise<void> = Promise.resolve();
+  /** set once the server says it can relay realtime speech-to-text */
+  streaming = false;
+  private live: Pick<RealtimeStream, 'push' | 'close'> | null = null;
+  private liveSince = 0;
+  /** when the stream last reported speech that has no final transcript yet, else 0 */
+  private openSince = 0;
+  private endedSince = 0;
+  private retryAt = 0;
+  private failures = 0;
+  /** the last clip heard while streaming, in case the stream fails before transcribing it */
+  private heldClip: { wav: Blob; lang: string; at: number } | null = null;
 
-  /** `busy` is true while Saathi is speaking: the microphone is ignored then. */
-  constructor(private handlers: RecognizerHandlers, private busy: () => boolean = () => false) {}
+  /** `busy` is true while Saathi is speaking: recorded clips ignore the microphone then. */
+  constructor(private handlers: RecognizerHandlers, private busy: () => boolean = () => false, private hooks?: StreamHooks) {}
 
   async start(): Promise<void> {
     if (this.wanted || this.status === 'blocked' || this.status === 'unsupported') return;
@@ -79,6 +114,7 @@ export class WhisperRecognizer {
     void this.ctx?.close().catch(() => {});
     this.ctx = null;
     this.level = 0;
+    this.closeStream();
     this.reset();
   }
 
@@ -93,6 +129,8 @@ export class WhisperRecognizer {
     if (!this.ctx) return;
     const data = new Float32Array(input);
     const ms = (data.length / this.ctx.sampleRate) * 1000;
+    const streaming = this.useStream();
+    if (streaming) this.live?.push(downsample(data, this.ctx.sampleRate, TARGET_RATE));
     if (this.busy()) { this.reset(); this.preRoll = []; this.level = 0; return; }
     let sum = 0;
     for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
@@ -110,8 +148,11 @@ export class WhisperRecognizer {
           this.chunks = [...this.preRoll];
           this.preRoll = [];
           this.quietMs = 0;
-          this.handlers.onSpeechStart();
-          this.handlers.onInterim('…');
+          // While streaming, the server's own detector reports speech.
+          if (!this.live) {
+            this.handlers.onSpeechStart();
+            this.handlers.onInterim('…');
+          }
         }
       } else {
         this.loudMs = 0;
@@ -130,11 +171,82 @@ export class WhisperRecognizer {
     const chunks = this.chunks;
     const rate = this.ctx!.sampleRate;
     this.reset();
-    if (speechMs < MIN_MS) { this.handlers.onInterim(''); return; }
+    if (speechMs < MIN_MS) { if (!this.live) this.handlers.onInterim(''); return; }
     const wav = encodeWav(downsample(concat(chunks), rate, TARGET_RATE), TARGET_RATE);
-    const lang = this.lang.startsWith('en') ? 'en' : this.lang.startsWith('kn') ? 'kn' : 'hi';
+    const lang = this.shortLang();
+    if (this.live) { this.heldClip = { wav, lang, at: Date.now() }; return; }
     // One clip at a time, in order.
     this.queue = this.queue.then(() => this.send(wav, lang));
+  }
+
+  private shortLang(): string {
+    return this.lang.startsWith('en') ? 'en' : this.lang.startsWith('kn') ? 'kn' : 'hi';
+  }
+
+  /** Open, keep or close the stream for this moment. True while audio should be streamed. */
+  private useStream(): boolean {
+    if (!this.hooks || !this.streaming) { this.closeStream(); return false; }
+    const now = Date.now();
+    if (this.openSince && now - this.openSince > OPEN_UTTERANCE_MS) this.openSince = 0;
+    if (this.live) {
+      if (this.endedSince && now - this.endedSince > FINAL_TIMEOUT_MS) { this.streamFailed(); return false; }
+      // Finish the sentence she is in before closing or replacing the stream.
+      if (!this.openSince && (!this.hooks.wanted() || now - this.liveSince > ROTATE_MS)) { this.closeStream(); return false; }
+      return true;
+    }
+    // A clip already being recorded is finished as a clip, unless Saathi has started talking.
+    if (now < this.retryAt || !this.hooks.wanted() || (this.speaking && !this.busy())) return false;
+    const open = this.hooks.open ?? ((opts, onEvent) => new RealtimeStream(opts, onEvent));
+    let opened: Pick<RealtimeStream, 'push' | 'close'> | null = null;
+    opened = open({ lang: this.shortLang(), keyterms: this.hooks.keyterms() }, (event) => {
+      if (opened && this.live === opened) this.streamEvent(event);
+    });
+    this.live = opened;
+    this.liveSince = now;
+    for (const chunk of this.preRoll) opened.push(downsample(chunk, this.ctx!.sampleRate, TARGET_RATE));
+    return true;
+  }
+
+  private closeStream(): void {
+    this.live?.close();
+    this.live = null;
+    this.openSince = 0;
+    this.endedSince = 0;
+    this.heldClip = null;
+  }
+
+  private streamEvent(event: StreamEvent): void {
+    if (event.type === 'speech_start') {
+      this.openSince = Date.now();
+      this.endedSince = 0;
+      this.handlers.onSpeechStart();
+      this.handlers.onInterim('…');
+    } else if (event.type === 'speech_end') {
+      this.endedSince = Date.now();
+    } else if (event.type === 'partial') {
+      this.openSince = Date.now();
+      if (event.text) this.handlers.onInterim(event.text);
+    } else if (event.type === 'final') {
+      this.failures = 0;
+      this.openSince = 0;
+      this.endedSince = 0;
+      // This utterance is dealt with: it must never be sent again as a clip.
+      this.heldClip = null;
+      this.reset();
+      this.preRoll = [];
+      if (event.text) this.handlers.onFinal({ text: event.text, confidence: 0, alternatives: [event.text], source: 'voice' });
+      else this.handlers.onInterim('');
+    } else if (event.failed) this.streamFailed();
+    else this.closeStream();
+  }
+
+  /** Back to recorded clips for a while. */
+  private streamFailed(): void {
+    const held = this.heldClip;
+    this.closeStream();
+    this.retryAt = Date.now() + Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** this.failures++);
+    this.handlers.onInterim('');
+    if (held && Date.now() - held.at < HELD_CLIP_MS) this.queue = this.queue.then(() => this.send(held.wav, held.lang));
   }
 
   private async send(wav: Blob, lang: string): Promise<void> {

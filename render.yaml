@@ -28,3 +28,5 @@ services:
         value: "500"
       - key: DAILY_LIMIT_PHOTO
         value: "10"
+      - key: DAILY_LIMIT_STT_STREAM
+        value: "900"

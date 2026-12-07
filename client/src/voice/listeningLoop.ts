@@ -1,8 +1,18 @@
+import { classifyInterruption, isBareYes, stopReason, stripEcho } from '../logic/interrupt';
+import { matchIntent } from '../logic/intents';
 import { hasPhrase, normalize } from '../logic/normalize';
-import { isEcho, SpeechInput, type MicStatus, type Utterance, echoOverlap } from './recognizer';
+import { isEcho, SpeechInput, type MicStatus, type Utterance } from './recognizer';
 import type { Speaker } from './speaker';
 
 export const FOLLOW_UP_MS = 15_000;
+/** After "ruko" or "ek minute", wait at least this long before repeating anything. */
+export const STOP_WAIT_MS = 30_000;
+/** Speech-to-text reports a start about half a second after she began. */
+const START_LAG_MS = 450;
+/** Start or partial events further apart than this belong to different utterances. */
+const SAME_UTTERANCE_MS = 4_000;
+/** A final transcript can take this long after the last of those events. */
+const FINAL_WAIT_MS = 20_000;
 
 const WAKE_ALIASES: Record<string, string[]> = {
   saathi: ['ಸಾಥಿ', 'ಸಾತಿ', 'sathi'],
@@ -42,7 +52,18 @@ export interface Brain {
   shouldListen(): boolean;
   /** Saathi finished speaking. */
   spoke(): void;
+  /** A "haan" came before the question was finished: ask again. False if nothing was being asked. */
+  earlyYes?(): boolean;
+  /** Would these words be taken as meant for Saathi: something is going on, or she used the wake word? */
+  forMe?(text: string): boolean;
+  /** A conversation is under way (including while Saathi thinks): worth streaming audio. */
+  conversing?(): boolean;
+  /** Words to bias speech recognition towards. */
+  keyterms?(): string[];
 }
+
+/** One thing being said, and whether Saathi was talking at the time. */
+interface Heard { startedAt: number; seenAt: number; spoken: string }
 
 /** Wires mic, voice and brain: always-listening, auto-listen, barge-in, echo guard, silence timer. */
 export class ListeningLoop {
@@ -51,19 +72,30 @@ export class ListeningLoop {
   private enabled = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private timerTurn: number | null = null;
-  private bargeTimer: ReturnType<typeof setTimeout> | undefined;
   private held = false;
   private wasSpeaking = false;
+  private heard: Heard | null = null;
+  /** she asked Saathi to stop and wait */
+  private patient = false;
+  /** Saathi was stopped before finishing what it was saying */
+  private cut = false;
+  private cancelling = false;
 
   constructor(private speaker: Speaker, private brain: Brain, private onChange: () => void) {
     this.recognizer = new SpeechInput({
       onFinal: (u) => this.final(u),
       onInterim: (t) => this.partial(t),
-      onSpeechStart: () => this.speechStart(),
+      onSpeechStart: () => { this.track(); },
       onStatus: () => this.onChange(),
-    }, () => !!speaker.echoText()); // Whisper ignores the mic while Saathi talks, and just after
+    }, () => !!speaker.echoText(), { // recorded clips ignore the mic while Saathi talks, and just after
+      wanted: () => !!speaker.echoText() || !!brain.awaiting() || !!brain.conversing?.(),
+      keyterms: () => brain.keyterms?.() ?? [],
+    });
     speaker.subscribe(() => {
-      if (this.wasSpeaking && !speaker.speaking) brain.spoke();
+      if (this.wasSpeaking && !speaker.speaking) {
+        if (!this.cancelling) this.cut = false;
+        brain.spoke();
+      }
       this.wasSpeaking = speaker.speaking;
       this.refresh();
       this.onChange();
@@ -99,14 +131,14 @@ export class ListeningLoop {
     this.timerTurn = wait.turn;
     this.timer = setTimeout(() => {
       this.timerTurn = null;
+      this.patient = false;
       this.brain.silence();
-    }, wait.timeoutMs);
+    }, this.patient ? Math.max(wait.timeoutMs, STOP_WAIT_MS) : wait.timeoutMs);
   }
 
   dispose(): void {
     this.enabled = false;
     this.clearTimer();
-    clearTimeout(this.bargeTimer);
     this.recognizer.stop();
     this.speaker.cancel(true);
   }
@@ -116,38 +148,82 @@ export class ListeningLoop {
     this.timerTurn = null;
   }
 
+  /** Follow one utterance from its first sign to its final transcript. */
+  private track(maxGapMs = SAME_UTTERANCE_MS): Heard {
+    const now = Date.now();
+    if (!this.heard || now - this.heard.seenAt > maxGapMs) this.heard = { startedAt: now - START_LAG_MS, seenAt: now, spoken: '' };
+    const h = this.heard;
+    h.seenAt = now;
+    const spoken = this.speaker.textSince(h.startedAt);
+    if (spoken && !h.spoken.includes(spoken)) h.spoken = spoken.startsWith(h.spoken) ? spoken : `${h.spoken} ${spoken}`;
+    return h;
+  }
+
+  /** Barge-in. Priority speech (the emergency lines) carries on. */
+  private stopTalking(): void {
+    if (!this.speaker.interruptible) return;
+    this.cut = true;
+    this.cancelling = true;
+    this.speaker.cancel();
+    this.cancelling = false;
+  }
+
   private final(u: Utterance): void {
-    clearTimeout(this.bargeTimer);
     this.interim = '';
-    const spoken = this.speaker.echoText();
-    if (!isEcho(u.text, spoken, this.speaker.speaking)) {
-      if (this.speaker.interruptible) this.speaker.cancel();
-      this.brain.hear(u);
+    const { spoken } = this.track(FINAL_WAIT_MS);
+    this.heard = null;
+    if (spoken) this.interrupted(u, spoken);
+    // Just after Saathi stops, a long match is still its own voice; a short answer is hers.
+    else if (!isEcho(u.text, this.speaker.echoText(), false)) {
+      // Saathi was stopped part-way, so a "yes" may not answer the whole question.
+      const yes = this.cut && (isBareYes(u.text) || ['TAKEN', 'OK'].includes(matchIntent(u.text).intent));
+      this.deliver(yes ? { ...u, overheard: true } : u);
     }
     this.onChange();
   }
 
+  private deliver(u: Utterance): void {
+    this.patient = false;
+    this.brain.hear(u);
+  }
+
+  /** Heard while Saathi was talking. Only words that are not its own voice count. */
+  private interrupted(u: Utterance, spoken: string): void {
+    const { kind, text, mixed } = classifyInterruption(u.text, spoken);
+    if (kind === 'echo' || kind === 'backchannel') return;
+    if (kind === 'affirm') { this.brain.earlyYes?.(); return; }
+    if (kind === 'stop') {
+      this.patient = true;
+      this.stopTalking();
+      this.clearTimer();
+      this.refresh();
+      return;
+    }
+    // Speech that is not for Saathi (a TV, someone else in the room) does not cut it off.
+    if (kind === 'content' && this.brain.forMe?.(text) === false) return;
+    this.stopTalking();
+    const alternatives = mixed ? [text] : [...new Set([text, ...u.alternatives])];
+    this.deliver({ ...u, text, alternatives, overheard: true, mixed });
+  }
+
   private partial(text: string): void {
-    this.interim = text;
+    if (!text) {
+      // Nothing came of it: whatever she says next is judged afresh.
+      this.heard = null;
+      this.interim = '';
+      this.onChange();
+      return;
+    }
+    const { spoken } = this.track();
+    this.interim = spoken ? stripEcho(text, spoken).text : text;
     if (this.speaker.speaking) {
-      if (echoOverlap(text, this.speaker.echoText()) >= 0.5) clearTimeout(this.bargeTimer);
-      // One stray word is too often our own voice, misheard; wait for two.
-      else if (this.speaker.interruptible && text.trim().split(/\s+/).length >= 2) {
-        clearTimeout(this.bargeTimer);
-        this.speaker.cancel();
-      }
+      const why = stopReason(text, spoken);
+      if (why && (why !== 'content' || this.brain.forMe?.(text) !== false)) this.stopTalking();
     } else {
       // She has started answering: give her time to finish.
       this.clearTimer();
       this.refresh();
     }
     this.onChange();
-  }
-
-  private speechStart(): void {
-    if (!this.speaker.interruptible) return;
-    // Wait briefly: if the first words turn out to be our own echo, partial() cancels this.
-    clearTimeout(this.bargeTimer);
-    this.bargeTimer = setTimeout(() => this.speaker.cancel(), 1200);
   }
 }

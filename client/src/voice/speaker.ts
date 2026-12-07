@@ -105,6 +105,11 @@ export class Speaker {
     return this.speaking || Date.now() - this.endedAt < ECHO_TAIL_MS ? this.turnText : '';
   }
 
+  /** What Saathi was saying if it was still talking after `since`, else ''. */
+  textSince(since: number): string {
+    return this.speaking || this.endedAt > since ? this.turnText : '';
+  }
+
   get interruptible(): boolean {
     return this.speaking && !this.current?.priority;
   }

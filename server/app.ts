@@ -11,6 +11,7 @@ import {
   sanitizeTtsRequest,
 } from './sarvam';
 import { registerPhotoRoutes } from './photoRoutes';
+import { registerRealtimeStt, type StreamLimits, type UpstreamCtor } from './realtime';
 import { createDailyCap, createDemoPasscodeGate, createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 export interface CreateAppOptions {
@@ -18,6 +19,9 @@ export interface CreateAppOptions {
   fetchImpl?: typeof fetch;
   now?: () => number;
   clientDir?: string;
+  /** tests only: the socket and timings of the realtime STT relay */
+  webSocketImpl?: UpstreamCtor;
+  streamLimits?: Partial<StreamLimits>;
 }
 
 export function createApp(opts: CreateAppOptions = {}) {
@@ -48,6 +52,7 @@ export function createApp(opts: CreateAppOptions = {}) {
 
   // Optional passcode for public demos (no-op when DEMO_PASSCODE is unset).
   app.use('/api', createDemoPasscodeGate(env.DEMO_PASSCODE));
+  const realtime = registerRealtimeStt(app, { env, sarvamKey, now, webSocketImpl: opts.webSocketImpl, limits: opts.streamLimits });
 
   /** Is local Whisper up? Checked at most every 10 seconds. */
   let stt = { status: 'off' as 'ok' | 'off', model: '', checked: 0 };
@@ -76,6 +81,7 @@ export function createApp(opts: CreateAppOptions = {}) {
       stt: hasSarvam || s.status === 'ok' ? 'ok' : 'off',
       sttModel: hasSarvam ? SARVAM_STT_MODEL : s.model,
       sttEngine,
+      sttStream: realtime.available,
       tts: ttsEngine,
       ttsEngine,
       ttsModel: hasSarvam ? SARVAM_TTS_MODEL : null,

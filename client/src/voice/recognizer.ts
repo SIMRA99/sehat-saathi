@@ -1,5 +1,5 @@
 import { tokens } from '../logic/normalize';
-import { WhisperRecognizer, whisperSupported } from './whisperRecognizer';
+import { WhisperRecognizer, whisperSupported, type StreamHooks } from './whisperRecognizer';
 
 export interface Utterance {
   text: string;
@@ -7,6 +7,10 @@ export interface Utterance {
   confidence: number;
   alternatives: string[];
   source: 'voice' | 'typed';
+  /** it began while Saathi was still talking, so it may not answer her whole question */
+  overheard?: boolean;
+  /** Saathi's own words were mixed in and have been cut out */
+  mixed?: boolean;
 }
 export type MicStatus = 'off' | 'listening' | 'blocked' | 'unsupported' | 'network';
 
@@ -144,10 +148,13 @@ export class SpeechInput {
   private whisper: WhisperRecognizer;
   private running = false;
 
-  constructor(handlers: RecognizerHandlers, busy: () => boolean = () => false) {
+  constructor(handlers: RecognizerHandlers, busy: () => boolean = () => false, hooks?: StreamHooks) {
     this.browser = new Recognizer(handlers);
-    this.whisper = new WhisperRecognizer(handlers, busy);
+    this.whisper = new WhisperRecognizer(handlers, busy, hooks);
   }
+
+  /** The server can relay realtime speech-to-text, so she can interrupt. Only used with Sarvam. */
+  set streaming(available: boolean) { this.whisper.streaming = available; }
 
   private get usesServer(): boolean { return this.engine === 'sarvam' || this.engine === 'whisper'; }
   private get current() { return this.usesServer ? this.whisper : this.browser; }

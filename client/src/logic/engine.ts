@@ -12,12 +12,13 @@ import { detectBpReading, detectElderHealthChange, isAskingAllowedFoods, syncHea
 import type { PhotoExtraction } from './photoRead';
 import { decidePhotoApproval } from './photoMemory';
 import { checkQuestion, parseTimeAnswer, questionBank, recheckDays, type Question } from './learning';
-import { worstDistress } from './distress';
+import { assessOk, assessRecovery, worstDistress } from './distress';
 import { CHECKBACK_MIN } from './escalation';
 import { allPassed, checkCombination, checkDoseStatus, checkSuggestion, guard } from './guardrails';
 import { anchorPhrase, describePill, FINAL_STATES, LOW_STOCK, PURPOSE_LABEL_EN, PURPOSE_LABEL_HI, PURPOSE_LABEL_KN, startCall, transition, type Call, type CallDose, type CallEffect, type CallEvent } from './doseCall';
 import { extractPurpose, matchIntent, NEGATED_TAKEN, parseYesNo } from './intents';
-import { findPhrase, normalize, parseNumber, toDevanagari } from './normalize';
+import { isBareYes, speechKeyterms } from './interrupt';
+import { findPhrase, normalize, parseNumber, toDevanagari, tokens } from './normalize';
 import { newId, Records } from './records';
 import { ANCHORS, parseRoutine, planRoutineShift, withReminder } from './routine';
 import { dailySummary } from './summary';
@@ -171,6 +172,12 @@ export class Saathi {
     if (s === 'WAIT_REPLY' || s === 'CONFIRM' || s === 'BOX_CHECK' || s === 'STOCK_ASK') return { turn: this.turn, timeoutMs: REPLY_TIMEOUT_MS };
     return null;
   }
+  private engaged(): boolean { return !!this.call || !!this.question || !!this.care.phase || this.inConversation; }
+  /** Would these words be taken as meant for Saathi? */
+  forMe(text: string): boolean { return this.engaged() || stripWakeWord(text, this.p.settings.wakeWord) !== null; }
+  /** A conversation is under way: the only time audio is streamed, since streaming is paid by the minute. */
+  conversing(): boolean { return this.engaged() || this.thinking; }
+  keyterms(): string[] { return speechKeyterms(this.p, this.db.get('belief')); }
   /** Saathi finished talking: the 15-second follow-up window starts now. */
   spoke(): void { if (this.followUpUntil) this.followUpUntil = this.realNow() + FOLLOW_UP_MS; }
 
@@ -1493,6 +1500,64 @@ export class Saathi {
     this.emit();
   }
 
+  // ---------- interruptions ----------
+  private reasks = { key: '', count: 0, at: 0 };
+
+  private questionPending(): boolean {
+    const s = this.call?.state;
+    return s === 'WAIT_REPLY' || s === 'CONFIRM' || s === 'BOX_CHECK' || s === 'STOCK_ASK' || !!this.question || !!this.care.phase;
+  }
+
+  /** A "haan" said before Saathi had finished asking never counts: ask again. */
+  earlyYes(): boolean {
+    if (this.thinking || this.alertLevel === 'emergency' || !this.questionPending()) return false;
+    this.reAsk('haan');
+    this.emit();
+    return true;
+  }
+
+  /** Repeat the question, twice at most; after that the ordinary silence rules take over. */
+  private reAsk(heard: string): void {
+    const key = this.call ? `${this.call.doses[this.call.index]?.doseId}:${this.call.state}` : this.question?.key ?? `care:${this.care.phase}`;
+    const now = this.realNow();
+    this.reasks = { key, at: now, count: this.reasks.key === key && now - this.reasks.at < 120_000 ? this.reasks.count + 1 : 1 };
+    if (this.reasks.count > 2) return;
+    const prefix = this.kn ? 'ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.' : this.en ? 'Please tell me once more.' : 'एक बार फिर बताइए।';
+    const asked = this.call?.lastLine || this.question?.text || this.lastLine;
+    this.newTurn();
+    this.rec.decision({ heard, route: 'habit', intent: 'HEARD_OVER_SAATHI', chosen: 'Record nothing and ask again', options: ['Ask again', 'Record it'] });
+    this.say(asked.startsWith(prefix) ? asked : `${prefix} ${asked}`);
+  }
+
+  /**
+   * Speech heard over Saathi, or mixed with other speech, never changes a dose record on its own:
+   * "le li" goes to the usual repeat-back, anything else that would record something is asked again.
+   * Returns false when the ordinary handling is safe.
+   */
+  private guardHeard(u: Utterance, text: string, woken: boolean): boolean {
+    const longConfirm = u.source === 'voice' && this.call?.state === 'CONFIRM' && tokens(text).length > 8;
+    if (!(u.overheard || u.mixed || longConfirm) || this.ringing || isMedicalQuestion(text)) return false;
+    const intent = matchIntent(text);
+    if (this.call && !this.question && !this.care.phase) {
+      const repeatBack = this.call.state === 'WAIT_REPLY' && intent.intent === 'TAKEN' && intent.explicit;
+      if (repeatBack || intent.intent === 'REPEAT' || intent.intent === 'WHICH_PILL') this.reply(u, text, { skipAi: true });
+      else this.reAsk(u.text);
+    } else if (this.question) this.reAsk(u.text);
+    else if (this.care.phase) {
+      // Bad news always goes through; only reassuring answers are asked again.
+      if (!isBareYes(text) && assessOk(text) !== 'fine' && assessRecovery(text) !== 'better') return false;
+      this.reAsk(u.text);
+    } else {
+      const aboutADose = (intent.intent === 'TAKEN' && intent.explicit) || intent.intent === 'FORGOT' || intent.intent === 'UNSURE' || !!findPhrase(normalize(text), NEGATED_TAKEN);
+      if (!aboutADose || !(woken || this.inConversation)) return false;
+      this.openConversation();
+      this.newTurn();
+      this.say(this.kn ? 'ಮಾತ್ರೆಯ ಬಗ್ಗೆ ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.' : this.en ? 'Please tell me that about your medicine once more.' : 'दवाई वाली बात एक बार फिर बताइए।');
+    }
+    this.emit();
+    return true;
+  }
+
   /** Decide whether something heard is for Saathi at all; ignored speech is never stored. */
   hear(u: Utterance): void {
     this.said = u.text;
@@ -1513,6 +1578,8 @@ export class Saathi {
       this.pauseCall();
       this.question = null;
       this.care.start(distress, u.text, lowConfidence);
+    } else if (this.guardHeard(u, afterWake ?? u.text, afterWake !== null)) {
+      return;
     } else if (this.care.phase) {
       this.newTurn();
       this.rec.transcript('amma', u.text, 'distress');
