@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HIDDEN_DESCRIPTION, parseImageAnalysis, type ImageAnalysis } from '../../../server/photoShape';
+import { DOSING_ONLY_DESCRIPTION, HIDDEN_DESCRIPTION, parseImageAnalysis, sanitizeImageNotes, withoutDosing, type ImageAnalysis } from '../../../server/photoShape';
 import { assembleMemoryContext } from '../logic/memory';
 import { processPhoto, type PhotoStatus } from '../logic/photoApi';
 import { addPhoto, currentRecords, imageItems, imageNotes, photoAck, removeImages } from '../logic/photoMemory';
@@ -12,6 +12,26 @@ const read = (over: Partial<ImageAnalysis> = {}): ImageAnalysis => ({
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('photo memory', () => {
+  it('cuts dosing out of a description, when read and when sent to the chat AI', () => {
+    // The two sentences the real model returned for a box of tablets.
+    const first = 'Box of Azithromycin Tablets USP 250 mg with 18 tablets total, used for antibiotic therapy in 5 daily doses.';
+    const second = 'Box of Azithromycin Tablets USP 250 mg with 18 tablets total, presented as 3 cartons with 6 tablets each, indicated for a full course of antibiotic therapy in 5 daily doses.';
+    expect(parseImageAnalysis(read({ description: first }), [])!.description).toBe('Box of Azithromycin Tablets USP 250 mg with 18 tablets total.');
+    expect(sanitizeImageNotes([{ description: second }])[0].description).toBe('Box of Azithromycin Tablets USP 250 mg with 18 tablets total, presented as 3 cartons with 6 tablets each.');
+    for (const dosing of ['One tablet twice a day.', 'Marked 1-0-1.', 'To be had after food.', 'Written as BD.', 'Every 8 hours.']) {
+      expect(withoutDosing(`A strip of tablets. ${dosing}`)).toBe('A strip of tablets.');
+    }
+    expect(withoutDosing('Dosage: one at night')).toBe(DOSING_ONLY_DESCRIPTION);
+    const named = parseImageAnalysis(read({ description: 'Take-home pack for 5 daily doses', fields: { name: 'Azithromycin', strength: '250 mg' } }), [])!;
+    expect(named.description).toBe(`Azithromycin 250 mg. ${DOSING_ONLY_DESCRIPTION}`);
+    // The browser checks the server's answer again: that must change nothing.
+    expect(parseImageAnalysis(named, [])).toEqual(named);
+    expect(withoutDosing(DOSING_ONLY_DESCRIPTION)).toBe(DOSING_ONLY_DESCRIPTION);
+    for (const fine of ['A strip of 10 tablets, 2.5 mg each.', 'A blood report dated 12-10-2026.', 'A bowl of curd rice.']) {
+      expect(withoutDosing(fine)).toBe(fine);
+    }
+  });
+
   it('updates a confident match as a new version and keeps the old one untouched', () => {
     const { saathi, db } = setup();
     const first = addPhoto(saathi.rec, { blobId: 'b1', analysis: read() }).record;

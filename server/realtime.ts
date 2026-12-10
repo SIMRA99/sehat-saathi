@@ -11,7 +11,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import express, { type Express, type Response } from 'express';
-import { normalizeSttLang, SARVAM_STT_MODEL, toSarvamLang } from './sarvam';
+import { MIN_LANGUAGE_CONFIDENCE, normalizeSttLang, SARVAM_STT_MODEL, toSarvamLang, wantsDetection } from './sarvam';
 import { createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 export const SARVAM_REALTIME_URL = 'wss://api.sarvam.ai/speech-to-text-realtime/ws';
@@ -50,7 +50,7 @@ export function sanitizeKeyterms(raw: unknown): string[] {
 
 export function realtimeUrl(lang: unknown, keyterms: string[]): string {
   const params = new URLSearchParams({
-    language_code: toSarvamLang(normalizeSttLang(lang)),
+    language_code: wantsDetection(lang) ? 'auto' : toSarvamLang(normalizeSttLang(lang)),
     stream_type: 'fast',
     model: SARVAM_STT_MODEL,
     silence_duration_ms: '700',
@@ -157,7 +157,7 @@ export function registerRealtimeStt(app: Express, opts: RealtimeOptions): { avai
     socket.addEventListener('error', () => close('upstream'));
     socket.addEventListener('close', () => close('upstream'));
     socket.addEventListener('message', (event) => {
-      let m: { event?: unknown; text?: unknown; code?: unknown; is_fatal?: unknown };
+      let m: { event?: unknown; text?: unknown; code?: unknown; is_fatal?: unknown; language_confidence?: unknown };
       try {
         m = JSON.parse(String(event.data));
       } catch {
@@ -167,7 +167,8 @@ export function registerRealtimeStt(app: Express, opts: RealtimeOptions): { avai
       if (m.event === 'vad.speech_start') emit({ type: 'speech_start' });
       else if (m.event === 'vad.speech_end') emit({ type: 'speech_end' });
       else if (m.event === 'transcript.partial') emit({ type: 'partial', text });
-      else if (m.event === 'transcript.final') emit({ type: 'final', text });
+      // With detection on, a transcript Sarvam is unsure of is more likely noise than speech.
+      else if (m.event === 'transcript.final') emit({ type: 'final', text: typeof m.language_confidence === 'number' && m.language_confidence < MIN_LANGUAGE_CONFIDENCE ? '' : text });
       else if (m.event === 'session.end') close('upstream_end');
       else if (m.event === 'error' && m.is_fatal) {
         const code = typeof m.code === 'string' && /^[a-z_]{1,40}$/.test(m.code) ? m.code : 'unknown';

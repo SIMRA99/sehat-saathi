@@ -1,3 +1,4 @@
+import { SELF_HARM } from './distress';
 import { toDevanagari } from './normalize';
 import { clockText, dateKey } from './time';
 import type { Dose, Elder, ProtectedItem } from '../store/types';
@@ -7,10 +8,27 @@ export const WATCH_ACK_MIN = 10;
 export const REASSURE_MS = 30_000;
 export const REASSURANCE = (elder: string, lang: Elder['language'] = 'hi-IN') =>
   lang === 'kn-IN'
-    ? `ಸಹಾಯ ಬರುತ್ತಿದೆ, ${elder}. ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ.`
+    ? `ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ${elder}. 108 ಅಥವಾ 112 ಗೆ ಕರೆ ಮಾಡಿ.`
     : lang === 'en-IN'
-      ? `Help is on the way, ${elder}. I am right here.`
-      : `मदद आ रही है, ${toDevanagari(elder)}। मैं यहीं हूँ।`;
+      ? `I am right here, ${elder}. Please call 108 or 112.`
+      : `मैं यहीं हूँ, ${toDevanagari(elder)}। 108 या 112 पर फ़ोन कीजिए।`;
+
+const pick = (lang: Elder['language'], hi: string, en: string, kn: string) => (lang === 'kn-IN' ? kn : lang === 'en-IN' ? en : hi);
+
+/**
+ * The first thing she hears in an emergency. Saathi cannot send an ambulance, so it never says help
+ * is coming: it says which number to call.
+ */
+export const callNow = (symptom: string, elder: string, lang: Elder['language'] = 'hi-IN'): string[] => {
+  const name = lang === 'hi-IN' ? toDevanagari(elder) : elder;
+  if (symptom === SELF_HARM) {
+    return [
+      pick(lang, `${name}, आप अकेले नहीं हैं। मैं आपके साथ हूँ।`, `You are not alone, ${name}. I am here with you.`, `ನೀವು ಒಬ್ಬಂಟಿ ಅಲ್ಲ, ${name}. ನಾನು ನಿಮ್ಮ ಜೊತೆ ಇದ್ದೇನೆ.`),
+      pick(lang, 'अभी 112 पर, या टेली मानस 14416 पर बात कीजिए।', 'Please call 112, or Tele-MANAS on 14416, right now.', 'ಈಗಲೇ 112 ಅಥವಾ ಟೆಲಿ ಮಾನಸ್ 14416 ಗೆ ಕರೆ ಮಾಡಿ.'),
+    ];
+  }
+  return [pick(lang, `${name}, अभी 108 या 112 पर फ़ोन कीजिए।`, `${name}, call 108 or 112 now.`, `${name}, ಈಗಲೇ 108 ಅಥವಾ 112 ಗೆ ಕರೆ ಮಾಡಿ.`)];
+};
 
 /** What to do while help comes: staying safe only, never a medicine or remedy. */
 const SAFE_NOW: Record<string, [string, string, string]> = {
@@ -19,6 +37,10 @@ const SAFE_NOW: Record<string, [string, string, string]> = {
   'a fall': ['उठने की कोशिश मत कीजिए, वहीं रहिए।', 'Do not try to get up. Stay where you are.', 'ಏಳಲು ಪ್ರಯತ್ನಿಸಬೇಡಿ, ಅಲ್ಲೇ ಇರಿ.'],
   fainting: ['ज़मीन पर बैठ या लेट जाइए, खड़े मत होइए।', 'Sit or lie down. Do not stand up.', 'ಕುಳಿತುಕೊಳ್ಳಿ ಅಥವಾ ಮಲಗಿ, ನಿಲ್ಲಬೇಡಿ.'],
   bleeding: ['साफ़ कपड़े से उस जगह को दबाकर रखिए।', 'Press a clean cloth firmly on it.', 'ಸ್ವಚ್ಛ ಬಟ್ಟೆಯಿಂದ ಅಲ್ಲಿ ಒತ್ತಿ ಹಿಡಿಯಿರಿ.'],
+  'stroke signs': ['वहीं बैठे रहिए, कुछ खाइए-पीजिए मत।', 'Stay seated. Do not eat or drink anything.', 'ಅಲ್ಲೇ ಕುಳಿತಿರಿ, ಏನನ್ನೂ ತಿನ್ನಬೇಡಿ, ಕುಡಿಯಬೇಡಿ.'],
+  seizure: ['आसपास की चीज़ें हटा दीजिए और एक करवट लेट जाइए।', 'Move things away and lie on one side.', 'ಹತ್ತಿರದ ವಸ್ತುಗಳನ್ನು ಸರಿಸಿ, ಒಂದು ಮಗ್ಗುಲಲ್ಲಿ ಮಲಗಿ.'],
+  'poisoning or overdose': ['वह डिब्बा या पत्ता अपने पास रखिए, डॉक्टर को दिखाने के लिए।', 'Keep the packet with you to show the doctor.', 'ಆ ಡಬ್ಬಿ ಅಥವಾ ಪತ್ತೆಯನ್ನು ವೈದ್ಯರಿಗೆ ತೋರಿಸಲು ಜೊತೆಯಲ್ಲಿಡಿ.'],
+  [SELF_HARM]: ['किसी अपने को अपने पास बुला लीजिए।', 'Please ask someone close to come and sit with you.', 'ನಿಮ್ಮವರೊಬ್ಬರನ್ನು ಜೊತೆಗೆ ಕೂರಲು ಕರೆಯಿರಿ.'],
 };
 export const safeNow = (symptom: string, lang: Elder['language'] = 'hi-IN'): string => {
   const [hi, en, kn] = SAFE_NOW[symptom] ?? ['वहीं आराम से बैठिए।', 'Stay seated where you are.', 'ಅಲ್ಲೇ ಆರಾಮವಾಗಿ ಕುಳಿತುಕೊಳ್ಳಿ.'];

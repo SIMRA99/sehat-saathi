@@ -4,6 +4,9 @@ import type { Call } from '../logic/doseCall';
 export type Anchor = 'breakfast' | 'lunch' | 'dinner' | 'bath' | 'wake' | 'prayer' | 'sleep';
 export type DoseStatus = 'pending' | 'taken' | 'missed' | 'unclear' | 'unsure';
 export type AlertLevel = 'calm' | 'watch' | 'emergency';
+import type { PoliceOutcome } from '../logic/police';
+import type { RiskAssessment } from '../logic/risk';
+
 export type Route = 'reflex' | 'habit' | 'deliberate';
 
 export interface Elder {
@@ -37,7 +40,13 @@ export interface Declaration { accurate: boolean; doctorReviewed: boolean; terms
 export interface ComfortEntry { id?: string; symptom: string; steps: string[]; lowSugarStep?: string; lowSugarBelow?: number }
 export interface Contact { name: string; relation: string; phone: string }
 export interface Combination { id?: string; a: string; b: string; note: string }
-export interface Settings { homeListening: boolean; confidenceThreshold: number; wakeWord: string }
+export interface Settings {
+  homeListening: boolean; confidenceThreshold: number; wakeWord: string;
+  /** answer in whichever of Hindi, English or Kannada she is speaking; on unless set to false */
+  followLanguage?: boolean;
+  /** let speech-to-text detect the spoken language (Sarvam only; off until tested live) */
+  detectSpokenLanguage?: boolean;
+}
 
 /** Safety-critical data. Only the Family screens write it; Saathi's logic only reads it. */
 export interface ProtectedItem {
@@ -116,8 +125,12 @@ export interface Decision {
   id: string; ts: number; heard: string; route: Route; intent: string; guardrails: GuardrailCheck[];
   options_considered: string[]; chosen: string; contacted: string[]; record_versions_used: Record<string, number>;
   review?: 'appropriate' | 'not_appropriate';
+  /** the router's view of what was spoken for this decision, the second AI's answer, and the final words */
+  risk?: RiskAssessment;
+  police?: PoliceOutcome;
+  said?: string;
 }
-export interface TranscriptLine { id: string; ts: number; who: 'amma' | 'saathi'; text: string; context: 'dose' | 'chat' | 'distress' }
+export interface TranscriptLine { id: string; ts: number; who: 'amma' | 'saathi'; text: string; context: 'dose' | 'chat' | 'distress'; /** set on every line Saathi speaks */ risk?: RiskAssessment }
 export interface Summary { date: string; text: string; generatedAt: number }
 export interface Photo { id: string; ts: number; kind: 'prescription' | 'strip' | 'tablet' | 'proof'; medicineId?: string; dataUrl: string }
 /**

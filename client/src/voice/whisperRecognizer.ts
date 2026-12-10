@@ -16,6 +16,7 @@
  * the operating system and is often not cancelled at all. So some of Saathi's voice is expected to
  * get through, and the text filter in `logic/interrupt.ts` is what keeps it from being acted on.
  */
+import { meter } from '../logic/meter';
 import { RealtimeStream, type StreamEvent, type StreamOptions } from './realtimeStream';
 import type { MicStatus, RecognizerHandlers } from './recognizer';
 
@@ -44,6 +45,8 @@ export const whisperSupported = (): boolean => typeof navigator !== 'undefined' 
 
 export class WhisperRecognizer {
   lang = 'hi-IN';
+  /** ask the server to detect the language of each thing she says, instead of assuming `lang` */
+  detect = false;
   status: MicStatus = whisperSupported() ? 'off' : 'unsupported';
   /** How loud the microphone is right now, 0 to 1. The screen uses it to show that Saathi is hearing her. */
   level = 0;
@@ -130,7 +133,10 @@ export class WhisperRecognizer {
     const data = new Float32Array(input);
     const ms = (data.length / this.ctx.sampleRate) * 1000;
     const streaming = this.useStream();
-    if (streaming) this.live?.push(downsample(data, this.ctx.sampleRate, TARGET_RATE));
+    if (streaming && this.live) {
+      this.live.push(downsample(data, this.ctx.sampleRate, TARGET_RATE));
+      meter.record({ listenSeconds: ms / 1000 });
+    }
     if (this.busy()) { this.reset(); this.preRoll = []; this.level = 0; return; }
     let sum = 0;
     for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
@@ -180,6 +186,7 @@ export class WhisperRecognizer {
   }
 
   private shortLang(): string {
+    if (this.detect) return 'auto';
     return this.lang.startsWith('en') ? 'en' : this.lang.startsWith('kn') ? 'kn' : 'hi';
   }
 
@@ -253,6 +260,8 @@ export class WhisperRecognizer {
     try {
       const res = await fetch(`/api/stt?lang=${lang}`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav, signal: AbortSignal.timeout(30_000) });
       if (!res.ok) throw new Error(String(res.status));
+      // 16-bit mono after a 44-byte header.
+      meter.record({ listenSeconds: Math.max(0, wav.size - 44) / (TARGET_RATE * 2) });
       const r = (await res.json()) as { text?: string; confidence?: number };
       if (this.status === 'network' && this.wanted) this.setStatus('listening');
       const text = r.text?.trim();

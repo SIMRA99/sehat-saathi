@@ -15,7 +15,8 @@ function setupNurse(llm?: LlmCall, storage = memoryStorage()) {
   let real = atTime('2026-11-27', '12:00');
   const spoken: string[] = [];
   const db = new Db(storage, () => seedTables(real));
-  const saathi = new Saathi(db, { say: (t) => spoken.push(t), stop() {} }, () => real, llm);
+  // A configured deployment also has the second ("police") AI; here it approves risky wording.
+  const saathi = new Saathi(db, { say: (t) => spoken.push(t), stop() {} }, () => real, llm, { police: async () => ({ status: 'ok', verdict: 'approve', reason: '' }) });
   const today = dateKey(real);
   const hear = (text: string, confidence = 1) => {
     real += 1000;

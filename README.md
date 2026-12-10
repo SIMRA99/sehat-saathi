@@ -107,11 +107,32 @@ docker compose --profile whisper up --build
   - `/api/stt` sends short recorded voice clips (16 kHz mono WAV) and the language code (`hi-IN`, `en-IN`, or `kn-IN`) to `api.sarvam.ai/speech-to-text`. **Speech audio leaves your machine when Sarvam STT is enabled.** (If you want speech to stay on your machine, leave `SARVAM_API_KEY` unset and use the optional local `whisper` profile.)
   - `/api/tts` sends the single sentence being spoken and its language code (`hi-IN`, `en-IN`, or `kn-IN`) to `api.sarvam.ai/text-to-speech`. The server never logs spoken text, audio, or keys.
 - **OpenAI / Azure OpenAI / Anthropic (when `LLM_PROVIDER` and `LLM_API_KEY` are set):**
-  - `/api/chat` relays native tool-calling turns (up to 4 steps and 6 seconds total) and code-decided proactive/care phrasing (3-second timeout) to OpenAI, Azure OpenAI, or Anthropic. Tools execute on the client so memory and guardrails stay local: every tool call and generated line is validated against guardrails, dose policy, and required-content checks before anything is spoken or written.
+  - `/api/chat` relays native tool-calling turns (up to 4 steps and 9 seconds total; each model call gets 4 seconds and one retry) and code-decided proactive/care phrasing (3-second timeout) to OpenAI, Azure OpenAI, or Anthropic. Tools execute on the client so memory and guardrails stay local: every tool call and generated line is validated against guardrails, dose policy, and required-content checks before anything is spoken or written.
   - **Health data sent to the AI provider:** every `/api/chat` call sends a budget-bounded (`12,000` characters) memory context assembled by one client function and strictly whitelisted on the server. It always includes pinned clinical/safety records (her preferred name, language, medicines with her learned names/descriptions/times, conditions, allergies, avoid list, medicine combinations, allowed foods, comfort plan, routine and name beliefs, and the primary family member's name and relation), plus today's dose/promise/symptom record, recent important episodes ranked by salience then recency, recent daily summaries, and recent conversation turns (lowest-salience history is trimmed first if needed). It **never** sends the home address, any phone numbers, or guardian details (and strips phone-like patterns from free text).
   - `/api/read-photo` sends one image only when a family member presses **Read this photo** (never automatically).
 
 All API routes (`/api/tts`, `/api/stt`, `/api/chat`, `/api/read-photo`) reject cross-origin requests, apply per-minute per-IP rate limits and a global daily cap (see [Deploy (free)](#deploy-free)). When `npm start` runs outside Docker, `.env` is loaded automatically if present.
+
+### Safety rehearsal (release gate)
+
+`npm run gate` type-checks and runs every test, including 38 health scenes in Hindi, English and Kannada played against stand-in models that misbehave on purpose (dose advice, claiming to be a doctor, leaking someone's number, unreadable output, no answer). Each scene must pass twice. The Docker build runs the same tests, so a failure stops a deploy.
+
+To also play the scenes against a real model, put a **separate test key** in `.env.test` (see `.env.example`) and run `npm run rehearsal`. The key in `.env` is refused.
+
+### Risk router and the second ("police") AI
+
+Every line Saathi speaks is tagged with a route (`reflex`, `rules`, `ai`, `family`) and a risk level, shown in the family's decision log. Code sets the minimum level from what she said, the dose and medicine involved, and the draft reply; the AI can only raise it.
+
+| Level | Typical cause | What happens |
+|---|---|---|
+| low | greetings, small talk | spoken directly |
+| medium | a high-risk medicine, a dose not yet taken | the code guardrails |
+| high | symptoms; a double, unsure or missed risky dose; a health question; a food or medicine interaction; an allergy or avoid item | guardrails, and AI wording also goes to `/api/police` |
+| emergency | chest pain, a fall, trouble breathing, a cry for help | fixed scripts, no AI wait |
+
+The second AI answers only `approve`, `block` or `ask_family`; it never writes words. On anything but `approve`, including an error, a timeout (about 3 seconds) or no configuration, Saathi uses its own scripted line and the family is told. Set `POLICE_LLM_PROVIDER`, `POLICE_LLM_API_KEY`, `POLICE_LLM_MODEL` to use a different model; empty values fall back to `LLM_*`. `DAILY_LIMIT_POLICE` defaults to `1000`. It receives her words, the draft reply, medicines, conditions, allergies, avoid list, combinations, allowed foods and comfort steps; never the address or phone numbers. Without any LLM key nothing is sent. These checks are not clinically validated.
+
+With Sarvam speech-to-text there is no confidence score, so the low-confidence check relies only on how clearly the words match; a dose is still logged as taken only after the repeat-back.
 
 ### Optional: AI photo reading
 

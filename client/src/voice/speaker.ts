@@ -16,6 +16,8 @@ export interface SpeakerDeps {
   synth?: SpeechSynthesis;
   ttsTimeoutMs?: number;
   serverTts?: boolean;
+  /** told the length of each line the server turned into audio (the cost meter) */
+  onSpoken?: (chars: number) => void;
 }
 
 export const splitSentences = (text: string): string[] => (text.match(/[^.?!।॥]+[.?!।॥]*/g) ?? [text]).map((s) => s.trim()).filter(Boolean);
@@ -77,6 +79,7 @@ export class Speaker {
   private fetchImpl: typeof fetch | undefined;
   private customPlayAudio?: (blob: Blob, opts: { slow?: boolean; signal: AbortSignal }) => Promise<void>;
   private ttsTimeoutMs: number;
+  private onSpoken?: (chars: number) => void;
   /** Once a turn has fallen back to the browser voice it stays there, so one reply has one voice. */
   private browserTurn = false;
 
@@ -84,6 +87,7 @@ export class Speaker {
     this.synth = deps.synth ?? (typeof window !== 'undefined' ? window.speechSynthesis : undefined);
     this.fetchImpl = deps.fetch ?? (typeof fetch !== 'undefined' ? fetch.bind(globalThis) : undefined);
     this.customPlayAudio = deps.playAudio;
+    this.onSpoken = deps.onSpoken;
     this.ttsTimeoutMs = deps.ttsTimeoutMs ?? TTS_TIMEOUT_MS;
     this.serverTts = Boolean(deps.serverTts);
     const load = () => { this.voices = this.synth?.getVoices() ?? []; };
@@ -131,6 +135,20 @@ export class Speaker {
   private ttsCache = new Map<string, Promise<Blob | null>>();
   /** In-flight downloads, so a barge-in can cancel the ones for sentences it drops. */
   private ttsInFlight = new Map<string, AbortController>();
+  /** Lines fetched ahead of need: never evicted or dropped. */
+  private pinned = new Set<string>();
+
+  /** Fetch audio for lines that must not wait when they are needed (the emergency lines). */
+  prime(lines: Array<SayOptions & { text: string }>): void {
+    if (!this.serverTts || !this.fetchImpl) return;
+    for (const { text, ...opts } of lines) {
+      for (const sentence of splitSentences(text)) {
+        const item = { ...opts, text: sentence };
+        this.pinned.add(this.ttsKeyOf(item));
+        void this.fetchTts(item);
+      }
+    }
+  }
 
   private ttsKeyOf(item: Item): string {
     const lang = item.lang ?? 'hi-IN';
@@ -159,6 +177,7 @@ export class Speaker {
         });
         if (!res.ok) return null;
         const b = await res.blob();
+        if (b.size > 0) this.onSpoken?.(ttsText.length);
         return b && b.size > 0 ? b : null;
       } catch {
         return null;
@@ -170,7 +189,7 @@ export class Speaker {
     this.ttsCache.set(key, pending);
     void pending.then((b) => { if (!b) this.ttsCache.delete(key); });
     if (this.ttsCache.size > 80) {
-      const oldest = this.ttsCache.keys().next().value;
+      const oldest = [...this.ttsCache.keys()].find((k) => !this.pinned.has(k));
       if (oldest !== undefined) this.ttsCache.delete(oldest);
     }
     return pending;
@@ -184,7 +203,7 @@ export class Speaker {
     const keep = new Set([...this.queue, ...(this.current?.priority && !force ? [this.current] : [])].map((i) => this.ttsKeyOf(i)));
     for (const it of dropping) {
       const k = this.ttsKeyOf(it);
-      if (keep.has(k)) continue;
+      if (keep.has(k) || this.pinned.has(k)) continue;
       this.ttsInFlight.get(k)?.abort();
       this.ttsCache.delete(k);
     }

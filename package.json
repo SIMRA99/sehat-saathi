@@ -15,7 +15,9 @@
     "build:server": "esbuild server/index.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist-server/index.cjs",
     "build": "npm run typecheck && npm run build:client && npm run build:server",
     "start": "node dist-server/index.cjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "rehearsal": "vitest run rehearsal",
+    "gate": "npm run typecheck && vitest run"
   },
   "dependencies": {
     "@fontsource-variable/baloo-2": "^5.3.0",

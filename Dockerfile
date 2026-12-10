@@ -7,6 +7,8 @@ RUN npm ci --no-audit --no-fund
 COPY tsconfig.json vite.config.ts ./
 COPY server ./server
 COPY client ./client
+# The release gate: a failing safety rehearsal (or any test) stops the deploy.
+RUN npm test
 RUN npm run build
 
 # Runtime stage: only the bundled server and the static client (no node_modules).

@@ -1,3 +1,4 @@
+import { readRates } from './rates';
 import express from 'express';
 import path from 'node:path';
 import { callAgentLlm, callPhotoLlm, readConfig, sanitizeAgentRequest, sanitizePhotoRequest } from './llm';
@@ -9,9 +10,11 @@ import {
   SARVAM_STT_MODEL,
   SARVAM_TTS_MODEL,
   sanitizeTtsRequest,
+  wantsDetection,
 } from './sarvam';
 import { registerPhotoRoutes } from './photoRoutes';
 import { registerRealtimeStt, type StreamLimits, type UpstreamCtor } from './realtime';
+import { registerPolice } from './police';
 import { createDailyCap, createDemoPasscodeGate, createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 export interface CreateAppOptions {
@@ -85,6 +88,7 @@ export function createApp(opts: CreateAppOptions = {}) {
       tts: ttsEngine,
       ttsEngine,
       ttsModel: hasSarvam ? SARVAM_TTS_MODEL : null,
+      rates: readRates(env),
     });
   });
 
@@ -102,7 +106,7 @@ export function createApp(opts: CreateAppOptions = {}) {
     const lang = normalizeSttLang(req.query.lang);
     if (!Buffer.isBuffer(req.body) || !req.body.length) return void res.status(400).json({ status: 'error' });
     if (sarvamKey) {
-      const result = await callSarvamStt(sarvamKey, req.body, lang, fetchImpl);
+      const result = await callSarvamStt(sarvamKey, req.body, lang, fetchImpl, wantsDetection(req.query.lang));
       if (!result) return void res.status(502).json({ status: 'error' });
       res.json({ status: 'ok', ...result, engine: 'sarvam' });
       return;
@@ -137,6 +141,7 @@ export function createApp(opts: CreateAppOptions = {}) {
   });
 
   registerPhotoRoutes(app, { env, llm, fetchImpl, now, aiCap: photoCap });
+  registerPolice(app, { env, fetchImpl, now });
 
   app.use('/api', (_req, res) => res.status(404).json({ status: 'not_found' }));
   app.use(express.static(clientDir));

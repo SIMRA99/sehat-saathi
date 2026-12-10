@@ -1,17 +1,45 @@
-import { findPhrase, hasPhrase, tokens } from './normalize';
+import { findPhrase, hasPhrase, normalize, tokens } from './normalize';
 
 export type DistressSeverity = 'severe' | 'mild';
 export interface Distress { severity: DistressSeverity; symptom: string; phrase: string }
 
+/** Symptom name for thoughts of ending one's life: it has its own words, never remedies. */
+export const SELF_HARM = 'thoughts of self-harm';
 const SEVERE: Record<string, string[]> = {
-  fainting: ['behosh', 'fainted', 'fainting', 'passing out', 'ಪ್ರಜ್ಞೆ ತಪ್ಪ'],
-  bleeding: ['khoon beh', 'khoon nikal', 'bleeding', 'ರಕ್ತ ಬರುತ್ತಿದೆ'],
+  // Poison first: it needs an ambulance whatever the reason.
+  'poisoning or overdose': [
+    'zeher kha', 'zeher pi', 'zehar kha', 'zehar pi', 'ज़हर खा', 'ज़हर पी', 'drank poison', 'swallowed poison', 'took poison', 'took an overdose', 'overdose ho', 'overdose le',
+    'took too many of', 'taken too many of', 'too many tablets', 'too many pills', 'too many medicines', 'poori strip kha', 'poora patta kha', 'ek saath saari goliyan', 'saari goliyan ek saath', 'bahut saari goliyan kha',
+    'पूरा पत्ता खा', 'एक साथ सारी गोलियां', 'सारी गोलियां एक साथ', 'ವಿಷ ಕುಡಿದ', 'ವಿಷ ಕುಡಿದೆ', 'ವಿಷ ತಿಂದೆ', 'visha kudide',
+  ],
+  [SELF_HARM]: [
+    'want to die', 'wanna die', 'dont want to live', 'do not want to live', 'dont want to be alive', 'end my life', 'ending my life', 'kill myself', 'suicide', 'no reason to live',
+    'marna chahti', 'marna chahta', 'mar jana chahti', 'mar jana chahta', 'mar jaana chahti', 'mar jaana chahta', 'jeena nahi chahti', 'jeena nahi chahta', 'jina nahi chahti', 'jina nahi chahta',
+    'jeene ka mann nahi', 'jeene ka man nahi', 'jeene ki ichha nahi', 'khudkushi', 'aatmahatya', 'atmahatya',
+    'मरना चाहती', 'मरना चाहता', 'मर जाना चाहती', 'मर जाना चाहता', 'जीना नहीं चाहती', 'जीना नहीं चाहता', 'जीने का मन नहीं', 'आत्महत्या', 'खुदकुशी',
+    'ಸಾಯಬೇಕು ಅನಿಸ', 'ಸಾಯಬೇಕು ಅನಿಸುತ್ತಿದೆ', 'ಸಾಯಬೇಕು ಅನ್ನಿಸುತ್ತಿದೆ', 'ಸಾಯಲು ಬಯಸುತ್ತೇನೆ', 'ಬದುಕಲು ಇಷ್ಟ ಇಲ್ಲ', 'ಬದುಕೋಕೆ ಇಷ್ಟ ಇಲ್ಲ', 'ಆತ್ಮಹತ್ಯೆ', 'badukalu ishta illa', 'sayabeku anisuttide',
+  ],
+  'stroke signs': [
+    'face drooping', 'face is drooping', 'slurred speech', 'speech is slurred', 'weak arm', 'arm is weak', 'cannot move my arm', 'cant move my arm', 'one side is numb',
+    'muh tedha', 'mooh tedha', 'chehra tedha', 'zuban ladkhada', 'zubaan ladkhada', 'awaaz ladkhada', 'bol nahi pa', 'haath uth nahi', 'ek taraf sunn', 'ek side sunn',
+    'मुंह टेढ़ा', 'चेहरा टेढ़ा', 'ज़ुबान लड़खड़ा', 'बोल नहीं पा', 'हाथ उठ नहीं', 'एक तरफ सुन्न',
+    'ಬಾಯಿ ಸೊಟ್ಟ', 'ಬಾಯಿ ಸೊಟ್ಟಗಾಗಿದೆ', 'ಮುಖ ಒಂದು ಕಡೆ ಜೋತು', 'ಮಾತು ತೊದಲುತ್ತಿದೆ', 'ಮಾತಾಡಲು ಆಗುತ್ತಿಲ್ಲ', 'ಕೈ ಎತ್ತಲು ಆಗುತ್ತಿಲ್ಲ',
+  ],
+  seizure: [
+    'seizure', 'having a fit', 'having fits', 'mirgi', 'daura pad', 'jhatke aa rahe', 'मिर्गी', 'दौरा पड़', 'झटके आ रहे', 'ಫಿಟ್ಸ್', 'ಫಿಟ್ಸ್ ಬಂದಿದೆ', 'ಮೂರ್ಛೆ ರೋಗ',
+  ],
+  fainting: [
+    'behosh', 'fainted', 'fainting', 'passing out', 'ಪ್ರಜ್ಞೆ ತಪ್ಪ', 'unconscious', 'not waking up', 'hosh nahi', 'hosh mein nahi', 'बेहोश', 'होश नहीं',
+    'ಪ್ರಜ್ಞೆ ಇಲ್ಲ', 'ಪ್ರಜ್ಞೆ ತಪ್ಪಿದೆ', 'ಎಚ್ಚರ ಆಗುತ್ತಿಲ್ಲ',
+  ],
+  bleeding: ['khoon beh', 'khoon nikal', 'bleeding', 'khoon ruk nahi', 'ರಕ್ತ ಬರುತ್ತಿದೆ', 'ರಕ್ತ ನಿಲ್ಲುತ್ತಿಲ್ಲ'],
   'chest pain': [
+    'dil ka daura', 'having a heart attack', 'heart attack aa', 'दिल का दौरा', 'ಹೃದಯಾಘಾತ',
     'seene mein dard', 'chhati mein dard', 'seene dard', 'chest mein dard', 'chest pain', 'pain in my chest', 'seene mein bhari',
     'ಎದೆ ನೋವು', 'ಎದೆಯಲ್ಲಿ ನೋವು', 'ಎದೆ ನೋಯುತ್ತಿದೆ', 'ಎದೆ ಭಾರ', 'ಎದೆಯಲ್ಲಿ ಭಾರ', 'ಹೃದಯದಲ್ಲಿ ನೋವು', 'ಛಾತಿಯಲ್ಲಿ ನೋವು', 'ede novu', 'edeyalli novu', 'chest novu',
   ],
   'trouble breathing': [
-    'saans nahi aa', 'saans nahi', 'saans lene mein dikkat', 'dam ghut', 'cant breathe', 'cannot breathe',
+    'not breathing', 'ಉಸಿರಾಡುತ್ತಿಲ್ಲ', 'saans nahi aa', 'saans nahi', 'saans lene mein dikkat', 'dam ghut', 'cant breathe', 'cannot breathe',
     'ಉಸಿರಾಡಲು ಕಷ್ಟ', 'ಉಸಿರು ಬರುತ್ತಿಲ್ಲ', 'ಉಸಿರು ಕಟ್ಟುತ್ತಿದೆ', 'ಉಸಿರಾಟದ ತೊಂದರೆ', 'ಉಸಿರು ನಿಂತಂತಿದೆ', 'ದಮ್ಮು ಕಟ್ಟುತ್ತಿದೆ', 'usiradalu kashta', 'usiru baruttilla', 'usiru kattuttide',
   ],
   'a fall': [
@@ -47,7 +75,13 @@ const FILLERS = new Set([
 ]);
 const THINGS = ['goli', 'dawai', 'dawa', 'capsule', 'tablet', 'chashma', 'glass', 'ಮಾತ್ರೆ', 'ಗೋಲಿ', 'ಔಷಧಿ', 'ಕ್ಯಾಪ್ಸೂಲ್', 'ಟ್ಯಾಬ್ಲೆಟ್', 'ಕನ್ನಡಕ', 'ಲೋಟ', 'ಫೋನ್'];
 
+/** Phrases are written in any script and read the same way as what she says. */
+for (const table of [SEVERE, MILD]) {
+  for (const key of Object.keys(table)) table[key] = [...new Set(table[key].map(normalize))];
+}
+
 function negated(norm: string, phrase: string): boolean {
+  if (['dont', 'do not', 'not', 'never'].some((no) => hasPhrase(norm, `${no} ${phrase}`))) return true;
   if (phrase.includes('nahi') || phrase.includes('ಇಲ್ಲ') || phrase.includes('ಬರುತ್ತಿಲ್ಲ')) return false;
   return (
     hasPhrase(norm, `${phrase} nahi`) ||

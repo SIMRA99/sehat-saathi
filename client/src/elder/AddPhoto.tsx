@@ -5,6 +5,7 @@ import { getPhotoStatus, givePhotoConsent, hasPhotoConsent, processPhoto, type I
 import type { ProtectedItem } from '../store/types';
 import type { App } from '../useSaathi';
 import { readImage } from './image';
+import WebcamCapture, { hasWebcamButton } from './WebcamCapture';
 
 const PROVIDER_NAME = { openai: 'OpenAI', anthropic: 'Anthropic', azure: 'Azure OpenAI' } as const;
 
@@ -41,12 +42,15 @@ function consentNotice(status: PhotoStatus, language: ProtectedItem['elder']['la
   );
 }
 
-/** One large button to add a photo. Hidden unless the server has photo storage. */
-export default function AddPhoto({ app, camera = false }: { app: App; camera?: boolean }) {
+/** Large buttons to add a photo. Hidden unless the server has photo storage. */
+export default function AddPhoto({ app, camera = false, hidden = false }: { app: App; camera?: boolean; hidden?: boolean }) {
   const status = usePhotoStatus();
   const [waiting, setWaiting] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState('');
+  const [live, setLive] = useState(false);
+  // A call or an emergency covers this: the camera must not stay on out of sight.
+  useEffect(() => { if (hidden) setLive(false); }, [hidden]);
   const { saathi } = app;
   const language = saathi.p.elder.language;
   if (!status || status.storage !== 'on') return null;
@@ -62,6 +66,13 @@ export default function AddPhoto({ app, camera = false }: { app: App; camera?: b
     if (camera) saathi.announce(line);
   };
 
+  /** A chosen or captured picture: sent only once she has agreed. */
+  const chosen = (file: File) => {
+    setResult('');
+    if (hasPhotoConsent(status)) void send(file);
+    else setWaiting(file);
+  };
+
   return (
     <div className="add-photo">
       {waiting ? (
@@ -74,25 +85,45 @@ export default function AddPhoto({ app, camera = false }: { app: App; camera?: b
             <button type="button" className="big" onClick={() => setWaiting(null)}>{text(language, 'नहीं', 'No', 'ಬೇಡ')}</button>
           </div>
         </div>
+      ) : live && !hidden ? (
+        <WebcamCapture
+          labels={{
+            capture: text(language, 'फ़ोटो खींचिए', 'Capture', 'ಫೋಟೋ ತೆಗೆಯಿರಿ'),
+            cancel: text(language, 'रहने दीजिए', 'Cancel', 'ಬೇಡ'),
+            opening: text(language, 'कैमरा खुल रहा है…', 'Opening the camera…', 'ಕ್ಯಾಮೆರಾ ತೆರೆಯುತ್ತಿದೆ…'),
+          }}
+          onPhoto={(file) => { setLive(false); chosen(file); }}
+          onFail={() => {
+            setLive(false);
+            setResult(text(language, 'कैमरा नहीं खुला। फ़ोटो की फ़ाइल चुन लीजिए।', 'The camera did not open. Please choose a photo file instead.', 'ಕ್ಯಾಮೆರಾ ತೆರೆಯಲಿಲ್ಲ. ಬದಲಿಗೆ ಫೋಟೋ ಫೈಲ್ ಆಯ್ಕೆ ಮಾಡಿ.'));
+          }}
+          onCancel={() => setLive(false)}
+        />
       ) : (
-        <label className="photo-ask">
-          <CameraIcon />
-          {busy ? text(language, 'फ़ोटो देख रही हूँ…', 'Looking at the photo…', 'ಫೋಟೋ ನೋಡುತ್ತಿದ್ದೇನೆ…') : text(language, 'फ़ोटो दिखाइए', 'Show a photo', 'ಫೋಟೋ ತೋರಿಸಿ')}
-          <input
-            className="sr-only"
-            type="file"
-            accept="image/*"
-            capture={camera ? 'environment' : undefined}
-            disabled={busy}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (!file) return;
-              if (hasPhotoConsent(status)) void send(file);
-              else setWaiting(file);
-            }}
-          />
-        </label>
+        <div className="row photo-choices">
+          <label className="photo-ask">
+            <CameraIcon />
+            {busy ? text(language, 'फ़ोटो देख रही हूँ…', 'Looking at the photo…', 'ಫೋಟೋ ನೋಡುತ್ತಿದ್ದೇನೆ…') : text(language, 'फ़ोटो दिखाइए', 'Show a photo', 'ಫೋಟೋ ತೋರಿಸಿ')}
+            <input
+              className="sr-only"
+              type="file"
+              accept="image/*"
+              capture={camera ? 'environment' : undefined}
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) chosen(file);
+              }}
+            />
+          </label>
+          {hasWebcamButton() && !busy && (
+            <button type="button" className="photo-ask" onClick={() => { setResult(''); setLive(true); }}>
+              <CameraIcon />
+              {text(language, 'कैमरा खोलिए', 'Open camera', 'ಕ್ಯಾಮೆರಾ ತೆರೆಯಿರಿ')}
+            </button>
+          )}
+        </div>
       )}
       {result && !busy && <p className="muted" role="status">{result}</p>}
     </div>

@@ -248,6 +248,8 @@ export function VoiceFields({ draft, edit }: Omit<Props, 'app' | 'showErrors'>) 
   return (
     <fieldset><legend>Voice</legend>
       <Check label="Always listening while the app is open (for distress and the wake words)" checked={s.homeListening} onChange={(v) => edit((d) => { d.settings.homeListening = v; })} />
+      <Check label="Reply in the language they speak (Hindi, English or Kannada)" checked={s.followLanguage !== false} onChange={(v) => edit((d) => { d.settings.followLanguage = v; })} />
+      <Check label="Also detect the spoken language from the microphone (experimental, Sarvam only)" checked={s.detectSpokenLanguage === true} onChange={(v) => edit((d) => { d.settings.detectSpokenLanguage = v; })} />
       <div className="grid">
         <Text label="Wake words (comma-separated)" value={s.wakeWord} onChange={(v) => edit((d) => { d.settings.wakeWord = v; })} />
         <Text label="Low-confidence threshold (0–1)" type="number" value={s.confidenceThreshold} onChange={(v) => edit((d) => { d.settings.confidenceThreshold = Math.min(1, Math.max(0, Number(v))); })} />

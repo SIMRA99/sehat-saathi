@@ -95,7 +95,7 @@ describe('Kannada emergency and distress handling', () => {
       expect(t.saathi.alertLevel).toBe('emergency');
       expect(t.saathi.call).toBeNull();
       expect(t.db.get('state').callCards.map((c) => c.phone)).toEqual(['+91 90000 00001', '+91 90000 00002', '112']);
-      expect(t.spoken.at(-1)).toBe('ಸಹಾಯ ಬರುತ್ತಿದೆ, ಅಮ್ಮ. ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ.');
+      expect(t.spoken.at(-1)).toBe('ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ಅಮ್ಮ. 108 ಅಥವಾ 112 ಗೆ ಕರೆ ಮಾಡಿ.');
     }
   });
 

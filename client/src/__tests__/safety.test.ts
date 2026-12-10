@@ -74,7 +74,7 @@ describe('feeling unwell (acceptance checklist)', () => {
     expect(cards.map((c) => c.phone)).toEqual(['+91 90000 00001', '+91 90000 00002', '112']);
     expect(cards[2].script).toMatch(/This is an automated call for Amma, 72, at .*Lucknow.*chest pain.*Allergies: penicillin.*Medicines today.*Family contact/);
     expect(t.said()).not.toContain('Baith jaiye');
-    expect(t.spoken.at(-1)).toBe('मदद आ रही है, अम्मा। मैं यहीं हूँ।');
+    expect(t.spoken.at(-1)).toBe('मैं यहीं हूँ, अम्मा। 108 या 112 पर फ़ोन कीजिए।');
     t.saathi.advance(60);
     expect(t.saathi.call).toBeNull();
     t.saathi.end();
@@ -123,7 +123,10 @@ describe('feeling unwell (acceptance checklist)', () => {
     ]) {
       const t = setup();
       t.hear(q);
-      expect(t.spoken.at(-1)).toBe('यह सवाल मैं Rahul से पूछती हूँ। वह आपको बताएंगे।');
+      // Asked in English, answered in English; the family is asked either way.
+      expect(t.spoken.at(-1)).toBe(q.includes('can I')
+        ? 'I will ask Rahul this question. They will let you know.'
+        : 'यह सवाल मैं Rahul से पूछती हूँ। वह आपको बताएंगे।');
       expect(t.db.get('consult').at(-1)).toMatchObject({ kind: 'question', status: 'open' });
     }
   });

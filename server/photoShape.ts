@@ -45,6 +45,28 @@ export const HIDDEN_DESCRIPTION = 'The text read from this photo looked like an 
 /** True when free text read off a picture tries to tell someone what to do. */
 export const looksLikeInstruction = (text: string): boolean => INSTRUCTION_PATTERNS.some((r) => r.test(text));
 
+/** How much, how often or when a medicine is taken. A strength such as "250 mg" or a pack count is not dosing. */
+const DOSING_PATTERNS = [
+  /\b(daily|nightly|weekly|hourly|dose[sd]?|dosage|dosing)\b/i,
+  /\b(once|twice|thrice|(\d+|one|two|three|four)\s+times)\b/i,
+  /\b(every|each|per|a|an)\s+(\d+\s*(-|to)?\s*\d*\s*)?(day|night|week|hour|hrs?|morning|afternoon|evening)s?\b/i,
+  /\b(before|after|with)\s+(food|meals?|breakfast|lunch|dinner)\b|\bempty stomach\b/i,
+  /\b(in the (morning|afternoon|evening)|at (night|bed ?time|noon)|morning and (evening|night))\b/i,
+  /\b(OD|BD|BID|TDS|TID|QID|HS|SOS)\b|\b[01½]\s*-\s*[01½]\s*-\s*[01½](?![\d-])/,
+];
+/** Must not match the patterns above: a note is checked on the server and again in the browser. */
+export const DOSING_ONLY_DESCRIPTION = 'This photo has text about how to take a medicine. Please look at the original.';
+
+/** Cut every clause about dosing out of a description: the model is asked to leave them out, but may not. */
+export function withoutDosing(text: string): string {
+  const clauses = text.split(/(?<=[.!?;,।])\s+/);
+  const kept = clauses.filter((c) => !DOSING_PATTERNS.some((r) => r.test(c)));
+  if (kept.length === clauses.length) return text;
+  const joined = kept.join(' ').replace(/[,;]$/, '');
+  if (!joined) return DOSING_ONLY_DESCRIPTION;
+  return /[.!?।]$/.test(joined) ? joined : `${joined}.`;
+}
+
 /** Reject anything that isn't exactly the agreed shape. `knownIds` are the records the model was shown. */
 export function parseImageAnalysis(data: unknown, knownIds: readonly string[]): ImageAnalysis | null {
   if (!isObj(data) || Object.keys(data).some((k) => !ANALYSIS_KEYS.has(k))) return null;
@@ -63,13 +85,17 @@ export function parseImageAnalysis(data: unknown, knownIds: readonly string[]): 
     if (text && (key === 'printedInstructions' || !looksLikeInstruction(text))) clean[key] = text;
   }
   const text = noPhones(description.trim());
+  let safe = looksLikeInstruction(text) ? HIDDEN_DESCRIPTION : withoutDosing(text);
+  // Nothing left to say: still name the item, if its label is itself free of dosing.
+  const label = [clean.name, clean.strength].filter(Boolean).join(' ');
+  if (safe === DOSING_ONLY_DESCRIPTION && label && withoutDosing(label) === label) safe = `${label}. ${safe}`;
   return {
     match,
     confidence,
     readable,
     kind: kind as ImageKind,
     subjectKey: subjectKey.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40),
-    description: looksLikeInstruction(text) ? HIDDEN_DESCRIPTION : text,
+    description: safe,
     fields: clean,
   };
 }
@@ -80,7 +106,7 @@ export interface ImageNote { about: ImageKind; description: string; confirmed: b
 export function sanitizeImageNotes(raw: unknown): ImageNote[] {
   return (Array.isArray(raw) ? raw.slice(0, 8) : []).filter(isObj).map((n) => ({
     about: IMAGE_KINDS.includes(n.about as ImageKind) ? (n.about as ImageKind) : 'other',
-    description: noPhones(typeof n.description === 'string' ? n.description.slice(0, MAX_DESCRIPTION_CHARS) : ''),
+    description: withoutDosing(noPhones(typeof n.description === 'string' ? n.description.slice(0, MAX_DESCRIPTION_CHARS) : '')),
     confirmed: n.confirmed === true,
     date: typeof n.date === 'string' ? n.date.slice(0, 20) : '',
   })).filter((n) => n.description);

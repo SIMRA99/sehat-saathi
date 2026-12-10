@@ -28,6 +28,11 @@ export function readSarvamKey(env: Record<string, string | undefined>): string |
   return key;
 }
 
+/** True when the browser asks for the language to be detected from her voice. */
+export const wantsDetection = (raw: unknown): boolean => typeof raw === 'string' && raw.trim().toLowerCase() === 'auto';
+/** Below this, a detected language is a sign the "words" were noise or silence. */
+export const MIN_LANGUAGE_CONFIDENCE = 0.3;
+
 export function normalizeSttLang(raw: unknown): SttLang {
   if (typeof raw !== 'string') return 'hi';
   const v = raw.trim().toLowerCase();
@@ -98,6 +103,7 @@ export async function callSarvamStt(
   audio: Buffer,
   lang: SttLang,
   fetchImpl: typeof fetch = fetch,
+  detect = false,
 ): Promise<{ text: string; confidence: number; language: SttLang } | null> {
   if (!audio.length) return null;
   try {
@@ -105,7 +111,7 @@ export async function callSarvamStt(
     form.append('file', new Blob([new Uint8Array(audio)], { type: 'audio/wav' }), 'audio.wav');
     form.append('model', SARVAM_STT_MODEL);
     form.append('mode', 'transcribe');
-    form.append('language_code', toSarvamLang(lang));
+    form.append('language_code', detect ? 'unknown' : toSarvamLang(lang));
 
     const res = await fetchImpl(SARVAM_STT_URL, {
       method: 'POST',
@@ -117,9 +123,10 @@ export async function callSarvamStt(
       console.warn(`Sarvam STT failed with status ${res.status}`);
       return null;
     }
-    const data = (await res.json()) as { transcript?: unknown };
-    const text = typeof data.transcript === 'string' ? data.transcript.trim() : '';
-    return { text, confidence: 0, language: lang };
+    const data = (await res.json()) as { transcript?: unknown; language_code?: unknown; language_probability?: unknown };
+    const sure = !detect || typeof data.language_probability !== 'number' || data.language_probability >= MIN_LANGUAGE_CONFIDENCE;
+    const text = sure && typeof data.transcript === 'string' ? data.transcript.trim() : '';
+    return { text, confidence: 0, language: detect && typeof data.language_code === 'string' ? normalizeSttLang(data.language_code) : lang };
   } catch (error) {
     console.warn(`Sarvam STT failed: ${(error as Error).name}`);
     return null;

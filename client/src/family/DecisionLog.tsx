@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import type { PoliceOutcome } from '../logic/police';
+import type { RiskAssessment } from '../logic/risk';
 import { clockText } from '../logic/time';
 import type { App } from '../useSaathi';
 import type { Decision } from '../store/types';
@@ -84,6 +86,20 @@ const FALLBACK_TEXT: Record<string, string> = {
   invalid_output: 'the AI answer was not usable',
   empty_output: 'the AI gave no answer',
   timeout: 'the AI was too slow',
+  police_block: 'the second AI safety check stopped the wording',
+  police_ask_family: 'the second AI safety check said the family should decide',
+  police_unavailable: 'the second AI safety check was not available',
+};
+
+const RISK_ROUTE_TEXT: Record<RiskAssessment['route'], string> = {
+  reflex: 'Reflex: fixed script', rules: 'Rules', ai: 'AI wording', family: 'Family decides',
+};
+const RISK_LEVEL_TEXT: Record<RiskAssessment['level'], string> = {
+  low: 'Low risk', medium: 'Medium risk', high: 'High risk', emergency: 'Emergency',
+};
+const POLICE_TEXT: Record<PoliceOutcome['verdict'], string> = {
+  approve: 'It approved the wording', block: 'The wording was blocked', ask_family: 'It said the family should decide',
+  unavailable: 'It was not available, so the safe line was used',
 };
 
 /** "Scripted fallback (guardrail_rejected): ..." becomes "Scripted line (the AI wording was stopped by a safety check): ...". */
@@ -116,14 +132,17 @@ export default function DecisionLog({ app }: { app: App }) {
           <details key={d.id} className="decision" open={failed || d.intent === 'EMERGENCY'}>
             <summary>
               <span>{clockText(d.ts)} · <strong>{intentText(d.intent)}</strong> · {plainChosen(d.chosen)}</span>
-              <span className={`route-badge ${d.route}`}>{ROUTE_TEXT[d.route] ?? d.route}</span>
-              {involvesFamily(d) && <span className="route-badge family">Family</span>}
+              <span className={`route-badge ${d.route}`}>{d.risk ? RISK_ROUTE_TEXT[d.risk.route] : ROUTE_TEXT[d.route] ?? d.route}</span>
+              {involvesFamily(d) && d.risk?.route !== 'family' && <span className="route-badge family">Family</span>}
+              {d.risk && <span className={d.risk.level === 'high' || d.risk.level === 'emergency' ? 'status unsure' : 'muted'}>{RISK_LEVEL_TEXT[d.risk.level]}</span>}
               {failed ? <span className="status unsure">Stopped by a safety check</span> : d.guardrails.length > 0 && <span className="status taken">Safety checks passed ✓</span>}
               {d.review && <span className={`status ${d.review === 'appropriate' ? 'taken' : 'unsure'}`}>{d.review.replace('_', ' ')}</span>}
             </summary>
             <ol className="tree">
               <li><b>Heard</b> {plainHeard(d.heard)}</li>
-              <li><b>Route</b> {ROUTE_TEXT[d.route] ?? d.route} <span className="muted">({d.intent})</span></li>
+              <li><b>Route</b> {d.risk ? RISK_ROUTE_TEXT[d.risk.route] : ROUTE_TEXT[d.route] ?? d.route} <span className="muted">({d.intent})</span></li>
+              {d.risk && <li><b>Risk</b> {RISK_LEVEL_TEXT[d.risk.level]}{d.risk.reasons.length ? `: ${d.risk.reasons.join('; ')}` : ''}</li>}
+              {d.police && <li><b>Second AI check</b> {POLICE_TEXT[d.police.verdict]}{d.police.reason ? ` (${d.police.reason})` : ''}</li>}
               <li><b>Safety checks</b>
                 {d.guardrails.length ? (
                   <ul>{d.guardrails.map((g, i) => <li key={i} className={g.passed ? 'ok' : 'bad'}>{g.passed ? '✓' : '✗'} {g.rule}{g.detail ? `: ${g.detail}` : ''}</li>)}</ul>
@@ -131,6 +150,7 @@ export default function DecisionLog({ app }: { app: App }) {
               </li>
               <li><b>Options considered</b> {d.options_considered.join(' · ')}</li>
               <li><b>Chosen</b> {plainChosen(d.chosen)}</li>
+              {d.said && <li><b>Saathi said</b> {d.said}</li>}
               <li><b>Contacted</b> {d.contacted.join(', ') || 'no one'}</li>
             </ol>
             <p className="muted">Record versions used: {Object.entries(d.record_versions_used).map(([k, v]) => `${k} v${v}`).join(', ')}</p>

@@ -155,6 +155,8 @@ export class SpeechInput {
 
   /** The server can relay realtime speech-to-text, so she can interrupt. Only used with Sarvam. */
   set streaming(available: boolean) { this.whisper.streaming = available; }
+  /** Detect the spoken language. Server engines only: the browser's recognizer needs one language. */
+  set detect(on: boolean) { this.whisper.detect = on; }
 
   private get usesServer(): boolean { return this.engine === 'sarvam' || this.engine === 'whisper'; }
   private get current() { return this.usesServer ? this.whisper : this.browser; }

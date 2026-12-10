@@ -1,6 +1,6 @@
 import { hasFamilyMentioned } from './agent';
 import { assessOk, assessRecovery, detectDistress, type Distress } from './distress';
-import { CHECKBACK_MIN, emergencyScript, familyScript, guardianScript, REASSURANCE, REASSURE_MS, safeNow, symptomLabel, WATCH_ACK_MIN } from './escalation';
+import { callNow, CHECKBACK_MIN, emergencyScript, familyScript, guardianScript, REASSURANCE, REASSURE_MS, safeNow, symptomLabel, WATCH_ACK_MIN } from './escalation';
 import { checkSuggestion, guard } from './guardrails';
 import { normalize, parseNumber, toDevanagari } from './normalize';
 import { newId, type Records } from './records';
@@ -406,7 +406,8 @@ export class Care {
       heard, route, intent: 'EMERGENCY', guardrails: guard('emergency', []).checks, options: ['Escalate to emergency'],
       chosen: 'No remedies. Alert family and guardian, call the emergency number', contacted: [family.name, guardian.name, emergency.phone],
     });
-    this.host.say(REASSURANCE(this.elder, this.lang), { priority: true });
+    // Which number to call comes first. Spoken slowly: it may be the one thing she needs to remember.
+    for (const line of callNow(symptoms[0], this.elder, this.lang)) this.host.say(line, { priority: true, slow: true });
     this.host.say(safeNow(symptoms[0], this.lang), { priority: true });
     // The dispatcher script (address, phone numbers) stays on the call cards; she only hears calm words.
     this.host.say(

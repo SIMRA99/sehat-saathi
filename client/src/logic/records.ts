@@ -1,15 +1,63 @@
 import type { Db } from '../store/db';
-import type { Alert, Episode, EpisodeType, Severity, Task, TranscriptLine } from '../store/types';
+import type { Alert, Decision, Episode, EpisodeType, Severity, Task, TranscriptLine } from '../store/types';
 import { appendDecision, createDecision, type DecisionInput } from './decisionLog';
+import type { PoliceOutcome } from './police';
+import { higherRisk, type RiskAssessment } from './risk';
 
 const SALIENCE: Partial<Record<EpisodeType, number>> = {
   distress: 1, dose_missed: 0.8, dose_unsure: 0.8, dose_unclear: 0.8, forgot: 0.8, correction: 0.7, consult: 0.7, alert: 0.6, dose_taken: 0.1,
 };
 export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
+/** Housekeeping entries: nothing said in the same turn belongs to them. */
+const SILENT = new Set(['CONSOLIDATION', 'APPROVAL', 'CORRECTION']);
+
+/** What is known about the exchange in progress, so every decision carries its risk and final words. */
+export interface TurnNotes {
+  heard: string;
+  medicineId?: string;
+  family: boolean;
+  alerted: boolean;
+  said: string[];
+  risk?: RiskAssessment;
+  police?: PoliceOutcome;
+  decisions: string[];
+}
+const newTurnNotes = (): TurnNotes => ({ heard: '', family: false, alerted: false, said: [], decisions: [] });
+
 /** Every write Saathi makes goes through here. It never writes protected_item. */
 export class Records {
+  turn = newTurnNotes();
+
   constructor(readonly db: Db, private realNow: () => number = Date.now) {}
+
+  beginTurn(): void { this.turn = newTurnNotes(); }
+
+  private notes(): Partial<Decision> {
+    const { risk, police, said } = this.turn;
+    return { ...(risk ? { risk, said: said.join(' ') } : {}), ...(police ? { police } : {}) };
+  }
+  private annotate(): void {
+    const ids = new Set(this.turn.decisions);
+    if (ids.size) this.db.update('decision', (log) => log.map((d) => (ids.has(d.id) ? { ...d, ...this.notes() } : d)));
+  }
+  /** Saathi said a line: the turn's risk is the highest of its lines. */
+  spoke(text: string, risk: RiskAssessment): void {
+    const before = this.turn.risk;
+    const level = higherRisk(before?.level ?? 'low', risk.level);
+    this.turn.risk = {
+      route: before && risk.level !== level ? before.route : risk.route,
+      level,
+      score: Math.max(before?.score ?? 0, risk.score),
+      reasons: [...new Set([...(before?.reasons ?? []), ...risk.reasons])],
+    };
+    this.turn.said.push(text);
+    this.annotate();
+  }
+  policed(outcome: PoliceOutcome): void {
+    this.turn.police = outcome;
+    this.annotate();
+  }
 
   /** The simulated clock: it runs at normal speed and the demo panel can jump it. */
   now(): number {
@@ -33,15 +81,20 @@ export class Records {
   alert(severity: Severity, title: string, message: string): Alert {
     const a: Alert = { id: newId(), ts: this.now(), severity, title, message, acknowledged: false };
     this.db.update('alert', (all) => [...all, a].slice(-60));
+    this.turn.alerted = true;
     this.episode('alert', title);
     return a;
   }
   decision(input: DecisionInput): void {
     const versions = this.db.versions(['protected_item', 'belief', 'dose', 'stock']);
-    this.db.update('decision', (log) => appendDecision(log, createDecision(newId(), this.now(), input, versions)));
+    const id = newId();
+    const silent = SILENT.has(input.intent);
+    if (!silent) this.turn.decisions.push(id);
+    this.db.update('decision', (log) => appendDecision(log, { ...createDecision(id, this.now(), input, versions), ...(silent ? {} : this.notes()) }));
   }
-  transcript(who: TranscriptLine['who'], text: string, context: TranscriptLine['context']): void {
-    this.db.update('transcript', (all) => [...all, { id: newId(), ts: this.now(), who, text, context }].slice(-200));
+  transcript(who: TranscriptLine['who'], text: string, context: TranscriptLine['context'], risk?: RiskAssessment): void {
+    if (who === 'amma') this.turn.heard = text;
+    this.db.update('transcript', (all) => [...all, { id: newId(), ts: this.now(), who, text, context, ...(risk ? { risk } : {}) }].slice(-200));
   }
   task(task: Omit<Task, 'id' | 'done'>): void {
     // Every open task is kept, plus a short history of finished ones.

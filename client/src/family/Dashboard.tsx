@@ -4,6 +4,7 @@ import { clockText, dateKey } from '../logic/time';
 import type { App } from '../useSaathi';
 import Approvals from './Approvals';
 import Consults from './Consults';
+import Conversations from './Conversations';
 import DecisionLog from './DecisionLog';
 import DoseTable from './DoseTable';
 import Learned from './Learned';
@@ -19,6 +20,7 @@ const CHIPS = [
   ['doses', 'Doses'],
   ['approvals', 'Approvals'],
   ['photos', 'Photos'],
+  ['conversations', 'Conversations'],
   ['transcripts', 'Transcripts'],
   ['decisions', 'Decision log'],
   ['learned', 'Learned'],
@@ -99,6 +101,7 @@ export default function Dashboard({ app }: { app: App }) {
       <WeeklySummary app={app} />
       <Approvals app={app} />
       <PhotoMemory app={app} />
+      <Conversations app={app} />
       <Transcripts app={app} />
       <DecisionLog app={app} />
       <Learned app={app} />

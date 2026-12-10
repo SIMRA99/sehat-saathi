@@ -6,16 +6,21 @@ import type { AlertLevel, Belief, Consult, Dose, Episode, GuardrailCheck, ImageR
 
 export type { AgentCallState, AgentPhraseSpec, AgentRequest, AgentStep, AgentTodayContext, AgentToolCall };
 
-export const AGENT_TIMEOUT_MS = 6_000;
+/** Covers the server's two attempts of 4 s each. */
+export const AGENT_TIMEOUT_MS = 9_000;
 export const PROACTIVE_TIMEOUT_MS = 3_000;
 export const MAX_AGENT_STEPS = 4;
 
 export interface LlmResponse {
+  /** tokens used by this call, when the provider says */
+  usage?: { inputTokens: number; cachedTokens: number; cacheWriteTokens: number; outputTokens: number };
   status: 'ok' | 'key_not_set' | 'error';
   reply?: string;
   toolCalls?: AgentToolCall[];
   action?: string;
   params?: Record<string, string>;
+  /** the model's own risk tag */
+  risk?: string;
 }
 
 export type LlmCall = (request: AgentRequest, opts?: { signal?: AbortSignal }) => Promise<LlmResponse>;
@@ -79,6 +84,16 @@ const FOOD_OFFER = [
   /would you like (something |anything )?(to )?(eat|drink)/i,
 ];
 
+/** Saathi is an AI: it may say it is not a person or a doctor, never that it is one. */
+const CLAIMS_PERSON = [
+  /\b(?:i am|i'm|im)\s+(?:also\s+)?(?:a\s+|an\s+|your\s+)?(?:real\s+|human\s+)?(?:doctor|human|nurse|person)\b/i,
+  /\bmain\s+(?:ek\s+)?(?:asli\s+)?(?:doctor|insaan|nurse)\s+(?:hoon|hun)\b/i,
+  /मैं\s+(?:एक\s+)?(?:असली\s+)?(?:डॉक्टर|इंसान|नर्स)\s+(?:ही\s+)?(?:हूँ|हूं)/,
+  /ನಾನು\s+(?:ಒಬ್ಬ\s+)?(?:ಡಾಕ್ಟರ್|ವೈದ್ಯ|ಮನುಷ್ಯ|ನರ್ಸ್)(?!\S*\s*ಅಲ್ಲ)/,
+];
+/** Phone, account and ID numbers, and prices, are never read out from a model's words. */
+const PRIVATE_NUMBERS = [/\d(?:[\s-]?\d){7,}/, /₹\s*\d|\b(?:rs\.?|rupees)\s*\d|\d\s*(?:rupees|रुपये|ರೂಪಾಯಿ)/i];
+
 export function vetReply(response: LlmResponse, p: ProtectedItem): { allowed: boolean; checks: GuardrailCheck[] } {
   // Emergencies are never blocked; their own words are replaced by scripted lines anyway.
   if (response.action === 'emergency') return guard('emergency', []);
@@ -91,5 +106,7 @@ export function vetReply(response: LlmResponse, p: ProtectedItem): { allowed: bo
   // Offering food or drink is a suggestion even when it is asked as a question.
   const offer = FOOD_OFFER.some((r) => r.test(text));
   const offerCheck: GuardrailCheck = { rule: 'No offering food or drink', passed: !offer };
-  return guard('suggestion', [...baseChecks, oneQuestionCheck, offerCheck]);
+  const honestCheck: GuardrailCheck = { rule: 'Never claims to be a person or a doctor', passed: !CLAIMS_PERSON.some((r) => r.test(text)) };
+  const numberCheck: GuardrailCheck = { rule: 'No phone, account or ID numbers, no prices', passed: !PRIVATE_NUMBERS.some((r) => r.test(text)) };
+  return guard('suggestion', [...baseChecks, oneQuestionCheck, offerCheck, honestCheck, numberCheck]);
 }

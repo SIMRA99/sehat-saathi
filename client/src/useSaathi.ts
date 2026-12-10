@@ -1,7 +1,9 @@
+import { meter, type Rates } from './logic/meter';
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { AGENT_TIMEOUT_MS, type LlmCall, type LlmResponse } from './logic/deliberate';
 import { Saathi } from './logic/engine';
 import { forgetStoredPhotos } from './logic/photoApi';
+import type { PoliceCall, PoliceResponse } from './logic/police';
 import { Db } from './store/db';
 import { blankTables, demoTables } from './store/seed';
 import { ListeningLoop } from './voice/listeningLoop';
@@ -17,18 +19,29 @@ const askAi: LlmCall = async (request, opts) => {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request), signal: controller.signal,
     });
-    return res.ok ? ((await res.json()) as LlmResponse) : { status: 'error' };
+    if (!res.ok) return { status: 'error' };
+    const body = (await res.json()) as LlmResponse;
+    if (body.usage) meter.record(body.usage);
+    return body;
   } finally {
     clearTimeout(timer);
     opts?.signal?.removeEventListener('abort', onAbort);
   }
 };
 
+/** The second AI that checks risky wording. The engine applies its own short timeout. */
+const policeAi: PoliceCall = async (request, opts) => {
+  const res = await fetch('/api/police', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request), signal: opts?.signal,
+  });
+  return res.ok ? ((await res.json()) as PoliceResponse) : { status: 'error' };
+};
+
 function create(onChange: () => void) {
   // A first visit starts with nothing registered; the demo loads the sample data on request.
   const db = new Db(window.localStorage, blankTables);
-  const speaker = new Speaker();
-  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi);
+  const speaker = new Speaker({ onSpoken: (chars) => meter.record({ spokenChars: chars }) });
+  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi, { police: policeAi });
   const loop = new ListeningLoop(speaker, saathi, onChange);
   return { db, speaker, saathi, loop };
 }
@@ -38,6 +51,7 @@ export function useSaathi() {
   const [version, bump] = useReducer((n: number) => n + 1, 0);
   const app = useMemo(() => create(bump), []);
   const [voiceOn, setVoiceOn] = useState(false);
+  const [rates, setRates] = useState<Rates | null>(null);
 
   useEffect(() => {
     fetch('/api/health')
@@ -50,9 +64,11 @@ export function useSaathi() {
         sttStream?: boolean;
         tts?: 'sarvam' | 'browser';
         ttsEngine?: 'sarvam' | 'browser';
+        rates?: Rates | null;
       }>)
       .then((h) => {
         app.saathi.aiStatus = h.llm;
+        setRates(h.rates ?? null);
         app.saathi.aiProvider = h.llmProvider ?? null;
         app.speaker.setServerTts(h.ttsEngine === 'sarvam' || h.tts === 'sarvam');
         // Sarvam or local Whisper if available; otherwise the browser's own speech recognition.
@@ -71,6 +87,7 @@ export function useSaathi() {
     const timer = setInterval(() => {
       app.saathi.tick();
       app.loop.recognizer.lang = app.saathi.p.elder.language;
+      app.loop.recognizer.detect = app.saathi.p.settings.detectSpokenLanguage === true;
       bump();
     }, 1000);
     return () => { unsubscribe.forEach((u) => u()); clearInterval(timer); };
@@ -89,6 +106,7 @@ export function useSaathi() {
 
   const enableVoice = () => {
     app.loop.enable();
+    app.speaker.prime(app.saathi.urgentLines());
     if (!voiceOn && !app.saathi.call) {
       app.saathi.greetOnVoiceEnable();
     }
@@ -96,6 +114,7 @@ export function useSaathi() {
   };
   const replaceData = (tables: ReturnType<typeof demoTables>) => {
     app.saathi.forget();
+    meter.clear();
     app.db.replaceAll(tables);
     bump();
   };
@@ -105,6 +124,6 @@ export function useSaathi() {
     void forgetStoredPhotos(app.db.get('image').length > 0);
     replaceData(blankTables());
   };
-  return { ...app, voiceOn, enableVoice, version, loadDemo, startFresh };
+  return { ...app, voiceOn, enableVoice, version, loadDemo, startFresh, rates };
 }
 export type App = ReturnType<typeof useSaathi>;

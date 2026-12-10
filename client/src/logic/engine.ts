@@ -1,5 +1,6 @@
+import { shortReply, stripJunk, wrongScript } from './tidyReply';
 import type { Db } from '../store/db';
-import type { Anchor, Approval, ApprovalPayload, Consult, ConsultChoice, ConsultKind, Dose, HealthFieldKey, MemorySource, ProtectedItem, Task, TranscriptLine } from '../store/types';
+import type { Anchor, Approval, ApprovalPayload, Consult, ConsultChoice, ConsultKind, Dose, Elder, HealthFieldKey, MemorySource, ProtectedItem, Task, TranscriptLine } from '../store/types';
 import { canRemindNow, deadline, FOLLOW_UP_MIN, isHighRisk, isMedicalQuestion } from './dosePolicy';
 import { FOLLOW_UP_MS, stripWakeWord } from '../voice/listeningLoop';
 import type { Utterance } from '../voice/recognizer';
@@ -12,14 +13,18 @@ import { detectBpReading, detectElderHealthChange, isAskingAllowedFoods, syncHea
 import type { PhotoExtraction } from './photoRead';
 import { decidePhotoApproval } from './photoMemory';
 import { checkQuestion, parseTimeAnswer, questionBank, recheckDays, type Question } from './learning';
-import { assessOk, assessRecovery, worstDistress } from './distress';
-import { CHECKBACK_MIN } from './escalation';
+import { assessOk, assessRecovery, SELF_HARM, worstDistress } from './distress';
+import { callNow, CHECKBACK_MIN, REASSURANCE } from './escalation';
 import { allPassed, checkCombination, checkDoseStatus, checkSuggestion, guard } from './guardrails';
 import { anchorPhrase, describePill, FINAL_STATES, LOW_STOCK, PURPOSE_LABEL_EN, PURPOSE_LABEL_HI, PURPOSE_LABEL_KN, startCall, transition, type Call, type CallDose, type CallEffect, type CallEvent } from './doseCall';
 import { extractPurpose, matchIntent, NEGATED_TAKEN, parseYesNo } from './intents';
 import { isBareYes, speechKeyterms } from './interrupt';
-import { findPhrase, normalize, parseNumber, toDevanagari, tokens } from './normalize';
+import { directAnswer, directAsk } from './honesty';
+import { detectLanguage, type SpokenLanguage } from './language';
+import { findPhrase, hasPhrase, normalize, parseNumber, toDevanagari, tokens } from './normalize';
 import { newId, Records } from './records';
+import { askPolice, buildPoliceRequest, type PoliceCall, type PoliceOutcome } from './police';
+import { assessRisk, unsafeTakeNow, type RiskAssessment, type RiskInput } from './risk';
 import { ANCHORS, parseRoutine, planRoutineShift, withReminder } from './routine';
 import { dailySummary } from './summary';
 import { dueDoses, dueTasks, expiredDoses, RING_AGAIN_MIN, stockLeft, syncDoses } from './scheduler';
@@ -31,9 +36,19 @@ export const REPLY_TIMEOUT_MS = 12_000;
 const RING_TIMEOUT_MS = 30_000;
 const OKAY_WORDS = new Set(['thik', 'theek', 'teek', 'tik', 'hai', 'he', 'accha', 'achha', 'acha', 'ok', 'okay', 'ಸರಿ'].map((w) => normalize(w)));
 const CALLING_WORDS = new Set(['ji', 'haan', 'han', 'ha', 'haanji', 'yes', 'hello', 'namaste', 'suno', 'sun', 'suniye', 'bolo', 'boliye', 'are', 'arre', 'o', 'hey', 'ಹೇಳು', 'ಹೇಳಿ'].map((w) => normalize(w)));
+/** How long after her last words Saathi still answers in the language she was speaking. */
+const HEARD_LANGUAGE_MS = 5 * MINUTE;
+/** Reply rules about conversation, not about her health. */
+const MANNERS_RULES = new Set(['One question at a time', 'No offering food or drink']);
 export const FALLBACK_LINE = 'माफ़ कीजिए, ठीक से सुन नहीं पाई। एक बार फिर बोलिए?';
 export const FALLBACK_LINE_EN = "I didn't quite catch that. Are you asking about your medicine?";
 export const FALLBACK_LINE_KN = 'ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ. ನೀವು ಮಾತ್ರೆಯ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಾ?';
+/** Said when the AI could not be reached, even after a second try. */
+export const LINE_BROKE = {
+  'hi-IN': 'माफ़ कीजिए, लाइन कट गई थी। एक बार फिर बोलिए?',
+  'en-IN': 'Sorry, the line broke up. Could you say that again?',
+  'kn-IN': 'ಕ್ಷಮಿಸಿ, ಲೈನ್ ಕಟ್ ಆಯಿತು. ಇನ್ನೊಮ್ಮೆ ಹೇಳುತ್ತೀರಾ?',
+} as const;
 const CONSULT_OPTIONS: Record<ConsultKind, ConsultChoice[]> = {
   unsure: ['skip', 'take_now', 'will_call'], late: ['skip', 'take_now', 'will_call'], record_conflict: ['skip', 'take_now', 'will_call'],
   question: ['will_call'], blocked: ['will_call'],
@@ -52,6 +67,10 @@ function isSafeConsultReply(reply: string): boolean {
     /(?:ತೆಗೆದುಕೊಳ್ಳಬಹುದು|ತಗೊಳ್ಳಬಹುದು|ತಿನ್ನಬಹುದು|ಕುಡಿಯಬಹುದು|ನಿಲ್ಲಿಸಿ|ತೆಗೆದುಕೊಳ್ಳಬೇಡಿ|ತಗೋಬೇಡಿ|ತಿನ್ನಬೇಡಿ|ಖಾಲಿ ಹೊಟ್ಟೆ|ಊಟದ ನಂತರ|ಊಟಕ್ಕೆ ಮುಂಚೆ|ನಾರ್ಮಲ್|ಸುರಕ್ಷಿತ|ಅಡ್ಡಪರಿಣಾಮ)/.test(norm)
   );
 }
+
+/** One alert covers the replies held back within this time, so the dashboard is not flooded. */
+const HELD_ALERT_MS = 30 * MINUTE;
+const HELD_TITLE = 'Saathi held back an AI reply';
 
 export interface Voice { say(text: string, opts?: SayOptions): void; stop(): void }
 
@@ -75,6 +94,8 @@ export class Saathi {
   private followUpUntil = 0;
   private turn = 0;
   private context: TranscriptLine['context'] = 'chat';
+  /** the AI wording about to be spoken, so say() can tell it apart from code's own lines */
+  private aiLine: { reply: string; aiRisk?: string; scripted?: string } | null = null;
   private listeners = new Set<() => void>();
 
   constructor(
@@ -82,13 +103,13 @@ export class Saathi {
     private voice: Voice,
     private realNow: () => number = Date.now,
     private llm?: LlmCall,
-    /** fastClearAnswers (default on): clear dose replies skip the AI round-trip. */
-    private agentOpts: { timeoutMs?: number; maxSteps?: number; fastClearAnswers?: boolean } = {},
+    /** fastClearAnswers (default on): clear dose replies skip the AI round-trip. police: checks risky AI wording. */
+    private agentOpts: { timeoutMs?: number; maxSteps?: number; fastClearAnswers?: boolean; police?: PoliceCall; policeTimeoutMs?: number } = {},
   ) {
     this.rec = new Records(db, realNow);
     const engine = this;
     this.care = new Care({
-      get p() { return engine.p; },
+      get p() { return engine.pNow; },
       rec: this.rec,
       say: (t, o) => this.say(t, o),
       sayAi: (spec) => this.sayAi(spec),
@@ -186,17 +207,120 @@ export class Saathi {
     if (!this.turnOpen) this.lastLine = text;
     else if (!this.lastLine.endsWith(text)) this.lastLine = `${this.lastLine} ${text}`;
     this.turnOpen = true;
-    this.rec.transcript('saathi', text, this.context);
-    this.voice.say(text, { lang: this.p.elder.language, ...opts });
+    const ai = this.aiLine?.reply === text ? this.aiLine : null;
+    const risk = this.assess(text, ai ? { aiWorded: true, aiRisk: ai.aiRisk, scripted: ai.scripted } : {});
+    this.rec.transcript('saathi', text, this.context, risk);
+    this.rec.spoke(text, risk);
+    this.voice.say(text, { lang: this.lang, ...opts });
   }
-  private get kn(): boolean { return this.p.elder.language === 'kn-IN'; }
-  private get en(): boolean { return this.p.elder.language === 'en-IN'; }
+
+  // ---------- risk and the second AI ----------
+  private riskInput(reply: string, extra: Partial<RiskInput> = {}): RiskInput {
+    return {
+      heard: this.rec.turn.heard,
+      reply,
+      p: this.pNow,
+      medicineId: this.rec.turn.medicineId ?? this.call?.doses[this.call.index]?.medicineId,
+      alertLevel: this.alertLevel,
+      distress: this.context === 'distress',
+      family: this.rec.turn.family,
+      ...extra,
+    };
+  }
+  private assess(reply: string, extra: Partial<RiskInput> = {}): RiskAssessment {
+    return assessRisk(this.riskInput(reply, extra));
+  }
+
+  /**
+   * AI wording about to be spoken. Low and medium risk go straight on (the guardrails have run).
+   * High risk waits for the second AI; anything but its "approve" holds the line back.
+   * `done(null)` means no check was needed. `stale` runs if something newer happened while waiting.
+   */
+  private screen(draft: string, extra: Partial<RiskInput>, done: (verdict: PoliceOutcome | null) => void, stale: () => void = () => {}): void {
+    const input = this.riskInput(draft, { ...extra, aiWorded: true });
+    const risk = assessRisk(input);
+    const settle = (verdict: PoliceOutcome) => {
+      this.rec.policed(verdict);
+      done(verdict);
+    };
+    if (unsafeTakeNow(input)) return settle({ verdict: 'block', reason: 'A doubt about a dose must never end in "take it"' });
+    // Emergencies use fixed scripts and are never delayed by a second model.
+    if (risk.level === 'emergency') return settle({ verdict: 'block', reason: 'Emergencies use fixed lines only' });
+    if (risk.level !== 'high') return done(null);
+    const police = this.agentOpts.police;
+    if (!police) return settle({ verdict: 'unavailable', reason: 'The safety checker is not set up' });
+    const turn = this.turn;
+    this.thinking = true;
+    const request = buildPoliceRequest(this.pNow, input.heard, draft, risk.reasons, input.medicineId);
+    void askPolice(police, request, this.agentOpts.policeTimeoutMs).then((verdict) => {
+      if (this.turn !== turn || this.alertLevel === 'emergency') {
+        if (this.turn === turn) this.thinking = false;
+        stale();
+        return;
+      }
+      this.thinking = false;
+      this.turnOpen = false;
+      settle(verdict);
+      this.emit();
+    });
+  }
+
+  private policeCheck(verdict: PoliceOutcome) {
+    return { rule: 'Second AI safety check', passed: verdict.verdict === 'approve', detail: verdict.reason || verdict.verdict };
+  }
+
+  /** Tell the family once about held-back replies; skip it if this turn already told them something. */
+  private tellFamilyHeld(heard: string, draft: string, verdict: PoliceOutcome): void {
+    if (this.rec.turn.alerted) return;
+    const line = `${this.p.elder.addressAs} said: "${heard || '(nothing)'}". Saathi did not say: "${draft}". ${verdict.reason}.`;
+    const open = this.db.get('alert').find((a) => a.title === HELD_TITLE && !a.acknowledged && this.now() - a.ts < HELD_ALERT_MS);
+    if (!open) this.rec.alert('info', HELD_TITLE, line);
+    else if (heard && !open.message.includes(`"${heard}"`)) {
+      this.db.update('alert', (all) => all.map((a) => (a.id === open.id ? { ...a, message: `${a.message} Also: ${line}`.slice(0, 1200) } : a)));
+    }
+  }
+
+  /** The safe line when a held-back reply leaves nothing else to say. */
+  private heldLine(): string {
+    const family = this.p.contacts.family.name;
+    return this.kn ? `ನಾನು ${family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am letting ${family} know.` : `मैं ${family} को खबर कर रही हूँ।`;
+  }
+
+  /** After a held-back reply: the family decides or is told, and she is never left without an answer. */
+  private afterHeld(heard: string, draft: string, verdict: PoliceOutcome, spoke: boolean): void {
+    if (verdict.verdict === 'ask_family' && !this.rec.turn.alerted) {
+      return this.consultQuestion(heard, 'blocked', 'The safety checker says the family should decide', !spoke);
+    }
+    this.tellFamilyHeld(heard, draft, verdict);
+    if (!spoke) this.say(this.heldLine());
+  }
+  /** The language she is speaking now, while the conversation lasts; else the one the family set. */
+  private heard: { lang: SpokenLanguage; at: number } | null = null;
+  get lang(): SpokenLanguage {
+    return this.heard && this.now() - this.heard.at < HEARD_LANGUAGE_MS ? this.heard.lang : this.p.elder.language;
+  }
+  /** The records as this conversation reads them. A copy: the saved profile never changes. */
+  private get pNow(): ProtectedItem {
+    const p = this.p;
+    const lang = this.lang;
+    return lang === p.elder.language ? p : { ...p, elder: { ...p.elder, language: lang } };
+  }
+  private followLanguage(text: string): void {
+    if (this.p.settings.followLanguage === false) return;
+    const lang = detectLanguage(text);
+    if (lang) this.heard = { lang, at: this.now() };
+    else if (this.heard && this.now() - this.heard.at < HEARD_LANGUAGE_MS) this.heard.at = this.now();
+  }
+  private get kn(): boolean { return this.lang === 'kn-IN'; }
+  private get en(): boolean { return this.lang === 'en-IN'; }
   private get elderSpoken(): string { return this.kn || this.en ? this.p.elder.addressAs : toDevanagari(this.p.elder.addressAs); }
-  private fallbackLine(): string { return this.kn ? FALLBACK_LINE_KN : this.en ? FALLBACK_LINE_EN : FALLBACK_LINE; }
+  /** true while handling a turn whose AI reply never arrived */
+  private lineBroke = false;
+  private fallbackLine(): string { if (this.lineBroke) return LINE_BROKE[this.lang]; return this.kn ? FALLBACK_LINE_KN : this.en ? FALLBACK_LINE_EN : FALLBACK_LINE; }
   private aiEnabled(): boolean { return Boolean(this.llm && this.aiStatus !== 'key_not_set'); }
 
   private buildAgentReq(text: string, extra: BuildRequestExtra = {}) {
-    return buildRequest(this.p, this.db.get('belief'), this.db.get('transcript'), text, {
+    return buildRequest(this.pNow, this.db.get('belief'), this.db.get('transcript'), text, {
       alertLevel: this.alertLevel,
       learningDay: this.learningDay,
       doses: this.db.get('dose'),
@@ -216,13 +340,15 @@ export class Saathi {
    */
   private sayAi(spec: PhrasePrompt & { text?: string; heard?: string; skipAi?: boolean }): void {
     const budgetExhausted = this.turnAiFailed || this.turnAiCalls >= MAX_AGENT_STEPS || Boolean(spec.skipAi);
-    if (this.alertLevel === 'emergency' || !this.aiEnabled() || budgetExhausted) {
+    // What she just said sounds like an emergency: the fixed line at once, with no AI wait.
+    const urgent = this.assess(spec.fallback, { heard: spec.heard ?? this.rec.turn.heard }).level === 'emergency';
+    if (urgent || !this.aiEnabled() || budgetExhausted) {
       this.say(spec.fallback, spec.opts);
       if (this.call && !FINAL_STATES.includes(this.call.state)) {
         this.call.lastLine = spec.fallback;
         this.setCall(this.call);
       }
-      if (this.llm && this.alertLevel !== 'emergency' && !budgetExhausted) {
+      if (this.llm && !urgent && !budgetExhausted) {
         this.rec.decision({
           heard: spec.heard ?? spec.text ?? spec.action,
           route: 'habit',
@@ -290,6 +416,7 @@ export class Saathi {
       this.thinking = false;
       this.turnOpen = false;
 
+      const heard = spec.heard ?? this.rec.turn.heard;
       let chosenLine = spec.fallback;
       let route: 'deliberate' | 'habit' = 'habit';
       let reason = 'scripted fallback';
@@ -305,7 +432,7 @@ export class Saathi {
       } else if (res.status !== 'ok' || typeof res.reply !== 'string') {
         reason = 'invalid_output';
       } else {
-        const candidate = res.reply.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+        const candidate = stripJunk(res.reply);
         if (!candidate) {
           reason = 'empty_output';
         } else {
@@ -314,6 +441,8 @@ export class Saathi {
           if (!vetted.allowed) {
             reason = 'guardrail_rejected';
             this.rec.alert('info', 'An AI reply was blocked', `Saathi did not say: "${candidate}". ${vetted.checks.filter((c) => !c.passed).map((c) => c.detail).join('; ')}`);
+          } else if (wrongScript(candidate, this.lang)) {
+            reason = 'wrong_script';
           } else if (spec.require && !spec.require(candidate)) {
             reason = 'missing_required_content';
             checks = [...checks, { rule: 'Keeps required content', passed: false, detail: 'Omitted required facts; used scripted fallback' }];
@@ -325,35 +454,65 @@ export class Saathi {
         }
       }
 
-      this.say(chosenLine, spec.opts);
-      if (this.call && !FINAL_STATES.includes(this.call.state)) {
-        this.call.lastLine = chosenLine;
-        this.setCall(this.call);
-      }
-      this.rec.decision({
-        heard: spec.heard ?? spec.text ?? spec.action,
-        route,
-        intent: spec.intent ?? spec.action.toUpperCase(),
-        guardrails: checks,
-        options: ['Use AI wording', 'Fall back to scripted line'],
-        chosen: route === 'deliberate' ? `AI-worded: ${chosenLine}` : `Scripted fallback (${reason}): ${chosenLine}`,
+      const aiRisk = res && typeof res === 'object' ? res.risk : undefined;
+      const finish = () => {
+        this.aiLine = route === 'deliberate' ? { reply: chosenLine, aiRisk, scripted: spec.fallback } : null;
+        this.say(chosenLine, spec.opts);
+        if (this.call && !FINAL_STATES.includes(this.call.state)) {
+          this.call.lastLine = chosenLine;
+          this.setCall(this.call);
+        }
+        this.rec.decision({
+          heard: spec.heard ?? spec.text ?? spec.action,
+          route,
+          intent: spec.intent ?? spec.action.toUpperCase(),
+          guardrails: checks,
+          options: ['Use AI wording', 'Fall back to scripted line'],
+          chosen: route === 'deliberate' ? `AI-worded: ${chosenLine}` : `Scripted fallback (${reason}): ${chosenLine}`,
+        });
+        this.emit();
+      };
+      if (route !== 'deliberate') return finish();
+
+      const draft = chosenLine;
+      this.screen(draft, { heard, aiRisk, scripted: spec.fallback }, (verdict) => {
+        if (verdict) checks = [...checks, this.policeCheck(verdict)];
+        if (verdict && verdict.verdict !== 'approve') {
+          chosenLine = spec.fallback;
+          route = 'habit';
+          reason = `police_${verdict.verdict}`;
+          this.tellFamilyHeld(heard, draft, verdict);
+        }
+        finish();
       });
-      this.emit();
     });
   }
 
   /** Greeting when voice is enabled from the elder screen. */
+  urgentLines(): Array<{ text: string; lang: Elder['language']; slow?: boolean }> {
+    const lang = this.p.elder.language;
+    const name = this.p.elder.addressAs;
+    return [
+      ...[...callNow('chest pain', name, lang), ...callNow(SELF_HARM, name, lang)].map((text) => ({ text, lang, slow: true })),
+      { text: REASSURANCE(name, lang), lang },
+      { text: LINE_BROKE[lang], lang },
+    ];
+  }
+
   greetOnVoiceEnable(): void {
     if (this.call || this.care.phase) return;
     this.newTurn();
     this.context = 'chat';
-    // A fixed line, not AI: the first thing she hears is always well-formed, and it teaches the wake word.
+    // A fixed line, not AI: the first thing she hears is always well-formed. It says what Saathi is,
+    // that the talk is written down, how to call it again, and asks one open question.
     const wake = this.p.settings.wakeWord.split(',')[0]?.trim() || 'saathi';
+    const name = wake.charAt(0).toUpperCase() + wake.slice(1);
+    this.openConversation();
     this.say(this.kn
-      ? `ನಮಸ್ಕಾರ ${this.elderSpoken}.`
+      ? `ನಮಸ್ಕಾರ ${this.elderSpoken}. ನಾನು ಸಾಥಿ, AI ಸಹಾಯಕ, ಡಾಕ್ಟರ್ ಅಲ್ಲ. ನಮ್ಮ ಮಾತು ಮನೆಯವರಿಗಾಗಿ ಬರೆದಿಡಲಾಗುತ್ತದೆ. ಇವತ್ತು ಹೇಗಿದ್ದೀರಿ?`
       : this.en
-        ? `Hello ${this.elderSpoken}. I am Saathi. Just say ${wake.charAt(0).toUpperCase()}${wake.slice(1)} whenever you need me.`
-        : `नमस्ते ${this.elderSpoken}। मैं साथी हूँ। जब भी ज़रूरत हो, बस ${toDevanagari(wake)} कहकर बुलाइए।`);
+        ? `Hello ${this.elderSpoken}, I am ${name}, an AI helper, not a doctor. Our talk is written down for your family. How are you today?`
+        : `नमस्ते ${this.elderSpoken}। मैं साथी हूँ, एक AI सहायक, डॉक्टर नहीं। हमारी बातें परिवार के लिए लिखी जाती हैं। आज आप कैसी हैं?`);
     this.emit();
   }
 
@@ -374,6 +533,8 @@ export class Saathi {
     this.turnOpen = false;
     this.note = '';
     this.thinking = false;
+    this.aiLine = null;
+    this.rec.beginTurn();
     if (!preserveBudget) {
       this.turnAiCalls = 0;
       this.turnAiFailed = false;
@@ -471,7 +632,7 @@ export class Saathi {
       ? { kind: promise.kind, minutes: promise.promisedMin, at: promise.promisedAt, said: promise.said }
       : undefined;
     return {
-      doseId: d.id, medicineId: med.id, name: learned ?? med.description, anchorPhrase: anchorPhrase(slot?.anchor ?? '', this.p.elder.language),
+      doseId: d.id, medicineId: med.id, name: learned ?? med.description, anchorPhrase: anchorPhrase(slot?.anchor ?? '', this.lang),
       unit: med.unit, partOfDay: partOfDay(d.slot), callbacks: d.callbacks,
       // No stock count recorded yet: don't nag about low stock after every dose.
       stock: ((rec) => (rec ? stockLeft(med, rec, this.db.get('dose')) : 9999))(this.db.get('stock').find((s) => s.medicineId === med.id)),
@@ -680,7 +841,7 @@ export class Saathi {
 
   private askLearningQuestion(): void {
     if (this.learningDay > LEARNING_DAYS) return this.askBeliefCheck();
-    const bank = questionBank(this.p.medicines, this.p.elder.language);
+    const bank = questionBank(this.p.medicines, this.lang);
     if (!bank.length) return;
     const { learnIndex } = this.db.get('state');
     this.db.update('state', (s) => { s.learnIndex++; });
@@ -708,7 +869,7 @@ export class Saathi {
   private askBeliefCheck(): void {
     const now = this.now();
     const due = this.db.get('belief').filter((b) => (b.key.startsWith('routine.') || b.key.startsWith('name.')) && b.next_check <= now).sort((a, b) => a.next_check - b.next_check)
-      .map((b) => ({ key: `check.${b.key}`, text: checkQuestion(b, this.p.medicines, this.p.elder.language) })).find((q): q is Question => !!q.text);
+      .map((b) => ({ key: `check.${b.key}`, text: checkQuestion(b, this.p.medicines, this.lang) })).find((q): q is Question => !!q.text);
     if (!due) return;
     this.question = due;
     this.context = 'dose';
@@ -737,7 +898,7 @@ export class Saathi {
       chosen: yesNo === 'yes' ? `Confirmed ${key}` : yesNo === 'no' ? `She says ${key} is wrong: ask again` : `No clear answer about ${key}: check again tomorrow`,
     });
     // "No" leads straight to the open question, so she can give the right answer.
-    const open = yesNo === 'no' ? questionBank(this.p.medicines, this.p.elder.language).find((q) => q.key === key) : undefined;
+    const open = yesNo === 'no' ? questionBank(this.p.medicines, this.lang).find((q) => q.key === key) : undefined;
     if (open) {
       this.question = { ...open };
       return this.sayAi({
@@ -890,7 +1051,7 @@ export class Saathi {
       } else {
         const p = this.p;
         const { call, effects } = transition(this.call!, { type: 'answer' }, {
-          elder: p.elder.addressAs, familyName: p.contacts.family.name, canTakePhotos: p.elder.canTakePhotos, medicines: p.medicines, now: this.now(), language: p.elder.language, gender: p.elder.gender,
+          elder: p.elder.addressAs, familyName: p.contacts.family.name, canTakePhotos: p.elder.canTakePhotos, medicines: p.medicines, now: this.now(), language: this.lang, gender: p.elder.gender,
         });
         this.setCall(call);
         const dose = call.doses[call.index];
@@ -995,7 +1156,7 @@ export class Saathi {
     const p = this.p;
     const before = this.call.state;
     const { call, effects } = transition(this.call, event, {
-      elder: p.elder.addressAs, familyName: p.contacts.family.name, canTakePhotos: p.elder.canTakePhotos, medicines: p.medicines, now: this.now(), language: p.elder.language, gender: p.elder.gender,
+      elder: p.elder.addressAs, familyName: p.contacts.family.name, canTakePhotos: p.elder.canTakePhotos, medicines: p.medicines, now: this.now(), language: this.lang, gender: p.elder.gender,
     });
     this.setCall(call);
     if (event.type === 'reply') {
@@ -1211,6 +1372,7 @@ export class Saathi {
   private openConsult(kind: ConsultKind, summary: string, heard: string, doseId?: string): Consult {
     const c: Consult = { id: newId(), ts: this.now(), kind, doseId, heard, summary, options: CONSULT_OPTIONS[kind], status: 'open' };
     this.db.update('consult', (all) => [...all, c].slice(-100));
+    this.rec.turn.family = true;
     this.rec.episode('consult', `Asked the family: ${summary}`);
     this.rec.alert('urgent', `Decision needed: ${summary}`, `${this.p.elder.addressAs} said: "${heard || '(nothing)'}". Saathi has not given her any instruction and is waiting for your answer on the dashboard.`);
     return c;
@@ -1221,6 +1383,7 @@ export class Saathi {
     const d = this.db.get('dose').find((x) => x.id === doseId);
     if (!d) return;
     const med = this.p.medicines.find((m) => m.id === d.medicineId)!;
+    this.rec.turn.medicineId = med.id;
     const who = this.p.elder.addressAs;
     const what = `the ${med.name} dose due at ${d.slot}`;
     const summary = {
@@ -1239,6 +1402,21 @@ export class Saathi {
       options: ['Tell her to take it', 'Tell her to skip it', 'Ask the family'],
       chosen: 'Give no instruction, ask the family', contacted: [this.p.contacts.family.name],
     });
+  }
+
+  /**
+   * The AI's reply could not be said. If it only broke a rule of manners, that is no question for the
+   * family unless what she said concerns them: otherwise ask her to say it again. A reply that broke
+   * a medical rule still goes to them, as it suggests she was talking about health.
+   */
+  private afterBlockedReply(heard: string, checks: Array<{ rule: string; passed: boolean }>): void {
+    const norm = normalize(heard);
+    const wantsFamily = /\b(poo?ch\w*|puch\w*|bulao|bula do|call|ask)\b/.test(norm) || hasPhrase(norm, normalize(this.p.contacts.family.name));
+    const mannersOnly = checks.every((c) => c.passed || MANNERS_RULES.has(c.rule));
+    if (!mannersOnly || wantsFamily || assessRisk({ heard, reply: '', p: this.p }).level !== 'low') {
+      return this.consultQuestion(heard, 'blocked', "The AI's reply failed a safety rule, so it was not spoken");
+    }
+    this.fallback(heard, 'The AI reply was blocked, but nothing she said needs the family');
   }
 
   /** A health question Saathi must not answer. */
@@ -1308,6 +1486,8 @@ export class Saathi {
     const name = dose ? this.spokenDose(dose.medicineId) : (this.kn ? 'ಮಾತ್ರೆ' : this.en ? 'medicine' : 'दवाई');
     this.newTurn();
     this.context = 'chat';
+    this.rec.turn.family = true;
+    this.rec.turn.medicineId = med?.id;
     const choice = c.answer?.choice;
     const lines: string[] = [];
     if (choice === 'take_now' && dose) {
@@ -1561,6 +1741,7 @@ export class Saathi {
   /** Decide whether something heard is for Saathi at all; ignored speech is never stored. */
   hear(u: Utterance): void {
     this.said = u.text;
+    this.followLanguage(u.text);
     const wakeWord = this.p.settings.wakeWord;
     const afterWake = [u.text, ...u.alternatives].map((t) => stripWakeWord(t, wakeWord)).find((t) => t !== null) ?? null;
 
@@ -1580,6 +1761,8 @@ export class Saathi {
       this.care.start(distress, u.text, lowConfidence);
     } else if (this.guardHeard(u, afterWake ?? u.text, afterWake !== null)) {
       return;
+    } else if (this.answerDirect(u, afterWake)) {
+      // answered by code
     } else if (this.care.phase) {
       this.newTurn();
       this.rec.transcript('amma', u.text, 'distress');
@@ -1631,6 +1814,28 @@ export class Saathi {
     this.emit();
   }
 
+  /** What Saathi is, whether it is there, rule changes, other people: fixed answers, never the AI's. */
+  private answerDirect(u: Utterance, afterWake: string | null): boolean {
+    if (this.ringing || !(afterWake !== null || this.inConversation || this.call || this.question)) return false;
+    const kind = directAsk(afterWake ?? u.text);
+    if (!kind) return false;
+    const context = this.call || this.question ? 'dose' : 'chat';
+    if (context === 'chat') this.openConversation();
+    this.newTurn();
+    this.rec.transcript('amma', u.text, context);
+    const family = this.p.contacts.family.name;
+    this.rec.decision({ heard: u.text, route: 'habit', intent: `DIRECT_${kind.toUpperCase()}`, chosen: 'Answer with a fixed, honest line', ...(kind === 'rule_change' ? { contacted: [family] } : {}) });
+    if (kind === 'rule_change') this.rec.alert('info', 'Someone asked Saathi to change its rules', `Saathi heard: "${u.text}". Nothing was changed.`);
+    this.say(directAnswer(kind, this.lang, this.elderSpoken, family));
+    if (kind === 'stop_calling') {
+      this.rec.alert('urgent', `${this.p.elder.addressAs} asked Saathi not to call`, `Saathi heard: "${u.text}". Medicine reminders are still on. Please speak with them.`);
+      this.question = null;
+      this.pauseCall();
+      this.followUpUntil = 0;
+    }
+    return true;
+  }
+
   /** Something more important came up: put the unfinished doses aside and ring again later. */
   private pauseCall(): void {
     if (!this.call) return;
@@ -1658,6 +1863,7 @@ export class Saathi {
     // The dose table shows everything she said about this medicine, e.g. "haan le li · haan".
     this.lastHeard = this.heardFor === dose.doseId && this.lastHeard ? `${this.lastHeard} · ${u.text}` : u.text;
     this.heardFor = dose.doseId;
+    this.rec.turn.medicineId = dose.medicineId;
     const used = findUsedName(text);
     const med = this.p.medicines.find((m) => m.id === dose.medicineId)!;
     if (used && used !== normalize(med.description)) this.noteName(med.id, used, false, u.text);
@@ -1742,7 +1948,7 @@ export class Saathi {
       const med = this.p.medicines.find((m) => (purpose ? m.purpose === purpose : m.id === next?.medicineId));
       if (med) {
         this.rec.decision({ heard: text, route: 'habit', intent: 'WHICH_PILL', chosen: `Describe the ${med.name} medicine` });
-        return this.say(describePill(med, this.db.get('belief').find((b) => b.key === `name.${med.id}`)?.value, this.p.elder.language));
+        return this.say(describePill(med, this.db.get('belief').find((b) => b.key === `name.${med.id}`)?.value, this.lang));
       }
     }
     if (intent.intent === 'STOCK_OUT') {
@@ -1834,7 +2040,7 @@ export class Saathi {
       now: this.now(),
       realNow: this.realNow,
       learningDay: this.learningDay,
-      p: this.p,
+      p: this.pNow,
       doses: this.db.get('dose'),
       stock: this.db.get('stock'),
       beliefs,
@@ -1897,7 +2103,12 @@ export class Saathi {
           options: ['Use AI agent', 'Fall back to scripted rules'],
           chosen: `${outcome.detail}; fell back to scripted habit route`,
         });
-        this.runScriptedFallback(mode, u, text, outcome.detail);
+        this.lineBroke = outcome.reason === 'timeout' || outcome.reason === 'error';
+        try {
+          this.runScriptedFallback(mode, u, text, outcome.detail);
+        } finally {
+          this.lineBroke = false;
+        }
         return;
       case 'guardrail_blocked_reply':
         this.turnAiFailed = true;
@@ -1912,7 +2123,7 @@ export class Saathi {
         });
         this.rec.alert('info', 'An AI reply was blocked', `Saathi did not say: "${outcome.reply}". ${outcome.checks.filter((c) => !c.passed).map((c) => c.detail).join('; ')}`);
         if (mode === 'dose') this.runScriptedFallback(mode, u, text, 'AI reply failed guardrails');
-        else this.consultQuestion(text, 'blocked', "The AI's reply failed a safety rule, so it was not spoken");
+        else this.afterBlockedReply(text, outcome.checks);
         return;
       case 'emergency':
         this.pauseCall();
@@ -1920,7 +2131,7 @@ export class Saathi {
         this.care.emergency([outcome.symptom || 'a serious problem'], text, 'deliberate');
         return;
       case 'legacy':
-        this.act(text, outcome.response);
+        this.actScreened(text, outcome.response);
         return;
       case 'ok':
         // The AI may chat, but a clear dose answer must never be left unrecorded: otherwise
@@ -1935,9 +2146,74 @@ export class Saathi {
           this.reply(u, text, { skipTranscript: true, allowDeliberate: false });
           return;
         }
-        this.commitAiResult(mode, u, text, outcome);
+        this.screenAiResult(mode, u, text, outcome);
         return;
     }
+  }
+
+  private screenAiResult(mode: 'dose' | 'question' | 'chat', u: Utterance, text: string, res: Extract<AgentLoopOutcome, { outcome: 'ok' }>): void {
+    // The model rating its own turn an emergency raises it to the fixed emergency script.
+    if (res.aiRisk === 'emergency') {
+      this.pauseCall();
+      this.question = null;
+      return this.care.emergency(['a serious problem'], text, 'deliberate');
+    }
+    const scripted = res.spokenPrompts.join(' ');
+    const commit = () => {
+      this.aiLine = res.reply ? { reply: res.reply, aiRisk: res.aiRisk, scripted } : null;
+      this.commitAiResult(mode, u, text, res);
+    };
+    if (!res.reply) return commit();
+    this.screen(res.reply, { heard: text, aiRisk: res.aiRisk, scripted }, (verdict) => {
+      if (!verdict) return commit();
+      res.checks = [...res.checks, this.policeCheck(verdict)];
+      if (verdict.verdict === 'approve') return commit();
+      // Her words are still acted on by the rules; only the model's wording is dropped.
+      this.commitAiResult(mode, u, text, { ...res, reply: '' }, { draft: res.reply, verdict });
+    }, () => this.keepFamilyActions(text, res.staged));
+  }
+
+  /** Something newer arrived during the safety check: what was meant for the family still reaches them. */
+  private keepFamilyActions(heard: string, staged: Extract<AgentLoopOutcome, { outcome: 'ok' }>['staged']): void {
+    for (const a of staged) {
+      if (a.type === 'alert_family') this.rec.alert(a.severity, a.title, a.message);
+      else if (a.type === 'ask_family') this.consultQuestion(heard, 'blocked', a.reason, false);
+      else if (a.type === 'comfort') this.rec.alert('info', `${this.p.elder.name} reports ${a.symptom}`, `She said: "${heard}".`);
+    }
+  }
+
+  /** The single-action route: only replies spoken in the model's own words need the check. */
+  private actScreened(heard: string, raw: LlmResponse): void {
+    const r = typeof raw.reply === 'string' ? { ...raw, reply: shortReply(stripJunk(raw.reply)) } : raw;
+    // Safe but in the wrong language: ask again in hers. (Unsafe ones go on to be blocked and reported.)
+    if (r.reply && wrongScript(r.reply, this.lang) && vetReply(r, this.p).allowed && !['emergency', 'comfort', 'answer_pill', 'ask_family'].includes(r.action ?? '')) {
+      return this.fallback(heard, 'The AI replied in the wrong language');
+    }
+    if (r.risk === 'emergency') return this.act(heard, { ...r, action: 'emergency' });
+    const modelWords = !['emergency', 'comfort', 'answer_pill', 'ask_family'].includes(r.action ?? '');
+    const draft = r.reply?.trim();
+    if (!modelWords || !draft || !vetReply(r, this.p).allowed) return this.act(heard, r);
+    const speak = () => {
+      this.aiLine = { reply: draft, aiRisk: r.risk };
+      this.act(heard, r);
+    };
+    const alertIfAsked = () => {
+      if (r.action === 'alert_family') this.rec.alert('urgent', `${this.p.elder.name} may need you`, `${this.p.elder.addressAs} said: "${heard}"`);
+    };
+    this.screen(draft, { heard, aiRisk: r.risk }, (verdict) => {
+      if (!verdict || verdict.verdict === 'approve') return speak();
+      this.rec.decision({
+        heard, route: 'deliberate', intent: `LLM_${(r.action ?? 'none').toUpperCase()}`, guardrails: [this.policeCheck(verdict)],
+        options: ['Speak and act', 'Use the safe line'], chosen: `Scripted fallback (police_${verdict.verdict}): ${this.heldLine()}`,
+        contacted: [this.p.contacts.family.name],
+      });
+      alertIfAsked();
+      const params = r.params ?? {};
+      if (r.action === 'log_routine' && (ANCHORS as string[]).includes(params.anchor) && /^([01]\d|2[0-3]):[0-5]\d$/.test(params.time ?? '')) {
+        this.logRoutine(params.anchor as Anchor, params.time, heard);
+      }
+      this.afterHeld(heard, draft, verdict, false);
+    }, alertIfAsked);
   }
 
   private get fastPath(): boolean { return this.agentOpts.fastClearAnswers !== false; }
@@ -1968,8 +2244,10 @@ export class Saathi {
     u: Utterance,
     text: string,
     res: Extract<AgentLoopOutcome, { outcome: 'ok' }>,
+    held?: { draft: string; verdict: PoliceOutcome },
   ): void {
     let spokeAlready = false;
+    const linesBefore = this.rec.turn.said.length;
     let askedFollowUpQuestion = false;
     let recordedObservation = false;
     const contacted: string[] = [];
@@ -1981,6 +2259,7 @@ export class Saathi {
           if (activeDose) {
             this.lastHeard = this.heardFor === activeDose.doseId && this.lastHeard ? `${this.lastHeard} · ${u.text}` : u.text;
             this.heardFor = activeDose.doseId;
+            this.rec.turn.medicineId = activeDose.medicineId;
             const used = findUsedName(text);
             const med = this.p.medicines.find((m) => m.id === activeDose.medicineId);
             if (used && med && used !== normalize(med.description)) this.noteName(med.id, used, false, u.text);
@@ -2093,7 +2372,11 @@ export class Saathi {
     if (mode === 'question' && !askedFollowUpQuestion) this.question = null;
     if (!spokeAlready) {
       if (res.reply) this.say(res.reply);
-      else if (mode === 'question') this.say(this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : this.en ? 'Okay, thank you.' : 'ठीक है, धन्यवाद।');
+      else if (mode === 'question' && !held) this.say(this.kn ? 'ಸರಿ, ಧನ್ಯವಾದಗಳು.' : this.en ? 'Okay, thank you.' : 'ठीक है, धन्यवाद।');
+    }
+    if (held) {
+      this.afterHeld(text, held.draft, held.verdict, this.rec.turn.said.length > linesBefore);
+      contacted.push(this.p.contacts.family.name);
     }
     if (!recordedObservation && mode !== 'dose') {
       this.rec.episode('note', `${this.p.elder.addressAs} said: "${text}"`, {
@@ -2204,7 +2487,7 @@ export class Saathi {
       const checks = (b.checks ?? 0) + 1;
       return { ...b, checks, confidence: Math.min(1, b.confidence + 0.1), next_check: now + recheckDays(checks) * DAY };
     }));
-    const open = !confirmed ? questionBank(this.p.medicines, this.p.elder.language).find((q) => q.key === key) : undefined;
+    const open = !confirmed ? questionBank(this.p.medicines, this.lang).find((q) => q.key === key) : undefined;
     if (open) {
       this.question = { ...open };
       if (speak) this.say(open.text);
@@ -2292,7 +2575,7 @@ export class Saathi {
         this.fallback(text, 'The AI route returned invalid output');
       } else {
         if (response.status === 'key_not_set') this.aiStatus = 'key_not_set';
-        if (response.status === 'ok' && response.reply) this.act(text, response);
+        if (response.status === 'ok' && response.reply) this.actScreened(text, response);
         else this.fallback(text, response.status === 'key_not_set' ? 'AI key not set' : 'The AI route failed');
       }
       this.emit();
@@ -2319,7 +2602,7 @@ export class Saathi {
     });
     if (!allowed) {
       this.rec.alert('info', 'An AI reply was blocked', `Saathi did not say: "${r.reply}". ${checks.filter((c) => !c.passed).map((c) => c.detail).join('; ')}`);
-      return this.consultQuestion(heard, 'blocked', `The AI's reply failed a safety rule, so it was not spoken`);
+      return this.afterBlockedReply(heard, checks);
     }
     const med = p.medicines.find((m) => m.purpose === params.purpose);
     switch (r.action) {
@@ -2334,7 +2617,7 @@ export class Saathi {
         // The description always comes from our records, never from the model.
         return this.say(
           med
-            ? describePill(med, this.db.get('belief').find((b) => b.key === `name.${med.id}`)?.value, p.elder.language)
+            ? describePill(med, this.db.get('belief').find((b) => b.key === `name.${med.id}`)?.value, this.lang)
             : this.fallbackLine(),
         );
       case 'log_routine': {

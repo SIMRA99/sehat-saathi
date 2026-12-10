@@ -191,7 +191,7 @@ export default function VoiceAgent({ app, onNavigate, showBrain = false }: { app
 
         {/* Hidden rather than removed, so a photo being taken when a call rings is not lost. */}
         <div style={{ display: asking || saathi.ringing || level === 'emergency' ? 'none' : 'contents' }}>
-          <AddPhoto app={app} camera />
+          <AddPhoto app={app} camera hidden={Boolean(asking || saathi.ringing || level === 'emergency')} />
         </div>
 
         <footer className="controls">

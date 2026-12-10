@@ -1,3 +1,4 @@
+import { shortReply, stripJunk, wrongScript } from './tidyReply';
 import type { AgentStep, AgentToolCall, AgentToolResult } from '../../../server/llm';
 import { AGENT_TIMEOUT_MS, buildRequest, MAX_AGENT_STEPS, vetReply, type BuildRequestExtra, type LlmCall, type LlmResponse } from './deliberate';
 import { DEFAULT_CALLBACK_MIN, transition, type Call, type CallEffect, type CallEvent } from './doseCall';
@@ -5,6 +6,7 @@ import { canRemindNow, deadline, FOLLOW_UP_MIN, isHighRisk, isMedicalQuestion, u
 import { checkAvoid, checkCombination, checkDoseStatus, checkDoseWords, checkMedicalAdvice, checkSuggestion, guard } from './guardrails';
 import { isAskingAllowedFoods, type ProposedHealthChange } from './healthMemory';
 import { matchIntent, parseYesNo } from './intents';
+import { higherRisk, type RiskLevel } from './risk';
 import type { Question } from './learning';
 import { summarizeHistoryPatterns } from './memory';
 import { normalize, toDevanagari } from './normalize';
@@ -62,6 +64,8 @@ export type AgentLoopOutcome =
     toolsUsed: string[];
     checks: GuardrailCheck[];
     clearQuestion: boolean;
+    /** the highest risk the model itself reported in any step */
+    aiRisk?: RiskLevel;
   };
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -869,19 +873,25 @@ export async function runAgentLoop(
     clearQuestion: false,
   };
   const steps: AgentStep[] = [];
+  let aiRisk: RiskLevel | undefined;
 
   const finalizeReply = (rawReply: string): { ok: true; reply: string } | { ok: false; blocked: string } => {
-    const reply = rawReply.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const whole = stripJunk(rawReply);
+    // One question at a time: a second question is cut off, not treated as an unsafe reply.
+    const reply = (whole.match(/[?？]/g)?.length ?? 0) > 1 ? whole.slice(0, whole.search(/[?？]/) + 1) : whole;
     if (!reply) return { ok: true, reply: '' };
     const vetted = vetReply({ status: 'ok', reply }, ctx.p);
     session.checks.push(...vetted.checks);
     if (!vetted.allowed) return { ok: false, blocked: reply };
+    if (wrongScript(reply, ctx.p.elder.language)) return { ok: true, reply: '' };
+    // Lines that must carry facts are never trimmed; everything else is kept short, after it was vetted whole.
+    const spoken = session.requiredChecks.length ? reply : shortReply(reply);
     for (const req of session.requiredChecks) {
       const passed = req.check(reply);
       session.checks.push({ rule: req.rule, passed, ...(passed ? {} : { detail: 'Generated reply omitted required content; used scripted fallback' }) });
       if (!passed) return { ok: true, reply: '' };
     }
-    return { ok: true, reply };
+    return { ok: true, reply: spoken };
   };
 
   for (let stepIdx = 0; stepIdx < maxSteps; stepIdx++) {
@@ -916,6 +926,8 @@ export async function runAgentLoop(
       return { outcome: 'fallback', reason: 'error', detail: 'AI route returned an error', checks: session.checks };
     }
 
+    if (res.risk === 'low' || res.risk === 'medium' || res.risk === 'high' || res.risk === 'emergency') aiRisk = higherRisk(aiRisk ?? 'low', res.risk);
+
     // Legacy single-turn action compatibility (used by existing llm.test.ts mocks)
     if (!res.toolCalls?.length && res.action) {
       return { outcome: 'legacy', response: res };
@@ -936,6 +948,10 @@ export async function runAgentLoop(
       }
       const fin = finalizeReply(reply);
       if (!fin.ok) return { outcome: 'guardrail_blocked_reply', reply: fin.blocked, checks: session.checks };
+      // A reply that was nothing but notes or the wrong script must not become silence.
+      if (!fin.reply && !session.spokenPrompts.length && !session.staged.length) {
+        return { outcome: 'fallback', reason: 'invalid_output', detail: 'AI reply held nothing that could be spoken', checks: session.checks };
+      }
       return {
         outcome: 'ok',
         reply: fin.reply,
@@ -945,6 +961,7 @@ export async function runAgentLoop(
         toolsUsed: session.toolsUsed,
         checks: session.checks,
         clearQuestion: session.clearQuestion,
+        aiRisk,
       };
     }
 
@@ -976,6 +993,7 @@ export async function runAgentLoop(
           toolsUsed: session.toolsUsed,
           checks: session.checks,
           clearQuestion: session.clearQuestion,
+          aiRisk,
         };
       }
     }
