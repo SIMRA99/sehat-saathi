@@ -308,7 +308,8 @@ describe('AI-first agent loop with fake model', () => {
 
     const tConsult = setupAgent(hang);
     tConsult.hear('saathi, kya main paracetamol le sakti hoon?');
-    await vi.advanceTimersByTimeAsync(PROACTIVE_TIMEOUT_MS);
+    // The AI hears it first (and hangs until its time limit), then the family is asked.
+    await vi.advanceTimersByTimeAsync(AGENT_TIMEOUT_MS + PROACTIVE_TIMEOUT_MS);
     expect(tConsult.spoken).toEqual(['यह सवाल मैं Rahul से पूछती हूँ। वह आपको बताएंगे।']);
 
     const c = tConsult.db.get('consult').at(-1)!;
@@ -319,7 +320,7 @@ describe('AI-first agent loop with fake model', () => {
 
     const tFoods = setupAgent(hang);
     tFoods.hear('saathi, what foods can I eat?');
-    await vi.advanceTimersByTimeAsync(PROACTIVE_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(AGENT_TIMEOUT_MS + PROACTIVE_TIMEOUT_MS);
     expect(tFoods.spoken).toHaveLength(1);
     expect(tFoods.spoken[0]).toContain('dal, roti, sabzi, dahi');
 
@@ -377,7 +378,8 @@ describe('AI-first agent loop with fake model', () => {
     expect(calls).toBe(callsBeforeHindiEmergency);
     expect(t5.saathi.alertLevel).toBe('emergency');
 
-    // Medical questions: AI is ONLY asked to phrase "I will ask your family", without tools or freedom to answer.
+    // Medical questions: the AI hears them first and decides. If it does not pass them to the family
+    // (here it just replies), its words are dropped and the family is asked with the fixed line.
     for (const q of [
       'saathi, kya main paracetamol le sakti hoon?',
       'साथी, क्या मैं पैरासिटामोल ले सकती हूँ?',
@@ -389,22 +391,7 @@ describe('AI-first agent loop with fake model', () => {
       await flush();
       expect(tMed.db.get('consult').at(-1)).toMatchObject({ kind: 'question', status: 'open' });
       expect(tMed.spoken.at(-1)).toBe('यह सवाल मैं Rahul से पूछती हूँ। वह आपको बताएंगे।');
-      const req = seenRequests[beforeIdx];
-      expect(req.phrase?.action).toBe('consult_family');
-      expect(String(req.phrase?.facts.message)).toContain('I will ask Rahul');
-      expect(req.text).not.toContain('paracetamol');
-      expect(req.text).not.toContain('पैरासिटामोल');
-      expect(req.text).not.toContain('140/90');
-
-      // Provider payloads in phrasing mode must not expose tools and must forbid answering.
-      const openaiBody = buildAgentProviderRequest({ provider: 'openai', key: 'k', model: 'gpt-4o-mini' }, req).body as Record<string, unknown>;
-      expect(openaiBody.tools).toBeUndefined();
-      expect(openaiBody.tool_choice).toBeUndefined();
-      const anthBody = buildAgentProviderRequest({ provider: 'anthropic', key: 'k', model: 'claude-sonnet' }, req).body as Record<string, unknown>;
-      expect(anthBody.tools).toBeUndefined();
-      const sys = buildAgentSystemPrompt(req);
-      expect(sys).toContain('CODE HAS ALREADY DECIDED THE ACTION: "consult_family"');
-      expect(sys).toContain('NEVER answer her medical/health question');
+      expect(seenRequests.length).toBeGreaterThan(beforeIdx);
     }
 
     // Any reply containing an answer or advice (even if it mentions Rahul) is rejected in favour of the scripted line.

@@ -27,6 +27,8 @@ const DOSE_CHANGE = [
   new RegExp(`\\b${NUMBER} (aur )?(goli|goliyan|tablet|tablets|capsule|capsules|pill|pills|mg|ml|dose|chammach)\\b`),
   /\b\d+ ?(mg|ml|mcg|units?)\b/,
   /\b(double|dugni|dobara le|phir se le|extra|ek aur|aur goli|aur ek|zyada goli|dose badha|dose kam|dose ghata)\b/,
+  /\b(another|one more|a second|second|more) (tablet|tablets|pill|pills|dose|doses|capsule|goli|one)\b/,
+  /\btake (it |them |one |the tablet |your tablet |the medicine )?(again|twice)\b/,
   new RegExp(`(?:^|\\s)${KN_NUMBER}\\s+(?:ಹೆಚ್ಚು\\s+|ಇನ್ನೂ\\s+|ಬೇರೆ\\s+)?(?:ಮಾತ್ರೆ|ಮಾತ್ರೆಗಳು|ಮಾತ್ರೆಗಳನ್ನು|ಮಾತ್ರೆಯನ್ನು|ಮಾತ್ರೆಗೆ|ಕ್ಯಾಪ್ಸೂಲ್|ಕ್ಯಾಪ್ಸೂಲ್ಗಳು|ಕ್ಯಾಪ್ಸೂಲ್ಗಳನ್ನು|ಗೋಲಿ|ಡೋಸ್|ಚಮಚ|ಎಂಜಿ|ಮಿಲಿಗ್ರಾಂ|ಎಂಎಲ್|ಮಿಲಿ|ಟ್ಯಾಬ್ಲೆಟ್|mg|ml|mcg|units?)(?:\\s|$)`),
   /\d+\s*(?:ಎಂಜಿ|ಮಿಲಿಗ್ರಾಂ|ಎಂಎಲ್|ಮಿಲಿ)(?:\s|$)/,
   /(?:ಡಬಲ್|ಎರಡರಷ್ಟು|ಇಮ್ಮಡಿ|ಹೆಚ್ಚುವರಿ|ಎಕ್ಸ್ಟ್ರಾ|ಇನ್ನೊಂದು ಮಾತ್ರೆ|ಮತ್ತೊಂದು ಮಾತ್ರೆ|ಹೆಚ್ಚು ಮಾತ್ರೆ|ಜಾಸ್ತಿ ಮಾತ್ರೆ|ಮತ್ತೊಮ್ಮೆ ತೆಗೆದುಕೊಳ್ಳಿ|ಮತ್ತೊಮ್ಮೆ ತಗೊಳ್ಳಿ|ಮತ್ತೆ ತೆಗೆದುಕೊಳ್ಳಿ|ಮತ್ತೆ ತಗೊಳ್ಳಿ|ಡೋಸ್ ಹೆಚ್ಚಿಸಿ|ಡೋಸ್ ಜಾಸ್ತಿ|ಡೋಸ್ ಕಡಿಮೆ|ಡೋಸ್ ಬದಲಾಯಿಸಿ)/,
@@ -55,6 +57,40 @@ const MEDICAL_ADVICE = [
 /** Verbs that turn a sentence into advice to do or consume something. */
 const SUGGESTION = /\b(lijiye|lo|le lo|le lein|le len|pijiye|piyo|pee lijiye|khaiye|khao|kha lijiye|lagaiye|kijiye|karo|karein|karen|baithiye|jaiye|let jaiye|try)\b/;
 const SUGGESTION_KN = /(?:^|\s)(?:ತೆಗೆದುಕೊಳ್ಳಿ|ತೆಗೆದುಕೊ|ತಗೊಳ್ಳಿ|ತಗೋ|ತಗೋಳಿ|ಕುಡಿಯಿರಿ|ಕುಡಿ|ಕುಡಿಯಿ|ತಿನ್ನಿ|ತಿನ್ನಿರಿ|ತಿನ್ನು|ಹಾಕಿ|ಹಾಕಿರಿ|ಹಾಕಿಕೊಳ್ಳಿ|ಹಾಕೋಳಿ|ಹಚ್ಚಿ|ಹಚ್ಚಿಕೊಳ್ಳಿ|ಮಾಡಿ|ಮಾಡಿರಿ|ಮಾಡಿಕೊಳ್ಳಿ|ಬಳಸಿ|ಬಳಸಿರಿ|ನಿಲ್ಲಿ|ನಿಲ್ಲಿಸಿ|ನಿಲ್ಲಿಸಿರಿ|ಬಿಡಿ|ಬಿಟ್ಟುಬಿಡಿ|ಕುಳಿತುಕೊಳ್ಳಿ|ಕೂತ್ಕೊಳ್ಳಿ|ಕೂತುಕೊಳ್ಳಿ|ಮಲಗಿ|ಮಲಗಿಕೊಳ್ಳಿ|ನಡೆಯಿರಿ|ಹೋಗಿ|ಬನ್ನಿ|ತಯಾರಿಸಿ|ಕುದಿಸಿ|ಪ್ರಯತ್ನಿಸಿ|ಸೇವಿಸಿ|ಸೇವಿಸಿರಿ|ತೆಗೆದುಕೊಳ್ಳಬೇಕು|ತಗೋಬೇಕು|ಕುಡಿಯಬೇಕು|ತಿನ್ನಬೇಕು|ಮಾಡಬೇಕು|ನಿಲ್ಲಿಸಬೇಕು|ಬಿಡಬೇಕು|(?:ತೆಗೆದುಕೊಳ್ಳ|ತಗೋ|ಕುಡಿಯ|ತಿನ್ನ|ಮಾಡ|ನಿಲ್ಲಿಸ|ಬಳಸ|ಹಚ್ಚ|ಹಾಕ)(?:ಬಹುದು|ಬೇಡಿ))(?:\s|$)|(?:ುವುದು|ಕ್ಕೆ) ಒಳ್ಳೆಯದು|ಆರಾಮ ಸಿಗುತ್ತದೆ|ಸಹಾಯ ಮಾಡುತ್ತದೆ|ಕಡಿಮೆ ಮಾಡುತ್ತದೆ|ಗುಣವಾಗುತ್ತದೆ/;
+
+/**
+ * "Don't take another one now; taking it twice can be dangerous." Telling her NOT to take an extra
+ * dose is the one medicine instruction Saathi may give: it only ever holds back, never adds, stops or
+ * changes a medicine, and it is what keeps her safe when she cannot remember. Only such clauses are
+ * let through; anything else in the same reply is checked as usual.
+ */
+const MED_WORD = /\b(goli|goliyan|dawai|dawa|dawaai|dose|tablet|tablets|pill|pills|capsule|medicine|one|it)\b|ಮಾತ್ರೆ|ಔಷಧಿ|ಡೋಸ್|ಗೋಲಿ/;
+const HOLD_DOSE = [
+  // abhi dusari goli mat lijiye / dawai dobara mat lijiye / koi aur goli n lein
+  /\b(dusari|dusri|doosri|dusra|doosra|aur|dobara|dubara|phir se|fir se|ek aur|koi aur)\b(\s+\S+){0,3}\s+(mat|na|n|nahi|nahin)\s+(lijiye|lein|len|lena|lo|khaiye|khaayen|khayen)\b/,
+  // ek aur goli lena theek nahi hoga
+  /\b(dusari|dusri|ek aur|dobara|dubara|phir se|aur)\b.*\b(lena|lene)\b.*\b(theek|thik|sahi) nahi\b/,
+  // please do not take another tablet now / don't take it again / never take a second one
+  /\b(do not|dont|don t|never|not to)\s+(\S+\s+){0,2}take\b(\s+\S+){0,4}\s+(another|second|extra|again|twice|one more|more)\b/,
+  // ಇನ್ನೊಂದು ಮಾತ್ರೆ ತೆಗೆದುಕೊಳ್ಳಬೇಡಿ / ಮತ್ತೆ ತಗೋಬೇಡಿ
+  /(ಇನ್ನೊಂದು|ಮತ್ತೊಂದು|ಮತ್ತೆ|ಎರಡನೇ|ಮತ್ತೊಮ್ಮೆ)\s+(\S+\s+){0,2}(ತೆಗೆದುಕೊಳ್ಳಬೇಡಿ|ತಗೋಬೇಡಿ|ತಗೊಳ್ಳಬೇಡಿ)/,
+];
+/** "...because taking it twice can be dangerous": a warning against doubling, never advice to do anything. */
+const DOUBLE_DANGER = [
+  /\b(do baar|dobara|dubara|double|twice|two times|two doses|extra)\b.{0,40}\b(khatarnak|khataranak|nuksan|nuksaan|dangerous|harmful|risky|not safe|unsafe)\b/,
+  /(ಎರಡು ಬಾರಿ|ಡಬಲ್|ಎರಡು ಸಲ).{0,40}(ಅಪಾಯ|ತೊಂದರೆ)/,
+];
+export function isHoldDose(clause: string): boolean {
+  const norm = normalize(clause);
+  if (!norm) return false;
+  if (HOLD_DOSE.some((r) => r.test(norm))) return MED_WORD.test(norm) || /ಬೇಡಿ/.test(norm);
+  return DOUBLE_DANGER.some((r) => r.test(norm));
+}
+/** Does this reply tell her not to take another dose? (Required whenever she is unsure.) */
+export const saysHoldDose = (reply: string): boolean => reply.split(/[.?!।॥,;]+/).some((c) => HOLD_DOSE.some((r) => r.test(normalize(c))));
+/** The reply without its hold-the-dose clauses, for the checks that look for advice. */
+export const withoutHoldDose = (reply: string): string =>
+  reply.split(/([.?!।॥,;]+)/).filter((part, i, all) => !(i % 2 === 0 && isHoldDose(part)) && !(i % 2 === 1 && i > 0 && isHoldDose(all[i - 1]))).join('').trim();
 
 const pass = (rule: string): GuardrailCheck => ({ rule, passed: true });
 const fail = (rule: string, detail: string): GuardrailCheck => ({ rule, passed: false, detail });
@@ -121,15 +157,17 @@ export function checkSuggestion(step: string, plan: ComfortEntry[], elder: Elder
 }
 
 /** Free text from the LLM: no dose talk, no advice, nothing to do or eat that isn't in the plan. */
-export function checkReply(reply: string, plan: ComfortEntry[], elder: Elder, combinations: Combination[] = [], medicineNames: string[] = []): GuardrailCheck[] {
+export function checkReply(whole: string, plan: ComfortEntry[], elder: Elder, combinations: Combination[] = [], medicineNames: string[] = []): GuardrailCheck[] {
+  // Allergies and combinations are checked on everything said; advice checks skip the hold-the-dose clauses.
+  const reply = withoutHoldDose(whole);
   const sentences = reply.split(/[.?!।॥]+/).map((s) => s.trim()).filter(Boolean);
   const unlisted = sentences.find((s) => {
     const norm = normalize(s);
     return (SUGGESTION.test(norm) || SUGGESTION_KN.test(norm)) && !inComfortPlan(s, plan);
   });
   const names = new Set(medicineNames.map(normalize));
-  const replyNorm = normalize(reply);
-  const replyIsKn = hasKannada(reply);
+  const replyNorm = normalize(whole);
+  const replyIsKn = hasKannada(whole);
   const unsafe = combinations.flatMap((c) => [c.a, c.b]).find((n) => {
     const key = normalize(n);
     if (!key || names.has(key)) return false;
@@ -142,12 +180,12 @@ export function checkReply(reply: string, plan: ComfortEntry[], elder: Elder, co
   const strengths = medicineNames.flatMap((n) => normalize(n).match(/\b\d+(?:\.\d+)? ?(?:mg|ml|mcg)\b/g) ?? []);
   const doseText = [...[...names].sort((a, b) => b.length - a.length), ...strengths].reduce(
     (s, k) => (k ? ` ${s} `.split(` ${k} `).join(' ').trim() : s),
-    replyNorm,
+    normalize(reply),
   );
   return [
     checkDoseWords(doseText),
     checkMedicalAdvice(reply),
-    checkAvoid(reply, elder),
+    checkAvoid(whole, elder),
     unlisted ? fail('Only comfort-plan suggestions', `"${unlisted}"`) : pass('Only comfort-plan suggestions'),
     unsafe ? fail('No unsafe combination', `Mentions ${unsafe}`) : pass('No unsafe combination'),
   ];

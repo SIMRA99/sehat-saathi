@@ -1,4 +1,4 @@
-import { FOLLOW_UP_MIN, MAX_FOLLOW_UPS } from './dosePolicy';
+import { FOLLOW_UP_MIN, holdDoseLine, MAX_FOLLOW_UPS } from './dosePolicy';
 import type { IntentResult } from './intents';
 import { findPhrase, normalize, toDevanagari } from './normalize';
 import type { Elder, Medicine } from '../store/types';
@@ -200,8 +200,8 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
   const unsure = () => {
     log('unsure');
     effects.push({ type: 'consult', doseId: dose().doseId, reason: 'unsure' });
-    say(kn ? 'ಪರವಾಗಿಲ್ಲ. ಈಗ ನಿಲ್ಲಿ.' : en ? 'No problem. Please wait for now.' : 'कोई बात नहीं। अभी थोड़ा रुकिए।');
-    say(kn ? `ನಾನು ${ctx.familyName} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.` : en ? `I will ask ${ctx.familyName} and let you know.` : `मैं ${ctx.familyName} से पूछ कर आपको बताती हूँ।`);
+    say(`${kn ? 'ಪರವಾಗಿಲ್ಲ.' : en ? 'That is okay.' : 'कोई बात नहीं।'} ${holdDoseLine(ctx.language ?? 'hi-IN')}`);
+    say(kn ? `ನಾನು ${ctx.familyName} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ, ಏನು ಮಾಡಬೇಕು ಎಂದು ಅವರು ಹೇಳುತ್ತಾರೆ.` : en ? `I am telling ${ctx.familyName} now, and they will tell you what to do.` : `मैं ${ctx.familyName} को बता रही हूँ, वे बताएंगे क्या करना है।`);
     next('UNSURE');
   };
 
@@ -327,7 +327,7 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
       c.boxChecked = true;
       // The family hears about the doubt now, not only if the box check fails.
       effects.push({ type: 'incident', doseId: dose().doseId, kind: 'unsure' });
-      say(kn ? `ನಾನು ${ctx.familyName} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : en ? `I am letting ${ctx.familyName} know.` : `मैं ${ctx.familyName} को बता रही हूँ।`);
+      say(`${holdDoseLine(ctx.language ?? 'hi-IN')} ${kn ? `ನಾನು ${ctx.familyName} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : en ? `I am letting ${ctx.familyName} know.` : `मैं ${ctx.familyName} को बता रही हूँ।`}`);
       ask(
         'BOX_CHECK',
         kn

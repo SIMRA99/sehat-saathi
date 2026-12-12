@@ -13,6 +13,13 @@ const START_LAG_MS = 450;
 const SAME_UTTERANCE_MS = 4_000;
 /** A final transcript can take this long after the last of those events. */
 const FINAL_WAIT_MS = 20_000;
+/**
+ * After she stops, wait this long before answering: a pause mid-sentence is not the end of what she
+ * is saying. If she goes on, both parts are answered together, as one thing.
+ */
+export const END_GRACE_MS = 1_100;
+/** Words without a final transcript for this long: treat her as finished. */
+const TALKING_TIMEOUT_MS = 6_000;
 
 const WAKE_ALIASES: Record<string, string[]> = {
   saathi: ['ಸಾಥಿ', 'ಸಾತಿ', 'sathi'],
@@ -60,6 +67,11 @@ export interface Brain {
   conversing?(): boolean;
   /** Words to bias speech recognition towards. */
   keyterms?(): string[];
+  /**
+   * She is talking (true) or has finished (false). While she talks, an answer to what she said
+   * before is held back, and dropped if what she is saying now replaces it.
+   */
+  userSpeaking?(talking: boolean): void;
 }
 
 /** One thing being said, and whether Saathi was talking at the time. */
@@ -80,6 +92,10 @@ export class ListeningLoop {
   /** Saathi was stopped before finishing what it was saying */
   private cut = false;
   private cancelling = false;
+  /** What she has said so far, held until she has finished */
+  private pending: Utterance | null = null;
+  private pendingTimer: ReturnType<typeof setTimeout> | undefined;
+  private talkingTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private speaker: Speaker, private brain: Brain, private onChange: () => void) {
     this.recognizer = new SpeechInput({
@@ -138,6 +154,9 @@ export class ListeningLoop {
 
   dispose(): void {
     this.enabled = false;
+    clearTimeout(this.pendingTimer);
+    clearTimeout(this.talkingTimer);
+    this.pending = null;
     this.clearTimer();
     this.recognizer.stop();
     this.speaker.cancel(true);
@@ -182,9 +201,41 @@ export class ListeningLoop {
     this.onChange();
   }
 
+  /** Held until she has finished: what she says after a short pause joins what she said before. */
   private deliver(u: Utterance): void {
+    const p = this.pending;
+    if (p) {
+      const text = `${p.text} ${u.text}`.trim();
+      const conf = [p.confidence, u.confidence].filter((c) => c > 0);
+      this.pending = {
+        ...u, text, alternatives: [text], confidence: conf.length ? Math.min(...conf) : 0,
+        ...(p.overheard || u.overheard ? { overheard: true } : {}), ...(p.mixed || u.mixed ? { mixed: true } : {}),
+      };
+    } else this.pending = u;
+    this.armDelivery();
+  }
+
+  private armDelivery(ms = END_GRACE_MS): void {
+    clearTimeout(this.pendingTimer);
+    this.pendingTimer = setTimeout(() => this.flush(), ms);
+  }
+
+  /** She has finished: Saathi answers everything she said, and only that. */
+  private flush(): void {
+    clearTimeout(this.pendingTimer);
+    const u = this.pending;
+    this.pending = null;
+    if (!u) return;
     this.patient = false;
     this.brain.hear(u);
+    this.talking(false);
+    this.onChange();
+  }
+
+  private talking(on: boolean): void {
+    clearTimeout(this.talkingTimer);
+    if (on) this.talkingTimer = setTimeout(() => { if (this.pending) this.flush(); else this.brain.userSpeaking?.(false); }, TALKING_TIMEOUT_MS);
+    this.brain.userSpeaking?.(on);
   }
 
   /** Heard while Saathi was talking. Only words that are not its own voice count. */
@@ -211,11 +262,18 @@ export class ListeningLoop {
       // Nothing came of it: whatever she says next is judged afresh.
       this.heard = null;
       this.interim = '';
+      if (this.pending) this.armDelivery();
+      else this.talking(false);
       this.onChange();
       return;
     }
     const { spoken } = this.track();
     this.interim = spoken ? stripEcho(text, spoken).text : text;
+    // Real words of hers (not Saathi's own voice): she is still talking, so nothing is answered yet.
+    if (this.interim.trim() && !(spoken && isEcho(text, spoken, false))) {
+      if (this.pending) clearTimeout(this.pendingTimer);
+      this.talking(true);
+    }
     if (this.speaker.speaking) {
       const why = stopReason(text, spoken);
       if (why && (why !== 'content' || this.brain.forMe?.(text) !== false)) this.stopTalking();

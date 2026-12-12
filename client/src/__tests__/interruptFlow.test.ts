@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Utterance } from '../voice/recognizer';
-import { ListeningLoop, STOP_WAIT_MS, type Brain } from '../voice/listeningLoop';
+import { END_GRACE_MS, ListeningLoop, STOP_WAIT_MS, type Brain } from '../voice/listeningLoop';
 import type { Speaker } from '../voice/speaker';
 import { setup } from './harness';
 
@@ -110,7 +110,8 @@ describe('the listening loop while Saathi is talking', () => {
       cancel() { if (this.priority) return; this.cancels++; this.done(); },
     };
     const brain = {
-      heard: [] as Utterance[], early: 0, silences: 0,
+      heard: [] as Utterance[], early: 0, silences: 0, talking: [] as boolean[],
+      userSpeaking(on: boolean) { this.talking.push(on); },
       hear(u: Utterance) { this.heard.push(u); },
       silence() { this.silences++; },
       awaiting: () => ({ turn: 1, timeoutMs: 12_000 }),
@@ -127,6 +128,8 @@ describe('the listening loop while Saathi is talking', () => {
       mic.track();
       mic.partial(text);
       final(text);
+      // She has finished once a short pause has passed.
+      vi.advanceTimersByTime(END_GRACE_MS);
     };
     return { speaker, brain, loop, mic, say, final };
   }
@@ -227,3 +230,71 @@ describe('the listening loop while Saathi is talking', () => {
     expect(t.brain.heard.map((u) => u.text)).toEqual(['saans nahi aa rahi']);
   });
 });
+
+describe('listening until she has finished', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  function make() {
+    const speaker = {
+      speaking: false, priority: false, listeners: [] as Array<() => void>,
+      subscribe(fn: () => void) { this.listeners.push(fn); },
+      echoText() { return ''; }, textSince() { return ''; },
+      get interruptible() { return this.speaking; },
+      cancel() { this.speaking = false; },
+    };
+    const brain = {
+      heard: [] as Utterance[], talking: [] as boolean[],
+      hear(u: Utterance) { this.heard.push(u); }, silence() {}, spoke() {},
+      awaiting: () => null, shouldListen: () => false,
+      userSpeaking(on: boolean) { this.talking.push(on); },
+    };
+    const loop = new ListeningLoop(speaker as unknown as Speaker, brain satisfies Brain, () => {});
+    const mic = loop as unknown as { track(): void; partial(t: string): void; final(u: Utterance): void };
+    const part = (text: string) => { mic.track(); mic.partial(text); mic.final({ text, confidence: 0, alternatives: [text], source: 'voice' }); };
+    return { brain, mic, part };
+  }
+
+  it('waits through a pause and answers both parts as one', () => {
+    const t = make();
+    t.part('mujhe yaad nahi');
+    vi.advanceTimersByTime(600);
+    expect(t.brain.heard).toHaveLength(0);
+    t.part('ki subah wali goli li ya nahi');
+    vi.advanceTimersByTime(END_GRACE_MS);
+    expect(t.brain.heard).toHaveLength(1);
+    expect(t.brain.heard[0].text).toBe('mujhe yaad nahi ki subah wali goli li ya nahi');
+  });
+
+  it('does not answer while she is still talking, and tells the brain when she starts and stops', () => {
+    const t = make();
+    t.part('aaj');
+    t.mic.partial('aaj mera');
+    vi.advanceTimersByTime(END_GRACE_MS * 3);
+    expect(t.brain.heard).toHaveLength(0);
+    expect(t.brain.talking.at(-1)).toBe(true);
+    t.mic.final({ text: 'mera mann nahi hai', confidence: 0, alternatives: [], source: 'voice' });
+    vi.advanceTimersByTime(END_GRACE_MS);
+    expect(t.brain.heard.map((u) => u.text)).toEqual(['aaj mera mann nahi hai']);
+    expect(t.brain.talking.at(-1)).toBe(false);
+  });
+});
+
+describe('an answer to what she said before is not spoken over what she says now', () => {
+  it('holds an AI answer while she talks, then drops it for her new words', async () => {
+    let n = 0;
+    const llm = async () => ({ status: 'ok' as const, reply: n++ === 0 ? 'पुराना जवाब' : 'नया जवाब' });
+    const t = setup(llm);
+    t.saathi.userSpeaking(false);
+    t.hear('saathi, aaj mausam accha hai');
+    t.saathi.userSpeaking(true);          // she starts talking again before the answer arrives
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.spoken.join(' ')).not.toContain('पुराना जवाब');
+    t.hear('saathi, mujhe gaana sunna hai');
+    t.saathi.userSpeaking(false);
+    await vi.waitFor(() => expect(t.spoken.join(' ')).toContain('नया जवाब'));
+    expect(t.spoken.join(' ')).not.toContain('पुराना जवाब');
+  });
+});
+

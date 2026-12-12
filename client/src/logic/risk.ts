@@ -6,6 +6,7 @@
  * low: speak. medium: the code guardrails. high: guardrails, and AI wording also needs the second
  * ("police") AI. emergency: fixed scripts, no AI wait.
  */
+import { withoutHoldDose } from './guardrails';
 import { detectDistress } from './distress';
 import { isHighRisk, isMedicalQuestion, mentionsExtraDose } from './dosePolicy';
 import { checkAvoid, checkDoseWords, checkMedicalAdvice } from './guardrails';
@@ -54,7 +55,9 @@ const FOOD_WORDS = ['khaana', 'khana', 'khaane', 'food', 'doodh', 'milk', 'chai'
 const REASSURANCE_CLAIM = /\b(normal|nothing to worry|no need to worry|ghabrane ki (zarurat|baat) nahi|chinta ki (zarurat|baat) nahi|theek ho ja\w*|it is fine|its fine|safe)\b/;
 
 /** An instruction to take or consume something, in any of her three languages. */
-export function saysTakeNow(text: string): boolean {
+export function saysTakeNow(whole: string): boolean {
+  // "Don't take another one now" is the opposite of "take it now".
+  const text = withoutHoldDose(whole);
   const norm = normalize(text);
   return /\b(le lijiye|le lo|le lein|le len|lijiye|kha lijiye|khaiye|kha lo|lena chahiye|le sakti|le sakta|le sakte|please take|you (can|should|may|could|must) take|take (it|your|the|this|that|one|another)|go ahead and take)\b/.test(norm)
     || /(?:ತೆಗೆದುಕೊಳ್ಳಿ|ತಗೊಳ್ಳಿ|ತಗೋಳಿ|ತೆಗೆದುಕೊಳ್ಳಬಹುದು|ತಗೊಳ್ಳಬಹುದು)/.test(norm);

@@ -1,9 +1,9 @@
-import { shortReply, stripJunk, wrongScript } from './tidyReply';
+import { stripJunk, wrongScript } from './tidyReply';
 import type { AgentStep, AgentToolCall, AgentToolResult } from '../../../server/llm';
 import { AGENT_TIMEOUT_MS, buildRequest, MAX_AGENT_STEPS, vetReply, type BuildRequestExtra, type LlmCall, type LlmResponse } from './deliberate';
 import { DEFAULT_CALLBACK_MIN, transition, type Call, type CallEffect, type CallEvent } from './doseCall';
-import { canRemindNow, deadline, FOLLOW_UP_MIN, isHighRisk, isMedicalQuestion, unsurePlan } from './dosePolicy';
-import { checkAvoid, checkCombination, checkDoseStatus, checkDoseWords, checkMedicalAdvice, checkSuggestion, guard } from './guardrails';
+import { canRemindNow, deadline, FOLLOW_UP_MIN, holdDoseLine, isHighRisk, isMedicalQuestion, unsurePlan } from './dosePolicy';
+import { checkAvoid, checkCombination, checkDoseStatus, checkDoseWords, checkMedicalAdvice, checkSuggestion, guard, saysHoldDose } from './guardrails';
 import { isAskingAllowedFoods, type ProposedHealthChange } from './healthMemory';
 import { matchIntent, parseYesNo } from './intents';
 import { higherRisk, type RiskLevel } from './risk';
@@ -208,6 +208,10 @@ function addCallRequiredChecks(session: Session, ctx: AgentContext, nextCall: Ca
       check: (r) => hasFamilyMentioned(r, familyName),
     });
   }
+  // She cannot remember whether she took it: she must hear not to take another one.
+  if (effects.some((e) => (e.type === 'consult' && e.reason === 'unsure') || (e.type === 'incident' && e.kind === 'unsure'))) {
+    session.requiredChecks.push({ rule: 'Unsure: tells her not to take another dose', check: saysHoldDose });
+  }
 }
 
 function runCallEvent(session: Session, ctx: AgentContext, event: CallEvent): { nextCall: Call; effects: CallEffect[]; spoken: string[]; nextPrompt?: string } {
@@ -384,11 +388,15 @@ function execDoseStatus(tc: AgentToolCall, session: Session, ctx: AgentContext):
   const kn = lang === 'kn-IN';
   const en = lang === 'en-IN';
   const elder = kn || en ? ctx.p.elder.addressAs : toDevanagari(ctx.p.elder.addressAs);
-  const prompt = dbDose.status === 'taken' || status === 'unsure' || dbDose.status === 'unsure' || !check.ok
+  const hold = dbDose.status === 'taken' || status === 'unsure' || dbDose.status === 'unsure';
+  const prompt = hold
+    ? `${holdDoseLine(lang)} ${kn ? `ನಾನು ${family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ, ಏನು ಮಾಡಬೇಕು ಎಂದು ಅವರು ಹೇಳುತ್ತಾರೆ.` : en ? `I am telling ${family} now, and they will tell you what to do.` : `मैं ${family} को बता रही हूँ, वे बताएंगे क्या करना है।`}`
+    : !check.ok
     ? (kn ? `ಈಗ ನಿಲ್ಲಿ. ನಾನು ${family} ಅವರನ್ನು ಕೇಳಿ ನಿಮಗೆ ಹೇಳುತ್ತೇನೆ.` : en ? `Please wait for now. I will ask ${family} and let you know.` : `अभी रुक जाइए। मैं ${family} से पूछ कर आपको बताती हूँ।`)
     : (kn ? `ಪರವಾಗಿಲ್ಲ, ${elder}. ಈಗ ತೆಗೆದುಕೊಳ್ಳಿ. ನಾನು ${FOLLOW_UP_MIN} ನಿಮಿಷದ ನಂತರ ಕೇಳುತ್ತೇನೆ.` : en ? `No problem, ${elder}. Please take it now. I will check back in ${FOLLOW_UP_MIN} minutes.` : `कोई बात नहीं, ${elder}। अभी ले लीजिए। मैं ${FOLLOW_UP_MIN} मिनट बाद पूछूंगी।`);
   session.spokenPrompts.push(prompt);
-  if (dbDose.status === 'taken' || status === 'unsure' || dbDose.status === 'unsure' || !check.ok) {
+  if (hold) session.requiredChecks.push({ rule: 'Unsure: tells her not to take another dose', check: saysHoldDose });
+  if (hold || !check.ok) {
     session.requiredChecks.push({ rule: 'Consult reply keeps family name', check: (r) => hasFamilyMentioned(r, family) });
   } else {
     session.requiredChecks.push({ rule: 'Follow-up keeps check-back minutes', check: (r) => hasMinutesMentioned(r, FOLLOW_UP_MIN) });
@@ -897,8 +905,8 @@ export async function runAgentLoop(
     session.checks.push(...vetted.checks);
     if (!vetted.allowed) return { ok: false, blocked: reply };
     if (wrongScript(reply, ctx.p.elder.language)) return { ok: true, reply: '' };
-    // Lines that must carry facts are never trimmed; everything else is kept short, after it was vetted whole.
-    const spoken = session.requiredChecks.length ? reply : shortReply(reply);
+    // Never trimmed: a cut-off answer leaves her with half of what she needs. The prompt keeps it short.
+    const spoken = reply;
     for (const req of session.requiredChecks) {
       const passed = req.check(reply);
       session.checks.push({ rule: req.rule, passed, ...(passed ? {} : { detail: 'Generated reply omitted required content; used scripted fallback' }) });

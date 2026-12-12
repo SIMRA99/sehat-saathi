@@ -91,7 +91,8 @@ describe('Nurse-like AI phrasing, safety, memory, and persistence', () => {
     const t = setupNurse(llm);
     t.hear('saathi, kya main crocin le sakti hoon?');
     await flush();
-    expect(t.spoken.at(-1)).toBe('अम्मा, यह सवाल मैं Rahul से पूछकर आपको बताऊंगी।');
+    // The AI heard it and did not pass it on, so code asks the family with the fixed, safe line.
+    expect(t.spoken.at(-1)).toBe('यह सवाल मैं Rahul से पूछती हूँ। वह आपको बताएंगे।');
     const c = t.db.get('consult').at(-1)!;
     t.saathi.answerConsult(c.id, { choice: 'will_call' });
     await flush();
@@ -150,7 +151,6 @@ describe('Nurse-like AI phrasing, safety, memory, and persistence', () => {
     await flush();
     expect(seenActions).toContain('learning_question');
     expect(seenActions).toContain('goodbye');
-    expect(seenActions).toContain('consult_family');
     expect(seenActions).toContain('approval_relay');
     expect(seenActions).toContain('care_comfort');
   });

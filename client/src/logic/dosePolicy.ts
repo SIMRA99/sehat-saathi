@@ -9,6 +9,16 @@ import { normalize } from './normalize';
 import type { Dose, GuardrailCheck, Medicine } from '../store/types';
 
 export const FOLLOW_UP_MIN = 10;
+
+/**
+ * When she cannot remember whether she took a dose: never take a second one on a guess.
+ * The one medicine instruction Saathi gives itself (see `isHoldDose` in guardrails).
+ */
+export function holdDoseLine(language: string): string {
+  if (language === 'kn-IN') return 'ಈಗ ಇನ್ನೊಂದು ಮಾತ್ರೆ ತೆಗೆದುಕೊಳ್ಳಬೇಡಿ, ಎರಡು ಬಾರಿ ತೆಗೆದುಕೊಂಡರೆ ಅಪಾಯ ಆಗಬಹುದು.';
+  if (language === 'en-IN') return 'Please do not take another one now, because taking it twice can be dangerous.';
+  return 'अभी दूसरी गोली मत लीजिए, दो बार लेना खतरनाक हो सकता है।';
+}
 /** "I'll take it" check-ins after the first reminder; then the dose is logged as missed. */
 export const MAX_FOLLOW_UPS = 2;
 
