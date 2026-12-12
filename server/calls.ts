@@ -6,12 +6,16 @@
  * services are never dialled from here.
  *
  * Plivo reads the call's words from a web address on this server, so it works only where the app has
- * a public https address (the deployed app). Twilio takes the words in the request; a trial account
- * refuses them and plays its own sample message instead.
+ * a public https address (the deployed app). With the emergency details from the app, a Plivo call is a
+ * conversation: Saathi tells the person what happened and answers their questions (callTalk.ts).
+ * Twilio takes the words in the request (the short alert only); a trial account refuses them and
+ * plays its own sample message instead.
  */
 import { randomUUID } from 'node:crypto';
 import express, { type Express } from 'express';
 import { createDailyCap, createRateLimiter, readLimit, sameOriginOnly } from './security';
+import { EMPTY_XML, openingXml, sanitizeBrief, TalkStore, talkTurn, TURN_PATH } from './callTalk';
+import { readConfig } from './llm';
 
 export const CALL_ROLES = ['family', 'guardian', 'helpline'] as const;
 export type CallRole = (typeof CALL_ROLES)[number];
@@ -122,8 +126,8 @@ export class AnswerStore {
 
 const basic = (user: string, pass: string) => `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
 
-async function placePlivoCall(config: Extract<CallConfig, { provider: 'plivo' }>, to: string, name: string, answers: AnswerStore, fetchImpl: typeof fetch): Promise<boolean> {
-  const token = answers.add(name);
+async function placePlivoCall(config: Extract<CallConfig, { provider: 'plivo' }>, to: string, name: string, answers: AnswerStore, fetchImpl: typeof fetch, talkToken?: string): Promise<boolean> {
+  const token = talkToken ?? answers.add(name);
   try {
     const res = await fetchImpl(`https://api.plivo.com/v1/Account/${config.authId}/Call/`, {
       method: 'POST',
@@ -163,28 +167,50 @@ async function placeTwilioCall(config: Extract<CallConfig, { provider: 'twilio' 
   return false;
 }
 
-export function placeCall(config: CallConfig, to: string, name: string, answers: AnswerStore, fetchImpl: typeof fetch = fetch): Promise<boolean> {
-  return config.provider === 'plivo' ? placePlivoCall(config, to, name, answers, fetchImpl) : placeTwilioCall(config, to, name, fetchImpl);
+export function placeCall(config: CallConfig, to: string, name: string, answers: AnswerStore, fetchImpl: typeof fetch = fetch, talkToken?: string): Promise<boolean> {
+  return config.provider === 'plivo' ? placePlivoCall(config, to, name, answers, fetchImpl, talkToken) : placeTwilioCall(config, to, name, fetchImpl);
 }
 
 export function registerCalls(app: Express, opts: { env: Record<string, string | undefined>; fetchImpl: typeof fetch; now: () => number }): { available: boolean; provider: CallConfig['provider'] | null } {
   const config = readCallConfig(opts.env);
+  const llm = readConfig(opts.env);
   const answers = new AnswerStore(opts.now);
+  const talks = new TalkStore(opts.now);
   const limit = createRateLimiter({ max: 6, now: opts.now });
-  const answerLimit = createRateLimiter({ max: 30, now: opts.now });
+  const answerLimit = createRateLimiter({ max: 60, now: opts.now });
   const cap = createDailyCap({ max: readLimit(opts.env.DAILY_LIMIT_CALLS, 10), now: opts.now });
+  // Each thing said on a call is one AI request; this caps a day's worth across all calls.
+  const turnCap = { used: 0, day: '', max: readLimit(opts.env.DAILY_LIMIT_CALL_TURNS, 150) };
+  const allowTurn = () => {
+    const day = new Date(opts.now()).toISOString().slice(0, 10);
+    if (turnCap.day !== day) { turnCap.day = day; turnCap.used = 0; }
+    return turnCap.used++ < turnCap.max;
+  };
   const lastCall = new Map<CallRole, number>();
+  const plivoUrl = config?.provider === 'plivo' ? config.publicUrl : '';
 
   // Plivo fetches the words here. Outside /api, so the demo passcode does not lock Plivo out.
   // An unknown address gets no words at all: it cannot be used to make the line say anything.
   app.all(`${ANSWER_PATH}/:token`, answerLimit, (req, res) => {
-    const name = answers.get(String(req.params.token));
-    res.type('application/xml').send(name ? plivoXml(name) : '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
+    const token = String(req.params.token);
+    const talk = talks.get(token);
+    if (talk) return void res.type('application/xml').send(openingXml(talk, token, plivoUrl));
+    const name = answers.get(token);
+    res.type('application/xml').send(name ? plivoXml(name) : EMPTY_XML);
+  });
+
+  // Each thing the person says on the call comes back here as text; Saathi answers and listens again.
+  app.all(`${TURN_PATH}/:token`, answerLimit, express.urlencoded({ extended: false, limit: '16kb' }), express.json({ limit: '16kb' }), async (req, res) => {
+    const token = String(req.params.token);
+    const talk = talks.get(token);
+    if (!talk) return void res.type('application/xml').send(EMPTY_XML);
+    const heard = typeof req.body?.Speech === 'string' ? req.body.Speech : '';
+    res.type('application/xml').send(await talkTurn(talk, token, heard, plivoUrl, llm, opts.fetchImpl, heard ? allowTurn() : false));
   });
 
   app.all(INCOMING_PATH, answerLimit, (_req, res) => { res.type('application/xml').send(INCOMING_XML); });
 
-  app.post('/api/call', sameOriginOnly, limit, express.json({ limit: '1kb' }), (req, res, next) => {
+  app.post('/api/call', sameOriginOnly, limit, express.json({ limit: '8kb' }), (req, res, next) => {
     // Checked before the daily cap, so a request that would ring nobody does not use it up.
     const role = req.body?.role as CallRole;
     if (!CALL_ROLES.includes(role)) return void res.status(400).json({ status: 'error' });
@@ -195,7 +221,10 @@ export function registerCalls(app: Express, opts: { env: Record<string, string |
   }, cap, async (req, res) => {
     const role = req.body.role as CallRole;
     lastCall.set(role, opts.now());
-    const ok = await placeCall(config!, config!.numbers[role]!, spokenName(req.body.name), answers, opts.fetchImpl);
+    // With the emergency details, Plivo calls become a conversation; otherwise the short alert.
+    const brief = config!.provider === 'plivo' ? sanitizeBrief(req.body.brief) : null;
+    const talkToken = brief ? talks.add(role, brief) : undefined;
+    const ok = await placeCall(config!, config!.numbers[role]!, spokenName(req.body.name), answers, opts.fetchImpl, talkToken);
     if (!ok) lastCall.delete(role);
     res.json({ status: ok ? 'ok' : 'error' });
   });

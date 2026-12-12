@@ -47,10 +47,13 @@ const policeAi: PoliceCall = async (request, opts) => {
   return res.ok ? ((await res.json()) as PoliceResponse) : { status: 'error' };
 };
 
-/** Asks the server to ring someone. It holds the numbers; only the role and her name are sent. */
-const phone: PhoneCall = async (role, name) => {
+/**
+ * Asks the server to ring someone. It holds the numbers; the browser sends the role, her name and,
+ * in an emergency, the details Saathi tells them on the call.
+ */
+const phone: PhoneCall = async (role, name, brief) => {
   const res = await fetch('/api/call', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role, name }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role, name, ...(brief ? { brief } : {}) }),
   });
   return res.ok ? ((await res.json()) as { status: PhoneResult }).status : 'error';
 };

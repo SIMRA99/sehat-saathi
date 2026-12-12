@@ -25,7 +25,7 @@ import { detectLanguage, type SpokenLanguage } from './language';
 import { findPhrase, hasPhrase, normalize, parseNumber, toDevanagari, tokens } from './normalize';
 import { newId, Records } from './records';
 import { askPolice, buildPoliceRequest, type PoliceCall, type PoliceOutcome } from './police';
-import type { PhoneCall, PhoneResult } from './phone';
+import type { CallBrief, PhoneCall, PhoneResult } from './phone';
 import { assessRisk, unsafeTakeNow, type RiskAssessment, type RiskInput } from './risk';
 import { ANCHORS, parseRoutine, planRoutineShift, withReminder } from './routine';
 import { dailySummary } from './summary';
@@ -136,9 +136,14 @@ export class Saathi {
     const phone = this.agentOpts.phone;
     if (!phone || !this.callsReady) return false;
     const { family } = this.p.contacts;
-    const roles = this.p.settings.callEmergencyServices ? (['family', 'guardian', 'helpline'] as const) : (['family', 'guardian'] as const);
+    const s = this.p.settings;
+    const roles = (['family', 'guardian', 'helpline'] as const).filter((r) =>
+      r === 'family' ? s.callFamily !== false : r === 'helpline' ? !!s.callEmergencyServices : true);
+    if (!roles.length) return false;
+    // "I am phoning Rahul" is said only when Rahul is really being phoned.
+    const familyCalled = roles.includes('family');
     for (const role of roles) {
-      void phone(role, this.p.elder.name).catch((): PhoneResult => 'error').then((result) => {
+      void phone(role, this.p.elder.name, this.callBrief(role)).catch((): PhoneResult => 'error').then((result) => {
         if (result === 'not_set') return;
         const contact = role === 'helpline' ? null : this.p.contacts[role];
         const name = contact?.name ?? 'the helpline number';
@@ -154,7 +159,22 @@ export class Saathi {
         this.emit();
       });
     }
-    return true;
+    return familyCalled;
+  }
+
+  /** What Saathi tells this person on the phone, and answers their questions from: the emergency details. */
+  private callBrief(role: 'family' | 'guardian' | 'helpline'): CallBrief | undefined {
+    const report = this.db.get('state').emergencyReport;
+    if (!report) return undefined;
+    const contact = role === 'helpline' ? null : this.p.contacts[role];
+    return {
+      recipient: contact?.name || 'the emergency service',
+      relation: contact?.relation || 'emergency service',
+      elder: this.p.elder.addressAs || this.p.elder.name,
+      summary: `${report.symptoms.join(' and ')} at ${clockText(report.ts)}${report.herWords ? `; she said: "${report.herWords}"` : ''}.`,
+      details: report.description,
+      lang: this.en ? 'en' : 'hi',
+    };
   }
 
   /**

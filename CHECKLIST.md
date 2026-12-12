@@ -53,7 +53,9 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 ### Server and deployment
 - [x] Docker image deployed on Render (free plan, Singapore) from `master`.
 - [x] Keep-awake so the free server does not sleep.
-- [x] Real phone calls through Twilio or Plivo (code ready). The server refuses to dial 108, 112 and other emergency short codes.
+- [x] Real phone calls through Twilio or Plivo. The server refuses to dial 108, 112 and other emergency short codes.
+- [x] **Saathi talks on the phone (Plivo):** in an emergency it phones the family (option at registration, on by default) and the emergency helpline (if turned on). It tells them what happened with all the details, then answers their questions with the AI, knowing it is talking to the family or the helpline, not to Amma. No medical advice; it hangs up on "bye" or after two silences.
+- [x] Plivo account (SouthSide's, Professional plan) with its 080 number as the caller ID; numbers set on Render.
 - [x] Postgres connection from `DATABASE_URL` (driver installed). Tables are created on first use.
 
 ---
@@ -84,10 +86,9 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [ ] Echo and interruptions on real phones and laptops.
 
 ### Phone calls
-- [ ] Plivo (or Twilio) account details from Nithin.
-- [ ] Set the call numbers on Render: `CALL_FAMILY_NUMBER`, `CALL_GUARDIAN_NUMBER`, `CALL_HELPLINE_NUMBER`.
-- [ ] One paid test call to a team member's phone.
-- [ ] Decide how emergency services get the details. A real call only says a short alert on purpose, so private details are not read out to whoever answers. Details are currently "sent" to the family's screen.
+- [ ] One paid test call to a team member's phone: check the Hindi voice, that Hindi/Hinglish questions are understood, and whether speaking over Saathi interrupts it (Plivo's docs do not say).
+- [ ] Change the Plivo Auth Token after the demo (it was shown in a chat screenshot).
+- [ ] Resume Kavya on the 080 number when the demo is over.
 
 ### Decisions for the team
 - [ ] The extra-dose warning still says "if you feel unwell, call 108". It is not an emergency, so it was left as is. Keep it?

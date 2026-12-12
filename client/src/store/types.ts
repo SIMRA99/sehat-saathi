@@ -52,6 +52,8 @@ export interface Settings {
    * ambulance desk). Saathi can never dial 108 or 112 itself. Off unless the family turns it on.
    */
   callEmergencyServices?: boolean;
+  /** in an emergency Saathi phones the family and talks them through it; on unless set to false */
+  callFamily?: boolean;
 }
 
 /** Safety-critical data. Only the Family screens write it; Saathi's logic only reads it. */

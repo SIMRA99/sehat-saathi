@@ -157,7 +157,12 @@ export function PeopleFields({ draft, edit, showErrors }: Omit<Props, 'app'>) {
           Then it stays with them and listens.
         </p>
         <Check
-          label="Also contact emergency services: ring the emergency helpline number set up for Saathi (for example a hospital or ambulance desk)."
+          label={`Phone ${draft.contacts.family.name || 'the family member'} and talk them through it: Saathi calls, tells them what happened with all the details, and answers their questions`}
+          checked={draft.settings.callFamily !== false}
+          onChange={(v) => edit((d) => { d.settings.callFamily = v; })}
+        />
+        <Check
+          label="Also contact emergency services: Saathi phones the emergency helpline number set up for it (for example a hospital or ambulance desk), gives all the details and answers their questions."
           checked={!!draft.settings.callEmergencyServices}
           onChange={(v) => edit((d) => { d.settings.callEmergencyServices = v; })}
         />
