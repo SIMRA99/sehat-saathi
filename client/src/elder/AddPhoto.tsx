@@ -105,7 +105,11 @@ export default function AddPhoto({ app, camera = false, hidden = false, medicine
         />
       ) : (
         <div className="row photo-choices">
-          {/* One button, in English. On a phone the picker offers the camera as well as the gallery. */}
+          {/*
+            One button, in English. On her screen it opens the phone's camera straight away (newer
+            Android shows only the gallery without `capture`); a laptop ignores it and opens the file
+            chooser. The family's screens keep the gallery, for photos they already have.
+          */}
           <label className="photo-ask">
             <CameraIcon />
             {busy ? 'Reading the photo…' : label}
@@ -113,6 +117,7 @@ export default function AddPhoto({ app, camera = false, hidden = false, medicine
               className="sr-only"
               type="file"
               accept="image/*"
+              capture={camera ? 'environment' : undefined}
               disabled={busy}
               onChange={(e) => {
                 const file = e.target.files?.[0];
