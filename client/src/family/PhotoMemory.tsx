@@ -39,7 +39,7 @@ export default function PhotoMemory({ app }: { app: App }) {
   };
 
   return (
-    <Section title="Photos" id="photos">
+    <Section title="Photos" id="photos" fold>
       {status?.storage === 'off' && (
         <p className="banner warn">
           {status.reason === 'bad_key'

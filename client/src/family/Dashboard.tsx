@@ -40,9 +40,8 @@ export default function Dashboard({ app }: { app: App }) {
   // Decisions are shown above, with their own buttons.
   // AI lines stopped by a safety check stay in the decision log, not among the family's alerts.
   const open = db.get('alert').filter((a) => !a.acknowledged && !a.title.startsWith('Decision needed') && a.title !== 'An AI reply was blocked').reverse();
-  // Notes are listed below but do not raise the red tile.
+  // Notes are listed below but do not raise a red tile.
   const urgent = open.filter((a) => a.severity !== 'info');
-  const notes = open.length - urgent.length;
   const [toast, showToast] = useToast();
   const taken = today.filter((d) => d.status === 'taken').length;
   const next = today.filter((d) => d.status === 'pending' && d.scheduled >= now).sort((a, b) => a.scheduled - b.scheduled)[0];
@@ -77,10 +76,13 @@ export default function Dashboard({ app }: { app: App }) {
         {CHIPS.map(([id, label]) => <button key={id} type="button" onClick={() => jump(id)}>{label}</button>)}
       </nav>
       <Consults app={app} />
-      <div className="tiles">
-        <div className="card tile"><span>Lowest stock</span><strong>{lowest?.left ?? '–'}</strong><span>{lowest ? lowest.name : 'No medicines'}{lowest && lowest.left <= LOW_STOCK ? ' · low' : ''}</span></div>
-        <div className={`card tile ${urgent.length ? 'alerting' : ''}`}><span>Alerts</span><strong>{urgent.length}</strong><span>{urgent[0]?.title ?? (notes ? `All clear · ${notes} note${notes === 1 ? '' : 's'} below` : 'All clear')}</span></div>
-      </div>
+      {/* Shown only when something needs doing. */}
+      {(urgent.length > 0 || (lowest && lowest.left <= LOW_STOCK)) && (
+        <div className="tiles">
+          {lowest && lowest.left <= LOW_STOCK && <div className="card tile"><span>Running low</span><strong>{lowest.left}</strong><span>{lowest.name}</span></div>}
+          {urgent.length > 0 && <div className="card tile alerting"><span>Alerts</span><strong>{urgent.length}</strong><span>{urgent[0].title}</span></div>}
+        </div>
+      )}
       {open.length > 0 && (
         <Section title="Open alerts">
           <ul className="list">

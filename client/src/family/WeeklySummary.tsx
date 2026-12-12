@@ -14,7 +14,7 @@ export default function WeeklySummary({ app }: { app: App }) {
     </>
   );
   return (
-    <Section title="Weekly summary">
+    <Section title="Weekly summary" fold>
       <div className="daily">
         <h3>Today’s summary</h3>
         <p>{daily?.text ?? 'Written automatically at 9 pm, or generate it now.'}</p>

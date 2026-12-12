@@ -122,9 +122,11 @@ The safety, conversation, language, records, cost and release-gate items are bui
 | Synthetic-caller voice test | Missing |
 | Usage meter and calls page with "Mark as test" | Done: `client/src/logic/meter.ts:27`, `client/src/family/Conversations.tsx:19`. Safety-checker and photo calls are not counted |
 
-## One thing to decide before a real person uses this
+## Emergency calls
 
-In an emergency Saathi says "I have told Rahul and Mrs. Sharma" (`client/src/logic/care.ts:415`). In this build the alert only appears on the dashboard in the same browser, and the call cards are marked "demo only". Either send real messages, or change that sentence to ask them to phone the family.
+Saathi no longer says it has told the family when it has not. With Plivo (deployed app only: it fetches the message from the app's public address) or Twilio set up (`PLIVO_*` or `TWILIO_*`, and `CALL_*_NUMBER`, see `.env.example`), it rings the family, guardian and an optional helpline number from the server and says "I am calling Rahul now"; the browser can only name a role, never a number, and 108 or 112 are refused. Without Twilio it asks her to phone the family, and the screen has a tap-to-call button for them. A real call through a Twilio trial account rang the test number on 12 December 2026, playing Twilio's sample message (trial accounts refuse custom words). Plivo, which speaks Saathi's own message in Hindi and English, is built and tested offline but **not yet tried with a real Plivo account**.
+
+After the fixed emergency lines, the AI answers what she says next. Its reply is spoken only if it passes the guardrails, contains no false comfort ("help is coming") and the second AI approves it; otherwise she hears the fixed reassurance.
 
 ## Questions only the owner can answer
 

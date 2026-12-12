@@ -951,6 +951,16 @@ function withinLimit(lines: string[]): string {
   return `${whole.slice(0, MAX_PROMPT_CHARS - tail.length - 2)}\n\n${tail}`;
 }
 
+/** After the fixed emergency lines: she is still talking, and deserves an answer. */
+const emergencyTalkLines = [
+  'AN EMERGENCY HAS BEEN RAISED and she has already been told to call 108 or 112. Now keep her company.',
+  '- Answer what she just said, calmly. Reassure her that you are here and listening.',
+  '- Give no instructions about her body (sitting, lying, breathing, walking) and no medicine, food, drink or remedy: such a line is refused.',
+  '- Never diagnose or guess what is wrong.',
+  '- Never say she is fine or will be fine. Never say help, an ambulance or a person is coming, or that a call connected, unless the facts say so.',
+  '- If she is worse or asks what to do, tell her to call 108 or 112.',
+];
+
 /** Last in the prompt on purpose: the instruction read most recently is followed most closely. */
 const lengthBlock = [
   'HOW LONG TO SPEAK (this matters most):',
@@ -1024,6 +1034,7 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
       'If a medicine in her words, confirm question, exact callback minutes, family name, allowed foods, or comfort-plan steps are in the required facts, keep them clearly and accurately (comfort-plan steps verbatim).',
       'If the action is consult_family, NEVER answer her medical/health question; warmly tell her you will ask the family member named above.',
       ...memoryLines,
+      ...(req.phrase.action === 'emergency_talk' ? emergencyTalkLines : []),
       ...lengthBlock,
     ].join('\n');
   }

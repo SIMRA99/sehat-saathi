@@ -155,7 +155,7 @@ describe('Nurse-like AI phrasing, safety, memory, and persistence', () => {
     expect(seenActions).toContain('care_comfort');
   });
 
-  it('never calls the AI on severe distress or when alertLevel is emergency', async () => {
+  it('never waits for the AI to raise an emergency, and only speaks approved words afterwards', async () => {
     let calls = 0;
     const t = setupNurse(async () => {
       calls++;
@@ -170,7 +170,9 @@ describe('Nurse-like AI phrasing, safety, memory, and persistence', () => {
     t.hear('saathi, kya haal hai');
     t.saathi.advance(1);
     await flush();
-    expect(calls).toBe(0);
+    // Afterwards the AI does answer her; this setup's second AI approves what it said.
+    expect(calls).toBe(1);
+    expect(t.spoken.at(-1)).toBe('Should never run');
   });
 
   it('assembles memory context with all pinned items, salience-ranked episodes, budget trimming, and no address or phone', () => {

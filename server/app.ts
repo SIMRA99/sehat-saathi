@@ -15,6 +15,7 @@ import {
 import { registerPhotoRoutes } from './photoRoutes';
 import { registerRealtimeStt, type StreamLimits, type UpstreamCtor } from './realtime';
 import { registerPolice } from './police';
+import { registerCalls } from './calls';
 import { createDailyCap, createDemoPasscodeGate, createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 export interface CreateAppOptions {
@@ -89,6 +90,8 @@ export function createApp(opts: CreateAppOptions = {}) {
       ttsEngine,
       ttsModel: hasSarvam ? SARVAM_TTS_MODEL : null,
       rates: readRates(env),
+      calls: calls.available,
+      callProvider: calls.provider,
     });
   });
 
@@ -142,6 +145,7 @@ export function createApp(opts: CreateAppOptions = {}) {
 
   registerPhotoRoutes(app, { env, llm, fetchImpl, now, aiCap: photoCap });
   registerPolice(app, { env, fetchImpl, now });
+  const calls = registerCalls(app, { env, fetchImpl, now });
 
   app.use('/api', (_req, res) => res.status(404).json({ status: 'not_found' }));
   app.use(express.static(clientDir));

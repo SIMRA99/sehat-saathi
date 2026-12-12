@@ -27,6 +27,8 @@ export interface CareHost {
   say(text: string, opts?: SayOptions): void;
   sayAi?(spec: PhrasePrompt): void;
   setDistressContext(): void;
+  /** Ring the family for real. False when no calling service is set up. */
+  ringFamily?(): boolean;
 }
 
 const CHECKBACK_HI: Record<string, string> = {
@@ -410,10 +412,11 @@ export class Care {
     for (const line of callNow(symptoms[0], this.elder, this.lang)) this.host.say(line, { priority: true, slow: true });
     this.host.say(safeNow(symptoms[0], this.lang), { priority: true });
     // The dispatcher script (address, phone numbers) stays on the call cards; she only hears calm words.
+    // Only what really happens is said: "calling" when a phone will ring, otherwise ask her to phone.
     this.host.say(
-      this.kn ? `ನಾನು ${family.name} ಮತ್ತು ${guardian.name} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ.`
-        : this.en ? `I have told ${family.name} and ${guardian.name}.`
-          : `मैंने ${family.name} और ${guardian.name} को खबर कर दी है।`,
+      this.host.ringFamily?.()
+        ? (this.kn ? `ನಾನು ${family.name} ಅವರಿಗೆ ಕರೆ ಮಾಡುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am calling ${family.name} now.` : `मैं ${family.name} को फ़ोन लगा रही हूँ।`)
+        : (this.kn ? `ದಯವಿಟ್ಟು ${family.name} ಅವರಿಗೂ ಕರೆ ಮಾಡಿ.` : this.en ? `Please phone ${family.name} too.` : `${family.name} को भी फ़ोन कीजिए।`),
       { priority: true },
     );
     this.host.say(REASSURANCE(this.elder, this.lang), { priority: true });

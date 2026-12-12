@@ -42,7 +42,7 @@ export default function Approvals({ app }: { app: App }) {
   };
 
   return (
-    <Section title="Approvals" id="approvals">
+    <Section title="Approvals" id="approvals" fold={pending.length === 0}>
       {!all.length && <p className="muted">Nothing waiting. Reminder changes outside a medicine’s flex window and suggested health updates appear here.</p>}
       <ul className="list">
         {all.map((a) => {

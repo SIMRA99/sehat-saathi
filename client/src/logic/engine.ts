@@ -24,6 +24,7 @@ import { detectLanguage, type SpokenLanguage } from './language';
 import { findPhrase, hasPhrase, normalize, parseNumber, toDevanagari, tokens } from './normalize';
 import { newId, Records } from './records';
 import { askPolice, buildPoliceRequest, type PoliceCall, type PoliceOutcome } from './police';
+import type { PhoneCall, PhoneResult } from './phone';
 import { assessRisk, unsafeTakeNow, type RiskAssessment, type RiskInput } from './risk';
 import { ANCHORS, parseRoutine, planRoutineShift, withReminder } from './routine';
 import { dailySummary } from './summary';
@@ -71,6 +72,8 @@ function isSafeConsultReply(reply: string): boolean {
 /** One alert covers the replies held back within this time, so the dashboard is not flooded. */
 const HELD_ALERT_MS = 30 * MINUTE;
 const HELD_TITLE = 'Saathi held back an AI reply';
+/** Never said during an emergency: it could stop her from calling. */
+const FALSE_COMFORT = /help is (on (the|its) way|coming)|(ambulance|doctor) is (on the way|coming)|you(?:'ll| will| are|'re) (be )?(fine|okay|ok|all right)|no need to (call|worry about calling)|मदद (आ रही|रास्ते)|एम्बुलेंस आ रही|कुछ नहीं होगा|आप ठीक हैं|ಸಹಾಯ ಬರುತ್ತಿದೆ|ಏನೂ ಆಗುವುದಿಲ್ಲ/i;
 
 export interface Voice { say(text: string, opts?: SayOptions): void; stop(): void }
 
@@ -104,7 +107,7 @@ export class Saathi {
     private realNow: () => number = Date.now,
     private llm?: LlmCall,
     /** fastClearAnswers (default on): clear dose replies skip the AI round-trip. police: checks risky AI wording. */
-    private agentOpts: { timeoutMs?: number; maxSteps?: number; fastClearAnswers?: boolean; police?: PoliceCall; policeTimeoutMs?: number } = {},
+    private agentOpts: { timeoutMs?: number; maxSteps?: number; fastClearAnswers?: boolean; police?: PoliceCall; policeTimeoutMs?: number; phone?: PhoneCall } = {},
   ) {
     this.rec = new Records(db, realNow);
     const engine = this;
@@ -114,10 +117,79 @@ export class Saathi {
       say: (t, o) => this.say(t, o),
       sayAi: (spec) => this.sayAi(spec),
       setDistressContext: () => { this.context = 'distress'; },
+      ringFamily: () => this.ringFamily(),
     }, realNow);
     this.sync();
     this.restoreActiveCall();
     this.recoverInterruptedCall();
+  }
+
+  /** Set from the server's health check: it holds the calling keys and the numbers. */
+  callsReady = false;
+
+  /** Ring the family, and the others if their numbers are set. The outcome is written on the call cards. */
+  private ringFamily(): boolean {
+    const phone = this.agentOpts.phone;
+    if (!phone || !this.callsReady) return false;
+    const { family } = this.p.contacts;
+    for (const role of ['family', 'guardian', 'helpline'] as const) {
+      void phone(role, this.p.elder.name).catch((): PhoneResult => 'error').then((result) => {
+        if (result === 'not_set') return;
+        const contact = role === 'helpline' ? null : this.p.contacts[role];
+        const name = contact?.name ?? 'the helpline number';
+        if (contact) this.db.update('state', (s) => { s.callCards = s.callCards.map((c) => (c.name === contact.name ? { ...c, result } : c)); });
+        if (result === 'error') {
+          this.rec.alert('urgent', 'A phone call did not go through', `Saathi could not ring ${name}. Please call them yourself.`);
+          if (role === 'family' && this.alertLevel === 'emergency') {
+            this.say(this.kn ? `ಕರೆ ಹೋಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ${family.name} ಅವರಿಗೆ ನೀವೇ ಕರೆ ಮಾಡಿ.` : this.en ? `The call did not go through. Please phone ${family.name}.` : `फ़ोन नहीं लग पाया। ${family.name} को आप फ़ोन कीजिए।`, { priority: true });
+          }
+        } else this.rec.alert('info', `Saathi rang ${name}`, 'The phone service accepted the call. Please check it was answered.');
+        this.emit();
+      });
+    }
+    return true;
+  }
+
+  /**
+   * After the fixed emergency lines she is still talking, so the AI answers. Every word of its reply
+   * needs the guardrails and the second AI's approval; otherwise she hears the fixed reassurance.
+   */
+  private emergencyTalk(heard: string): void {
+    const turn = this.turn;
+    const fixed = () => this.care.reassure(true);
+    const police = this.agentOpts.police;
+    if (!police || !this.aiEnabled()) return fixed();
+    this.thinking = true;
+    const family = this.p.contacts.family.name;
+    const req = this.buildAgentReq(heard, {
+      phrase: { action: 'emergency_talk', facts: { elderName: this.p.elder.addressAs, familyName: family, herWords: heard } },
+    });
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<LlmResponse>((resolve) => {
+      timer = setTimeout(() => { controller.abort(); resolve({ status: 'error' }); }, this.agentOpts.timeoutMs ?? PROACTIVE_TIMEOUT_MS);
+    });
+    const current = () => this.turn === turn && this.alertLevel === 'emergency';
+    const done = () => { this.thinking = false; this.turnOpen = false; this.emit(); };
+    void Promise.race([this.llm!(req, { signal: controller.signal }).catch((): LlmResponse => ({ status: 'error' })), late]).then(async (res) => {
+      clearTimeout(timer);
+      if (!current()) { if (this.turn === turn) this.thinking = false; return; }
+      const reply = res?.status === 'ok' && typeof res.reply === 'string' ? shortReply(stripJunk(res.reply)) : '';
+      const vetted = reply && !wrongScript(reply, this.lang) && !FALSE_COMFORT.test(reply) ? vetReply({ status: 'ok', reply }, this.p) : null;
+      if (!vetted?.allowed) { done(); return fixed(); }
+      const verdict = await askPolice(police, buildPoliceRequest(this.pNow, heard, reply, ['An emergency has already been raised; she is still talking']), this.agentOpts.policeTimeoutMs);
+      if (!current()) { if (this.turn === turn) this.thinking = false; return; }
+      done();
+      this.rec.decision({
+        heard, route: 'deliberate', intent: 'EMERGENCY_TALK', guardrails: [...vetted.checks, this.policeCheck(verdict)],
+        options: ['Speak the AI reply', 'Say the fixed reassurance'], chosen: verdict.verdict === 'approve' ? reply : 'Held back: fixed reassurance',
+      });
+      this.rec.policed(verdict);
+      if (verdict.verdict !== 'approve') return fixed();
+      this.aiLine = { reply };
+      this.say(reply, { priority: true });
+      this.emit();
+    });
   }
 
   /** Restore an unfinished dose call saved before a page refresh. */
@@ -1751,8 +1823,14 @@ export class Saathi {
 
     // Reflex route: distress is acted on at any time, without the wake word.
     if (this.alertLevel === 'emergency') {
-      if (distress) { this.newTurn(); this.rec.transcript('amma', u.text, 'distress'); }
-      this.care.reassure(!!distress);
+      // A new complaint gets the fixed line at once; the AI then answers what she actually said.
+      if (distress) this.care.reassure(true);
+      if (u.text.trim() && !lowConfidence) {
+        this.newTurn();
+        this.context = 'distress';
+        this.rec.transcript('amma', u.text, 'distress');
+        this.emergencyTalk(u.text);
+      } else this.care.reassure(!!distress);
     } else if (distress && (!this.care.phase || (distress.severity === 'severe' && !lowConfidence))) {
       this.newTurn();
       this.rec.transcript('amma', u.text, 'distress');

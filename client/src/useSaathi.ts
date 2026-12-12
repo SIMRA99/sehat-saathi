@@ -4,6 +4,7 @@ import { AGENT_TIMEOUT_MS, type LlmCall, type LlmResponse } from './logic/delibe
 import { Saathi } from './logic/engine';
 import { forgetStoredPhotos } from './logic/photoApi';
 import type { PoliceCall, PoliceResponse } from './logic/police';
+import type { PhoneCall, PhoneResult } from './logic/phone';
 import { Db } from './store/db';
 import { blankTables, demoTables } from './store/seed';
 import { ListeningLoop } from './voice/listeningLoop';
@@ -37,11 +38,19 @@ const policeAi: PoliceCall = async (request, opts) => {
   return res.ok ? ((await res.json()) as PoliceResponse) : { status: 'error' };
 };
 
+/** Asks the server to ring someone. It holds the numbers; only the role and her name are sent. */
+const phone: PhoneCall = async (role, name) => {
+  const res = await fetch('/api/call', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role, name }),
+  });
+  return res.ok ? ((await res.json()) as { status: PhoneResult }).status : 'error';
+};
+
 function create(onChange: () => void) {
   // A first visit starts with nothing registered; the demo loads the sample data on request.
   const db = new Db(window.localStorage, blankTables);
   const speaker = new Speaker({ onSpoken: (chars) => meter.record({ spokenChars: chars }) });
-  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi, { police: policeAi });
+  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi, { police: policeAi, phone });
   const loop = new ListeningLoop(speaker, saathi, onChange);
   return { db, speaker, saathi, loop };
 }
@@ -65,10 +74,12 @@ export function useSaathi() {
         tts?: 'sarvam' | 'browser';
         ttsEngine?: 'sarvam' | 'browser';
         rates?: Rates | null;
+        calls?: boolean;
       }>)
       .then((h) => {
         app.saathi.aiStatus = h.llm;
         setRates(h.rates ?? null);
+        app.saathi.callsReady = h.calls === true;
         app.saathi.aiProvider = h.llmProvider ?? null;
         app.speaker.setServerTts(h.ttsEngine === 'sarvam' || h.tts === 'sarvam');
         // Sarvam or local Whisper if available; otherwise the browser's own speech recognition.

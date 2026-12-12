@@ -3087,3 +3087,54 @@ details.fold[open] > summary h2::before { transform: rotate(90deg); }
 .photo-history .approval-body {
   margin-top: var(--space-3);
 }
+
+/* ---------- calmer layout: fewer things competing for the eye ---------- */
+.agent-center { gap: var(--space-4); }
+
+/* Photos are an extra, so they stay quiet and share one row. */
+.agent .photo-choices { flex-wrap: nowrap; gap: var(--space-2); }
+.agent .photo-ask {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line, #e7dcc4);
+  background: #fff;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+/* A button that cannot be used is not shown. */
+.agent .action-secondary:disabled { display: none; }
+
+@media (max-width: 600px) {
+  /* The menu already has the dashboard, with the same badge. */
+  .agent-top .family-nav-btn { display: none; }
+  .agent-top { flex-wrap: nowrap; }
+}
+
+/* Emergency: the number to ring first, everything else small. */
+.agent.level-emergency .orb { width: 120px; }
+.agent.level-emergency .caption { font-size: 1.35rem; line-height: 1.45; }
+.agent.level-emergency .said { display: none; }
+.dial { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); width: 100%; }
+.dial a { justify-content: center; text-align: center; }
+.dial a:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+
+details.call-card { padding-block: var(--space-2); margin-block: var(--space-2); }
+.call-card summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  cursor: pointer;
+}
+.call-card summary .muted { margin-left: auto; font-size: 0.85rem; }
+
+.today-hero, .card { box-shadow: 0 1px 2px rgba(27, 20, 15, 0.05), 0 8px 24px rgba(27, 20, 15, 0.05); }
+.section-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; max-width: 100%; }
+.section-chips button { flex: none; }
+
+/* Long saved values must not widen the page on a phone. */
+.card input, .card select, .card textarea { max-width: 100%; min-width: 0; }
+.card, .card fieldset { min-width: 0; }
+/* A table ignores width: 1px, so its hidden copy for screen readers is clipped by the chart. */
+.chart { position: relative; overflow: hidden; }

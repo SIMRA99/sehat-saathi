@@ -18,7 +18,7 @@ const LABEL: Record<OrbState, string> = {
   speaking: 'Speaking',
   thinking: 'Thinking…',
   ringing: 'Medicine time',
-  emergency: 'Help is coming',
+  emergency: 'Emergency',
 };
 
 /** The parts of Saathi's brain, lit by the decision it made last. */

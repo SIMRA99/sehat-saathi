@@ -149,7 +149,7 @@ export interface ImageRecord {
   /** a possible earlier record the family has not yet said yes or no to */
   maybeSameAs?: string;
 }
-export interface CallCard { id: string; ts: number; name: string; relation: string; phone: string; script: string }
+export interface CallCard { id: string; ts: number; name: string; relation: string; phone: string; script: string; result?: 'ok' | 'error' | 'already_calling' }
 
 /** What the family can tell Saathi to do about a dose it would not decide on alone. */
 export type ConsultChoice = 'take_now' | 'skip' | 'will_call';
