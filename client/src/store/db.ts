@@ -70,6 +70,21 @@ export class Db {
     this.listeners.forEach((fn) => fn());
   }
 
+  /** Every table's current data and when it was last written: what is saved to the cloud. */
+  snapshot(): { [K in TableName]: { ts: number; data: Tables[K] } } {
+    const out = {} as Record<string, { ts: number; data: unknown }>;
+    for (const [table, versions] of this.cache) { const v = versions.at(-1)!; out[table] = { ts: v.ts, data: structuredClone(v.data) }; }
+    return out as { [K in TableName]: { ts: number; data: Tables[K] } };
+  }
+
+  /** A table from the cloud copy, keeping the time it was written there. The previous version is kept as usual. */
+  importTable<K extends TableName>(table: K, data: Tables[K], ts: number): void {
+    const old = this.history(table) ?? [];
+    const next = { version: (old.at(-1)?.version ?? 0) + 1, ts, by: 'family' as Actor, data: structuredClone(data) };
+    this.persist(table, [...old.slice(-(KEEP_ONE.includes(table) ? 1 : KEEP_OLD)), next]);
+    this.listeners.forEach((fn) => fn());
+  }
+
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);

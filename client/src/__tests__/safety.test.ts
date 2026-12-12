@@ -72,15 +72,20 @@ describe('feeling unwell (acceptance checklist)', () => {
     expect(t.saathi.call).toBeNull();
     const cards = t.db.get('state').callCards;
     expect(cards.map((c) => c.phone)).toEqual(['+91 90000 00001', '+91 90000 00002', '112']);
-    expect(cards[2].script).toMatch(/This is an automated call for Amma, 72, at .*Lucknow.*chest pain.*Allergies: penicillin.*Medicines today.*Family contact/);
+    expect(cards[2].script).toMatch(/automated emergency message from Saathi for Amma, 72, at .*Lucknow.*chest pain.*Allergies: penicillin.*Regular medicines.*Medicines today.*Last 3 days.*Family contact/);
+    const report = t.db.get('state').emergencyReport;
+    expect(report?.description).toBe(cards[2].script);
+    expect(report?.symptoms).toEqual(['chest pain']);
     expect(t.said()).not.toContain('Baith jaiye');
-    expect(t.spoken.at(-1)).toBe('मैं यहीं हूँ, अम्मा। 108 या 112 पर फ़ोन कीजिए।');
+    expect(t.spoken.at(-1)).toBe('मैं यहीं हूँ, आपकी बात सुन रही हूँ।');
+    expect(t.said()).not.toMatch(/108|112/);
     t.saathi.advance(60);
     expect(t.saathi.call).toBeNull();
     t.saathi.end();
     expect(t.saathi.alertLevel).toBe('emergency');
     t.saathi.resolveEmergency();
     expect(t.saathi.alertLevel).toBe('calm');
+    expect(t.db.get('state').emergencyReport).toBeUndefined();
   });
 
   it('escalates Devanagari distress to emergency with no remedies', () => {

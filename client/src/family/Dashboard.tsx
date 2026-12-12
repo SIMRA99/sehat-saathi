@@ -14,6 +14,7 @@ import Setup from './Setup';
 import { Section, useToast, WhatsAppButton } from './shared';
 import Transcripts from './Transcripts';
 import WeeklySummary from './WeeklySummary';
+import CloudSave from './CloudSave';
 
 const CHIPS = [
   ['observations', 'Today'],
@@ -108,6 +109,7 @@ export default function Dashboard({ app }: { app: App }) {
       <DecisionLog app={app} />
       <Learned app={app} />
       <Setup app={app} />
+      <CloudSave app={app} />
       {toast}
     </>
   );

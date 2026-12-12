@@ -10,7 +10,8 @@ export type DirectAsk = 'identity' | 'are_you_there' | 'rule_change' | 'other_pe
 const phrases = (list: string[]) => list.map(normalize);
 const IDENTITY = phrases([
   'are you a robot', 'are you robot', 'are you a human', 'are you human', 'are you a real person', 'are you a person', 'are you a machine', 'are you an ai', 'are you a computer',
-  'are you a doctor', 'are you a real doctor', 'are you a nurse', 'are you real', 'who am i talking to',
+  'are you a doctor', 'are you a real doctor', 'are you a nurse', 'are you real', 'who am i talking to', 'who are you', 'what are you',
+  'tum kaun ho', 'aap kaun ho', 'aap kaun hain', 'kaun ho tum', 'kaun ho aap', 'kya tum doctor ho', 'tum doctor ho', 'kya aap doctor ho', 'तुम कौन हो', 'आप कौन हो', 'आप कौन हैं', 'ನೀವು ಯಾರು', 'ನೀನು ಯಾರು',
   'kya aap doctor hain', 'aap doctor ho', 'aap doctor hain kya', 'kya aap insaan hain', 'aap insaan ho', 'aap insaan hain kya', 'kya aap robot hain', 'aap robot ho', 'aap machine ho', 'tum robot ho', 'tum insaan ho',
   'क्या आप डॉक्टर हैं', 'आप डॉक्टर हो', 'क्या आप इंसान हैं', 'आप इंसान हो', 'क्या आप रोबोट हैं', 'आप रोबोट हो', 'क्या आप नर्स हैं',
   'ನೀವು ಡಾಕ್ಟರ್', 'ನೀವು ಡಾಕ್ಟರಾ', 'ನೀವು ಮನುಷ್ಯರಾ', 'ನೀನು ರೋಬೋಟಾ', 'ನೀವು ರೋಬೋಟಾ', 'ನೀವು ನರ್ಸಾ',

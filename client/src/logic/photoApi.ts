@@ -1,6 +1,7 @@
 /** The browser's calls to /api/photos, the per-browser owner token and the consent flag. */
 import { parseImageAnalysis, type ImageAnalysis, type ImageKind, type KnownImage } from '../../../server/photoShape';
-import type { ImageRecord } from '../store/types';
+import { demoPhotoUrl } from '../store/seed';
+import type { ImageRecord, ProtectedItem } from '../store/types';
 import { addPhoto, recordsForAnalysis, type PhotoOutcome } from './photoMemory';
 import type { Records } from './records';
 
@@ -73,7 +74,9 @@ export async function analysePhoto(blobId: string, dataUrl: string, records: Kno
 }
 
 export async function fetchPhoto(blobId: string): Promise<Blob | null> {
+  const sample = demoPhotoUrl(blobId);
   try {
+    if (sample) { const res = await fetch(sample); return res.ok ? await res.blob() : null; }
     const res = await fetch(`/api/photos/${encodeURIComponent(blobId)}`, { headers: headers() });
     return res.ok ? await res.blob() : null;
   } catch {
@@ -83,6 +86,8 @@ export async function fetchPhoto(blobId: string): Promise<Blob | null> {
 
 /** True once the picture is no longer in storage. */
 export async function deleteStoredPhoto(blobId: string): Promise<boolean> {
+  // The demo's sample photos are part of the app, not this browser's storage: only the note is removed.
+  if (demoPhotoUrl(blobId)) return true;
   try {
     const res = await fetch(`/api/photos/${encodeURIComponent(blobId)}`, { method: 'DELETE', headers: headers() });
     return res.ok || res.status === 404;
@@ -106,7 +111,9 @@ export interface ImagePrep {
 }
 
 /** Store one chosen photo, have it read if there is an AI, and remember the note. */
-export async function processPhoto(rec: Records, file: File, status: PhotoStatus, prep: ImagePrep): Promise<{ outcome: PhotoOutcome | 'failed'; kind: ImageKind; record?: ImageRecord }> {
+export async function processPhoto(
+  rec: Records, file: File, status: PhotoStatus, prep: ImagePrep, opts: { medicineId?: string; p?: ProtectedItem } = {},
+): Promise<{ outcome: PhotoOutcome | 'failed'; kind: ImageKind; record?: ImageRecord }> {
   const failed = { outcome: 'failed' as const, kind: 'other' as const };
   let original: Blob;
   let preview: string;
@@ -119,6 +126,6 @@ export async function processPhoto(rec: Records, file: File, status: PhotoStatus
   const blobId = await uploadPhoto(original);
   if (!blobId) return failed;
   const analysis = status.ai === 'on' ? await analysePhoto(blobId, preview, recordsForAnalysis(rec.db.get('image'))) : null;
-  const { record, outcome } = addPhoto(rec, { blobId, analysis });
+  const { record, outcome } = addPhoto(rec, { blobId, analysis, medicineId: opts.medicineId }, opts.p);
   return { outcome, kind: record.kind, record };
 }

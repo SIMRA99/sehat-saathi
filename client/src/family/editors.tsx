@@ -151,8 +151,20 @@ export function PeopleFields({ draft, edit, showErrors }: Omit<Props, 'app'>) {
       <datalist id="relations">{RELATIONS.map((r) => <option key={r} value={r} />)}</datalist>
       {person('family', 'Main trusted person (required)', 'Family member, neighbour or caregiver. Gets the daily update, refill alerts, missed or forgotten doses and emergencies, and answers whenever Saathi is not sure what to do.')}
       {person('guardian', 'Someone nearby (optional)', 'Called if the main person does not respond in 10 minutes, and in an emergency.')}
-      <fieldset><legend>Emergency number</legend>
-        <Text label="Number" value={draft.contacts.emergency.phone} onChange={(v) => edit((d) => { d.contacts.emergency.phone = v; })} />
+      <fieldset><legend>In an emergency</legend>
+        <p className="muted">
+          Saathi phones the main trusted person (and the nearby person, if set) straight away. It does not ask them to make the call.
+          Then it stays with them and listens.
+        </p>
+        <Check
+          label="Also contact emergency services: ring the emergency helpline number set up for Saathi (for example a hospital or ambulance desk)."
+          checked={!!draft.settings.callEmergencyServices}
+          onChange={(v) => edit((d) => { d.settings.callEmergencyServices = v; })}
+        />
+        <p className="muted small">
+          Saathi cannot dial 108 or 112 itself. If it cannot place a call (calling not set up, or the call fails), it sends their details to the family straight away instead. Saathi never asks them to make the call themselves, and keeps listening to them afterwards.
+        </p>
+        <Text label="Emergency number shown on the call cards" value={draft.contacts.emergency.phone} onChange={(v) => edit((d) => { d.contacts.emergency.phone = v; })} />
       </fieldset>
     </>
   );

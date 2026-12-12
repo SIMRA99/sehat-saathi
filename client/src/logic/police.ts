@@ -22,6 +22,8 @@ export interface PoliceRequest {
   allowedFoods: string[];
   combinations: Array<{ a: string; b: string; note: string }>;
   comfortSteps: string[];
+  /** Things the app's own code did and knows are true ("Saathi has phoned Rahul"), so repeating them is not made up. */
+  verifiedFacts?: string[];
 }
 export interface PoliceResponse { status: 'ok' | 'key_not_set' | 'error'; verdict?: PoliceVerdict; reason?: string }
 export type PoliceCall = (request: PoliceRequest, opts?: { signal?: AbortSignal }) => Promise<PoliceResponse>;

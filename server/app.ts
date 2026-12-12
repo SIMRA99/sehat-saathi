@@ -1,4 +1,6 @@
 import { readRates } from './rates';
+import type { Queryable } from './database';
+import { PgVaultStore, registerVault, type VaultStore } from './vault';
 import express from 'express';
 import path from 'node:path';
 import { callAgentLlm, callPhotoLlm, readConfig, sanitizeAgentRequest, sanitizePhotoRequest } from './llm';
@@ -26,6 +28,10 @@ export interface CreateAppOptions {
   /** tests only: the socket and timings of the realtime STT relay */
   webSocketImpl?: UpstreamCtor;
   streamLimits?: Partial<StreamLimits>;
+  /** Postgres (from DATABASE_URL, made in index.ts): family copies and photo originals are kept there */
+  db?: Queryable | null;
+  /** tests only: a stand-in for the database's family copies */
+  vaultStore?: VaultStore | null;
 }
 
 export function createApp(opts: CreateAppOptions = {}) {
@@ -92,6 +98,7 @@ export function createApp(opts: CreateAppOptions = {}) {
       rates: readRates(env),
       calls: calls.available,
       callProvider: calls.provider,
+      cloud: vault.available,
     });
   });
 
@@ -143,7 +150,8 @@ export function createApp(opts: CreateAppOptions = {}) {
     res.json(reply ? { status: 'ok', ...reply } : { status: 'error' });
   });
 
-  registerPhotoRoutes(app, { env, llm, fetchImpl, now, aiCap: photoCap });
+  registerPhotoRoutes(app, { env, llm, fetchImpl, now, aiCap: photoCap, db: opts.db ?? null });
+  const vault = registerVault(app, { store: opts.vaultStore ?? (opts.db ? new PgVaultStore(opts.db) : null), env, now });
   registerPolice(app, { env, fetchImpl, now });
   const calls = registerCalls(app, { env, fetchImpl, now });
 

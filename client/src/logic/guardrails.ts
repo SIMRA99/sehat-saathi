@@ -137,8 +137,15 @@ export function checkReply(reply: string, plan: ComfortEntry[], elder: Elder, co
     const terms = SYNONYMS[key] ?? [key];
     return terms.map(normalize).some((t) => matchTerm(replyNorm, t));
   });
+  // Saying a medicine's name as the family entered it ("Amlodipine 5 mg") is not a dose amount;
+  // any other number of mg, or a strength she was not prescribed, still is.
+  const strengths = medicineNames.flatMap((n) => normalize(n).match(/\b\d+(?:\.\d+)? ?(?:mg|ml|mcg)\b/g) ?? []);
+  const doseText = [...[...names].sort((a, b) => b.length - a.length), ...strengths].reduce(
+    (s, k) => (k ? ` ${s} `.split(` ${k} `).join(' ').trim() : s),
+    replyNorm,
+  );
   return [
-    checkDoseWords(reply),
+    checkDoseWords(doseText),
     checkMedicalAdvice(reply),
     checkAvoid(reply, elder),
     unlisted ? fail('Only comfort-plan suggestions', `"${unlisted}"`) : pass('Only comfort-plan suggestions'),

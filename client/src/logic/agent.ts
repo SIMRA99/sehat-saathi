@@ -20,6 +20,7 @@ export type StagedAction =
   | { type: 'dose_statement'; doseId: string; kind: 'not_taken' | 'forgot' | 'unsure' }
   | { type: 'stock_count'; medicineId: string; count: number }
   | { type: 'routine'; anchor: Anchor; time: string }
+  | { type: 'fact'; topic: string; fact: string }
   | { type: 'med_name'; medicineId: string; name: string; explicit: boolean }
   | { type: 'belief_check'; key: string; confirmed: boolean }
   | { type: 'reminder_shift'; medicineId: string; slot: string; toTime: string; reason: string }
@@ -500,6 +501,18 @@ function execTool(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolO
         : (kind === 'symptom' || kind === 'adherence' ? 0.6 : 0.4);
       session.staged.push({ type: 'observation', kind, summary, salience });
       return { ok: true, result: { ok: true, recorded: kind, summary } };
+    }
+
+    case 'remember_fact': {
+      const topic = strArg(tc.args, 'topic', 40);
+      const fact = strArg(tc.args, 'fact', 200);
+      if (!topic || !fact) return { ok: false, detail: 'Invalid fact topic or text', checks: [] };
+      const factChecks = [checkDoseWords(fact), checkMedicalAdvice(fact)];
+      session.checks.push(...factChecks);
+      const failed = factChecks.find((c) => !c.passed);
+      if (failed) return { ok: false, detail: failed.detail ?? 'Fact blocked by guardrails', checks: factChecks };
+      session.staged.push({ type: 'fact', topic, fact });
+      return { ok: true, result: { ok: true, remembered: topic } };
     }
 
     case 'schedule_checkin': {

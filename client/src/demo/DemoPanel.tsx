@@ -30,13 +30,16 @@ export default function DemoPanel({ app, open, onOpenChange }: { app: App; open:
   const scenes: Array<{ title: string; hint: string; run(): void; disabled?: boolean }> = [
     { title: 'Dose call', hint: 'Saathi rings for the next medicine. Tap Answer, then say or type “haan, le li”.', run: trigger, disabled: !!saathi.call || !activeTarget },
     { title: 'Dizziness', hint: '“Chakkar aa raha hai” starts the comfort steps the family approved.', run: () => say(app, 'Chakkar aa raha hai') },
-    { title: 'Emergency', hint: '“Seene mein dard” uses fixed scripts only, no AI, and alerts family (simulated calls).', run: () => say(app, 'Seene mein dard ho raha hai') },
+    { title: 'Emergency', hint: '“Seene mein dard” raises the alarm with fixed lines, no AI, and rings the family when calling is set up.', run: () => say(app, 'Seene mein dard ho raha hai') },
     { title: 'Routine shift', hint: 'Breakfast an hour late today: reminders follow the routine, or ask the family.', run: () => { const t = hhmm(now + 60 * 60_000); saathi.logRoutine('breakfast', t, `Demo: aaj nashta ${t} baje`); setResult(`Breakfast logged at ${t}.`); } },
     { title: 'Family decision', hint: 'A food question Saathi won’t answer itself: it goes to the family dashboard.', run: () => say(app, male ? 'Kya main aam kha sakta hoon?' : 'Kya main aam kha sakti hoon?') },
   ];
   const reset = () => {
     if (!window.confirm('Clear all data and go back to the welcome page?')) return;
     app.loop.dispose();
+    // Stop saving first, so the empty records are never sent over the family's online copy.
+    app.cloud.dispose();
+    void app.cloud.turnOff(false);
     db.reset();
     window.location.hash = '';
     window.location.reload();
@@ -89,6 +92,14 @@ export default function DemoPanel({ app, open, onOpenChange }: { app: App; open:
             <button onClick={() => { const changes = saathi.runConsolidation(); setResult(changes.length ? `${changes.length} belief(s) changed.` : 'No beliefs changed.'); }}>Run nightly consolidation</button>
             <span role="status" className="muted">{result}</span>
           </div>
+          <h3>Pull the plug</h3>
+          <label className="row">
+            <input type="checkbox" checked={app.aiOff} onChange={(e) => app.unplugAi(e.target.checked)} />
+            <span>Unplug the AI (as if the AI service were down)</span>
+          </label>
+          <p className="muted">{app.aiOff
+            ? 'AI is off. Dose calls, distress, emergencies and family questions still work on rules and fixed lines.'
+            : 'Turn this on mid-demo: Saathi should keep working without the AI.'}</p>
           <h3>Safety rules</h3>
           <div className="row">
             <button onClick={() => saathi.suggest('Haldi wala doodh pijiye.')}>Try a non-plan remedy</button>

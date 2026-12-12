@@ -1,6 +1,6 @@
 import AddPhoto, { usePhotoStatus } from '../elder/AddPhoto';
 import { deleteStoredPhoto } from '../logic/photoApi';
-import { imageItems, KIND_LABEL, removeImages } from '../logic/photoMemory';
+import { imageItems, KIND_LABEL, linkToMedicine, removeImages } from '../logic/photoMemory';
 import { clockText, dateKey } from '../logic/time';
 import type { ImageRecord } from '../store/types';
 import type { App } from '../useSaathi';
@@ -65,6 +65,13 @@ export default function PhotoMemory({ app }: { app: App }) {
                 <StoredPhoto blobId={current.blobId} className="photo-thumb-sm" alt={`${KIND_LABEL[current.kind]} photo`} link />
                 <Note record={current} />
               </div>
+              <label className="proof-for">
+                Proof for{' '}
+                <select value={current.medicineId ?? ''} onChange={(e) => { linkToMedicine(app.db, current.id, e.target.value || undefined); showToast(e.target.value ? `Linked to ${app.saathi.medName(e.target.value)}` : 'Unlinked'); }}>
+                  <option value="">no medicine</option>
+                  {app.saathi.p.medicines.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </label>
               <button type="button" onClick={() => remove(versions, versions.length > 1 ? `this item and all ${versions.length} versions` : 'this photo')}>Delete</button>
               {older.length > 0 && (
                 <details className="photo-history">

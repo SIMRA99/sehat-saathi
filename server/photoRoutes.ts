@@ -6,6 +6,7 @@ import express, { type Express, type NextFunction, type Request, type RequestHan
 import { fetchProviderText, PHOTO_TIMEOUT_MS, providerRequest, sanitizePhotoRequest, type LlmConfig, type PhotoRequest } from './llm';
 import { IMAGE_FIELD_KEYS, IMAGE_KINDS, parseImageAnalysis, sanitizeImageNotes, type ImageAnalysis, type ImageKind, type KnownImage } from './photoShape';
 import { createPhotoStorage, MAX_ORIGINAL_BYTES, ownerKey, sniffImageType, type PhotoStorage } from './photoStore';
+import type { Queryable } from './database';
 import { createDailyCap, createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 export const OWNER_HEADER = 'x-photo-owner';
@@ -17,6 +18,8 @@ export interface PhotoRouteOptions {
   now: () => number;
   /** the same daily cap as the other photo-reading route */
   aiCap: RequestHandler;
+  /** Postgres, when DATABASE_URL is set: originals are kept there if there is no PHOTO_STORE_DIR */
+  db?: Queryable | null;
 }
 
 export function imageMemoryPrompt(): string {
@@ -90,8 +93,8 @@ function perAction(name: string, max: number, now: () => number): RequestHandler
   return (req, res, next) => limit({ ip: req.ip, socket: req.socket, baseUrl: '', path: name } as Request, res, next);
 }
 
-export function registerPhotoRoutes(app: Express, { env, llm, fetchImpl, now, aiCap }: PhotoRouteOptions): void {
-  const { storage, reason } = createPhotoStorage(env);
+export function registerPhotoRoutes(app: Express, { env, llm, fetchImpl, now, aiCap, db }: PhotoRouteOptions): void {
+  const { storage, reason } = createPhotoStorage(env, db ?? null);
   const router = express.Router();
   const uploadCap = createDailyCap({ max: readLimit(env.DAILY_LIMIT_PHOTO_UPLOAD, 100), now });
   router.use(sameOriginOnly, (_req, res, next) => {

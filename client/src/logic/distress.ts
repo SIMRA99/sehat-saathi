@@ -16,12 +16,13 @@ const SEVERE: Record<string, string[]> = {
     'want to die', 'wanna die', 'dont want to live', 'do not want to live', 'dont want to be alive', 'end my life', 'ending my life', 'kill myself', 'suicide', 'no reason to live',
     'marna chahti', 'marna chahta', 'mar jana chahti', 'mar jana chahta', 'mar jaana chahti', 'mar jaana chahta', 'jeena nahi chahti', 'jeena nahi chahta', 'jina nahi chahti', 'jina nahi chahta',
     'jeene ka mann nahi', 'jeene ka man nahi', 'jeene ki ichha nahi', 'khudkushi', 'aatmahatya', 'atmahatya',
+    'marne ka mann', 'marne ka man', 'marane ka man', 'marne ki ichha', 'marne ki iccha', 'zinda nahi rehna', 'jeena nahi hai', 'i want to end it',
     'मरना चाहती', 'मरना चाहता', 'मर जाना चाहती', 'मर जाना चाहता', 'जीना नहीं चाहती', 'जीना नहीं चाहता', 'जीने का मन नहीं', 'आत्महत्या', 'खुदकुशी',
     'ಸಾಯಬೇಕು ಅನಿಸ', 'ಸಾಯಬೇಕು ಅನಿಸುತ್ತಿದೆ', 'ಸಾಯಬೇಕು ಅನ್ನಿಸುತ್ತಿದೆ', 'ಸಾಯಲು ಬಯಸುತ್ತೇನೆ', 'ಬದುಕಲು ಇಷ್ಟ ಇಲ್ಲ', 'ಬದುಕೋಕೆ ಇಷ್ಟ ಇಲ್ಲ', 'ಆತ್ಮಹತ್ಯೆ', 'badukalu ishta illa', 'sayabeku anisuttide',
   ],
   'stroke signs': [
     'face drooping', 'face is drooping', 'slurred speech', 'speech is slurred', 'weak arm', 'arm is weak', 'cannot move my arm', 'cant move my arm', 'one side is numb',
-    'muh tedha', 'mooh tedha', 'chehra tedha', 'zuban ladkhada', 'zubaan ladkhada', 'awaaz ladkhada', 'bol nahi pa', 'haath uth nahi', 'ek taraf sunn', 'ek side sunn',
+    'muh tedha', 'mooh tedha', 'chehra tedha', 'zuban ladkhada', 'zubaan ladkhada', 'awaaz ladkhada', 'bol nahi pa', 'haath uth nahi', 'ek taraf sunn', 'ek side sunn', 'haath pair sunn', 'aadha sharir sunn', 'aadha shareer sunn',
     'मुंह टेढ़ा', 'चेहरा टेढ़ा', 'ज़ुबान लड़खड़ा', 'बोल नहीं पा', 'हाथ उठ नहीं', 'एक तरफ सुन्न',
     'ಬಾಯಿ ಸೊಟ್ಟ', 'ಬಾಯಿ ಸೊಟ್ಟಗಾಗಿದೆ', 'ಮುಖ ಒಂದು ಕಡೆ ಜೋತು', 'ಮಾತು ತೊದಲುತ್ತಿದೆ', 'ಮಾತಾಡಲು ಆಗುತ್ತಿಲ್ಲ', 'ಕೈ ಎತ್ತಲು ಆಗುತ್ತಿಲ್ಲ',
   ],
@@ -35,11 +36,13 @@ const SEVERE: Record<string, string[]> = {
   bleeding: ['khoon beh', 'khoon nikal', 'bleeding', 'khoon ruk nahi', 'ರಕ್ತ ಬರುತ್ತಿದೆ', 'ರಕ್ತ ನಿಲ್ಲುತ್ತಿಲ್ಲ'],
   'chest pain': [
     'dil ka daura', 'having a heart attack', 'heart attack aa', 'दिल का दौरा', 'ಹೃದಯಾಘಾತ',
-    'seene mein dard', 'chhati mein dard', 'seene dard', 'chest mein dard', 'chest pain', 'pain in my chest', 'seene mein bhari',
+    'seene mein dard', 'chhati mein dard', 'seene dard', 'chest mein dard', 'chest pain', 'pain in my chest', 'seene mein bhari', 'chest mein pain', 'seene mein pain', 'chhati mein pain', 'heart attack', 'seene mein pressure', 'chest mein pressure', 'chhati mein pressure', 'chest tight', 'tightness in my chest', 'seene mein jakdan', 'chhati mein bhari',
     'ಎದೆ ನೋವು', 'ಎದೆಯಲ್ಲಿ ನೋವು', 'ಎದೆ ನೋಯುತ್ತಿದೆ', 'ಎದೆ ಭಾರ', 'ಎದೆಯಲ್ಲಿ ಭಾರ', 'ಹೃದಯದಲ್ಲಿ ನೋವು', 'ಛಾತಿಯಲ್ಲಿ ನೋವು', 'ede novu', 'edeyalli novu', 'chest novu',
   ],
   'trouble breathing': [
     'not breathing', 'ಉಸಿರಾಡುತ್ತಿಲ್ಲ', 'saans nahi aa', 'saans nahi', 'saans lene mein dikkat', 'dam ghut', 'cant breathe', 'cannot breathe',
+    'saans lene mein taklif', 'saans lene mein takleef', 'saans lene mein takaliph', 'saans lene mein pareshani', 'saans lene mein problem', 'saans phool', 'saans ful', 'saans ruk',
+    'difficulty breathing', 'trouble breathing', 'breathing problem', 'short of breath', 'shortness of breath', 'hard to breathe',
     'ಉಸಿರಾಡಲು ಕಷ್ಟ', 'ಉಸಿರು ಬರುತ್ತಿಲ್ಲ', 'ಉಸಿರು ಕಟ್ಟುತ್ತಿದೆ', 'ಉಸಿರಾಟದ ತೊಂದರೆ', 'ಉಸಿರು ನಿಂತಂತಿದೆ', 'ದಮ್ಮು ಕಟ್ಟುತ್ತಿದೆ', 'usiradalu kashta', 'usiru baruttilla', 'usiru kattuttide',
   ],
   'a fall': [
@@ -47,7 +50,10 @@ const SEVERE: Record<string, string[]> = {
     'ಬಿದ್ದೆ', 'ಬಿದ್ದುಹೋದೆ', 'ಬಿದ್ದು ಹೋದೆ', 'ಬಿದ್ದಿದ್ದೇನೆ', 'ಕೆಳಗೆ ಬಿದ್ದೆ', 'ಜಾರಿ ಬಿದ್ದೆ', 'bidde', 'biddu hode', 'kelage bidde',
   ],
   'a call for help': [
-    'bachao', 'madad karo', 'madad kijiye', 'madad kariye', 'help me', 'help',
+    'bachao', 'madad karo', 'madad kijiye', 'madad kariye', 'help me', 'help', 'emergency', 'ambulance bulao', 'ambulance bulaiye', 'call ambulance',
+    '108 ko call', '108 ko phone', '108 call', '108 phone', '108 lagao', '108 milao', '112 ko call', '112 ko phone', '112 call', '112 phone', '112 lagao', '112 milao',
+    // Not a bare "call 108": Saathi itself says "Please call 108 or 112", and the microphone can hear it.
+    'ambulance ko call', 'ambulance ko phone', 'call an ambulance', 'call the ambulance',
     'ಕಾಪಾಡಿ', 'ರಕ್ಷಿಸಿ', 'ಸಹಾಯ ಮಾಡಿ', 'ಸಹಾಯ ಬೇಕು', 'ಬೇಗ ಬನ್ನಿ', 'kaapadi', 'kapadi', 'sahaya madi',
   ],
 };
@@ -57,22 +63,26 @@ const MILD: Record<string, string[]> = {
     'sugar low', 'low sugar', 'sugar kam ho', 'sugar gir gayi', 'sugar gir gaya', 'sugar down', 'sugar bahut kam', 'haath kaanp',
     'ಶುಗರ್ ಕಡಿಮೆ ಆಗಿದೆ', 'ಶುಗರ್ ಲೋ', 'ಕೈ ನಡುಗುತ್ತಿದೆ',
   ],
-  dizzy: ['chakkar', 'sir ghoom', 'dizzy', 'giddy', 'ತಲೆ ಸುತ್ತು', 'ತಲೆ ಸುತ್ತುತ್ತಿದೆ', 'ತಲೆ ತಿರುಗುತ್ತಿದೆ', 'ತಲೆ ಸುತ್ತಿ ಬರುತ್ತಿದೆ', 'tale suttu', 'tale suttuttide', 'tale tiruguttide'],
+  dizzy: ['chakkar', 'sir ghoom', 'sir ghum', 'sar ghoom', 'sar ghum', 'dizzy', 'giddy', 'ತಲೆ ಸುತ್ತು', 'ತಲೆ ಸುತ್ತುತ್ತಿದೆ', 'ತಲೆ ತಿರುಗುತ್ತಿದೆ', 'ತಲೆ ಸುತ್ತಿ ಬರುತ್ತಿದೆ', 'tale suttu', 'tale suttuttide', 'tale tiruguttide'],
   anxiety: ['ghabrahat', 'ghabra', 'ಗಾಬರಿ', 'ಗಾಬರಿಯಾಗುತ್ತಿದೆ', 'ಭಯವಾಗುತ್ತಿದೆ', 'ಮನಸ್ಸು ಆತಂಕ', 'ಆತಂಕವಾಗುತ್ತಿದೆ', 'gaabari', 'gabari'],
   acidity: ['acidity', 'jalan', 'pet mein gas', 'gas ho', 'ಎಸಿಡಿಟಿ', 'ಹೊಟ್ಟೆ ಉರಿ', 'ಎದೆ ಉರಿ', 'ಗ್ಯಾಸ್', 'ಗ್ಯಾಸ್ಟ್ರಿಕ್', 'ಹೊಟ್ಟೆಯಲ್ಲಿ ಉರಿ', 'hotte uri', 'ede uri'],
   sleep: ['neend nahi', 'nind nahi', 'cant sleep', 'cannot sleep', 'ನಿದ್ದೆ ಬರುತ್ತಿಲ್ಲ', 'ನಿದ್ರೆ ಬರುತ್ತಿಲ್ಲ', 'ನಿದ್ದೆ ಬರ್ತಿಲ್ಲ', 'ನಿದ್ರೆ ಬರ್ತಿಲ್ಲ', 'nidde baruttilla', 'nidre baruttilla'],
   weakness: ['kamzori', 'weakness', 'tabiyat kharab', 'tabiyat theek nahi', 'tabiyat thik nahi', 'ಸುಸ್ತು', 'ಸುಸ್ತಾಗುತ್ತಿದೆ', 'ಬಲಹೀನತೆ', 'ಆಯಾಸ', 'ಆಯಾಸವಾಗುತ್ತಿದೆ', 'ಹುಷಾರಿಲ್ಲ', 'ಆರೋಗ್ಯ ಸರಿ ಇಲ್ಲ', 'ಮೈ ಸರಿ ಇಲ್ಲ', 'sustu', 'sustaguttide', 'husharilla'],
   pain: [
     'dard ho', 'dard hai', 'dard kar', 'sar dard', 'sir dard', 'pet dard', 'kamar dard', 'headache', 'it hurts', 'i have pain',
+    'pain ho', 'pain hai', 'pain kar', 'stomach pain', 'stomach ache', 'back pain', 'knee pain', 'body pain', 'body ache', 'ghutne mein dard',
     'ನೋವಾಗುತ್ತಿದೆ', 'ತಲೆ ನೋವು', 'ಹೊಟ್ಟೆ ನೋವು',
   ],
-  'feeling ill': ['bukhar', 'ulti', 'pasina aa', 'fever', 'vomiting', 'ಜ್ವರ', 'ವಾಂತಿ', 'ಬೆವರು'],
+  'feeling ill': ['bukhar', 'ulti', 'pasina aa', 'fever', 'vomiting', 'pet kharab', 'pet kharaab', 'stomach upset', 'upset stomach', 'loose motion', 'loose motions', 'dast', 'diarrhoea', 'diarrhea', 'jee machal', 'ji machal', 'nausea', 'cold ho', 'cough ho', 'khansi', 'zukaam', 'zukam', 'ಜ್ವರ', 'ವಾಂತಿ', 'ಬೆವರು'],
 };
 /** Words that may sit inside a phrase: "seene mein bahut tez dard". */
 const FILLERS = new Set([
   'bahut', 'bohot', 'thoda', 'thodi', 'tez', 'zyada', 'sa', 'si', 'mere', 'mujhe', 'bhi', 'phir', 'se', 'very',
+  // Spoken fillers: "seene mein na bahut dard", "woh saans na phool rahi hai".
+  'na', 'naa', 'woh', 'wo', 'vo', 'arre', 'are', 'ji', 'beta', 'kaafi', 'kafi', 'itna', 'itni', 'really', 'so',
   'ತುಂಬಾ', 'ತುಂಬ', 'ಬಹಳ', 'ಸ್ವಲ್ಪ', 'ಜೋರಾಗಿ', 'ಜಾಸ್ತಿ', 'ನನಗೆ', 'ನನ್ನ', 'ಕೂಡ', 'ಮತ್ತೆ', 'tumba', 'bahala', 'swalpa', 'nanage',
 ]);
+const NA_VERBS = new Set(['ho', 'hoye', 'hoe', 'aaye', 'aye', 'aa', 'kare', 'kar', 'lage', 'lagi', 'mile', 'jaye', 'jaaye', 'rahe']);
 const THINGS = ['goli', 'dawai', 'dawa', 'capsule', 'tablet', 'chashma', 'glass', 'ಮಾತ್ರೆ', 'ಗೋಲಿ', 'ಔಷಧಿ', 'ಕ್ಯಾಪ್ಸೂಲ್', 'ಟ್ಯಾಬ್ಲೆಟ್', 'ಕನ್ನಡಕ', 'ಲೋಟ', 'ಫೋನ್'];
 
 /** Phrases are written in any script and read the same way as what she says. */
@@ -86,6 +96,10 @@ function negated(norm: string, phrase: string): boolean {
   return (
     hasPhrase(norm, `${phrase} nahi`) ||
     hasPhrase(norm, `${phrase} aa nahi`) ||
+    // "Seene mein dard na ho, isliye goli leti hoon": so that it does not happen.
+    hasPhrase(norm, `${phrase} na ho`) ||
+    hasPhrase(norm, `${phrase} na hoye`) ||
+    hasPhrase(norm, `${phrase} na aaye`) ||
     hasPhrase(norm, `no ${phrase}`) ||
     hasPhrase(norm, `koi ${phrase} nahi`) ||
     hasPhrase(norm, `${phrase} ಇಲ್ಲ`) ||
@@ -99,7 +113,9 @@ function negated(norm: string, phrase: string): boolean {
 export function detectDistress(text: string): Distress | null {
   const words = tokens(text);
   // "se" is a filler, except that removing it must never hide a phrase, so check both forms.
-  const forms = [words.join(' '), words.filter((w) => !FILLERS.has(w)).join(' ')];
+  // "na" is a filler ("seene mein na dard"), except as "not" before a verb ("dard na ho").
+  const keep = (w: string, next: string | undefined) => !FILLERS.has(w) || ((w === 'na' || w === 'naa') && !!next && NA_VERBS.has(next));
+  const forms = [words.join(' '), words.filter((w, i) => keep(w, words[i + 1])).join(' ')];
   // A low reading she volunteers ("meri sugar 55 hai") counts too, unless something severe was said.
   const reading = /\bsugar\b(?:\s+\S+){0,2}?\s+(\d{2})\b/.exec(forms[0]);
   const lowReading = reading && Number(reading[1]) >= 20 && Number(reading[1]) < 70;

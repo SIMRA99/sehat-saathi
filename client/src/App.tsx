@@ -6,8 +6,8 @@ import Landing from './home/Landing';
 import Register from './register/Register';
 import { useSaathi } from './useSaathi';
 
-type View = 'home' | 'register' | 'agent' | 'family' | 'report';
-const VIEWS: View[] = ['home', 'register', 'agent', 'family', 'report'];
+type View = 'home' | 'register' | 'agent' | 'family' | 'report' | 'memory' | 'brain';
+const VIEWS: View[] = ['home', 'register', 'agent', 'family', 'report', 'memory', 'brain'];
 const fromHash = (): View | null => { const v = window.location.hash.replace(/^#\/?/, '') as View; return VIEWS.includes(v) ? v : null; };
 
 /** Registered: straight to Saathi. Not yet: the welcome page and registration. */
@@ -25,7 +25,7 @@ export default function App() {
   const go = (v: View) => { setView(v); window.history.pushState(null, '', `#/${v}`); window.scrollTo({ top: 0 }); };
 
   let shown = view;
-  if (!registered && (view === 'agent' || view === 'family' || view === 'report')) shown = 'home';
+  if (!registered && (view === 'agent' || view === 'family' || view === 'report' || view === 'memory' || view === 'brain')) shown = 'home';
   // Registered users can still open the welcome page from the menu, but not registration.
   if (registered && view === 'register') shown = 'agent';
 
@@ -37,10 +37,10 @@ export default function App() {
 
   return (
     <>
-      {shown === 'home' && <Landing app={app} onRegister={() => go('register')} onDemo={() => { app.loadDemo(); go('agent'); }} onOpen={() => go('agent')} />}
-      {shown === 'register' && <Register app={app} onDone={() => go('agent')} onExit={() => go('home')} />}
+      {shown === 'home' && <Landing app={app} onRegister={() => go('register')} onDemo={() => { app.loadDemo(); go('agent'); }} onOpen={() => go('agent')} onJoined={() => go('agent')} />}
+      {shown === 'register' && <Register app={app} onDone={() => { if (app.cloud.available && !app.cloud.on) void app.cloud.turnOn().catch(() => {}); go('agent'); }} onExit={() => go('home')} />}
       {shown === 'agent' && <VoiceAgent app={app} showBrain={demoOpen} onNavigate={(v) => (v === 'new' ? registerNew() : go(v))} />}
-      {(shown === 'family' || shown === 'report') && <FamilyPage app={app} view={shown} onNavigate={go} />}
+      {(shown === 'family' || shown === 'report' || shown === 'memory' || shown === 'brain') && <FamilyPage app={app} view={shown} onNavigate={go} />}
       {registered && shown !== 'home' && <DemoPanel app={app} open={demoOpen} onOpenChange={setDemoOpen} />}
     </>
   );

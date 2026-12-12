@@ -6,6 +6,7 @@ export type DoseStatus = 'pending' | 'taken' | 'missed' | 'unclear' | 'unsure';
 export type AlertLevel = 'calm' | 'watch' | 'emergency';
 import type { PoliceOutcome } from '../logic/police';
 import type { RiskAssessment } from '../logic/risk';
+import type { EmergencyReport } from '../logic/emergencyReport';
 
 export type Route = 'reflex' | 'habit' | 'deliberate';
 
@@ -46,6 +47,11 @@ export interface Settings {
   followLanguage?: boolean;
   /** let speech-to-text detect the spoken language (Sarvam only; off until tested live) */
   detectSpokenLanguage?: boolean;
+  /**
+   * In an emergency, also ring the emergency helpline number set up on the server (a hospital or
+   * ambulance desk). Saathi can never dial 108 or 112 itself. Off unless the family turns it on.
+   */
+  callEmergencyServices?: boolean;
 }
 
 /** Safety-critical data. Only the Family screens write it; Saathi's logic only reads it. */
@@ -91,6 +97,10 @@ export interface Belief {
   source?: MemorySource;
   date?: string;
   ts?: number;
+  /** her own words, when she told Saathi this in conversation */
+  said?: string;
+  /** a readable name for a `fact.*` item ("Prayer", "Daughter's name") */
+  label?: string;
 }
 export type Severity = 'info' | 'watch' | 'urgent' | 'emergency';
 export interface Alert { id: string; ts: number; severity: Severity; title: string; message: string; acknowledged: boolean }
@@ -129,6 +139,14 @@ export interface Decision {
   risk?: RiskAssessment;
   police?: PoliceOutcome;
   said?: string;
+  /** the AI's own wording for this turn, kept even when a safety check held it back */
+  draft?: string;
+  /** the tools the AI agent called while deciding */
+  tools?: string[];
+  /** why the AI gave no usable answer (timeout, error...), when it failed */
+  aiError?: string;
+  /** milliseconds from hearing her to Saathi's first words */
+  ms?: number;
 }
 export interface TranscriptLine { id: string; ts: number; who: 'amma' | 'saathi'; text: string; context: 'dose' | 'chat' | 'distress'; /** set on every line Saathi speaks */ risk?: RiskAssessment }
 export interface Summary { date: string; text: string; generatedAt: number }
@@ -148,6 +166,8 @@ export interface ImageRecord {
   readable: boolean;
   /** a possible earlier record the family has not yet said yes or no to */
   maybeSameAs?: string;
+  /** the medicine this photo is proof for (set automatically by name, or by the family) */
+  medicineId?: string;
 }
 export interface CallCard { id: string; ts: number; name: string; relation: string; phone: string; script: string; result?: 'ok' | 'error' | 'already_calling' }
 
@@ -172,6 +192,8 @@ export interface Consult {
 export interface MeetResult { done: boolean; flags: string[]; lines: Array<{ who: 'saathi' | 'elder'; text: string }> }
 export interface AppState {
   clock: { sim: number; real: number }; alertLevel: AlertLevel; callCards: CallCard[]; learningStart: string; learnIndex: number; lastConsolidated?: string; seq: number;
+  /** everything Saathi sent in the current emergency, shown on screen until it is resolved */
+  emergencyReport?: EmergencyReport;
   /** registration progress: the stage reached (1-4) and the conversation result */
   onboarding?: { stage: number; meet?: MeetResult };
   /** unfinished dose call persisted so it survives page refresh */

@@ -12,9 +12,10 @@ import { cleanName, consolidate, findUsedName, learningDay, LEARNING_DAYS, parse
 import { detectBpReading, detectElderHealthChange, isAskingAllowedFoods, syncHealthBeliefs } from './healthMemory';
 import type { PhotoExtraction } from './photoRead';
 import { decidePhotoApproval } from './photoMemory';
-import { checkQuestion, parseTimeAnswer, questionBank, recheckDays, type Question } from './learning';
+import { checkQuestion, parseTimeAnswer, questionBank, recheckDays, spokenTime, type Question } from './learning';
+import { isExtraDose, isLonely, medicineNameAsk, medicineTimeAsk, mentionsCare, NOT_UNDERSTOOD, smallTalk, tellsFamily, wantsFamilyCall, type SmallTalk } from './offScript';
 import { assessOk, assessRecovery, SELF_HARM, worstDistress } from './distress';
-import { callNow, CHECKBACK_MIN, REASSURANCE } from './escalation';
+import { callingFamily, CHECKBACK_MIN, REASSURANCE_RUNG, REASSURANCE_SENT, sendingDetails } from './escalation';
 import { allPassed, checkCombination, checkDoseStatus, checkSuggestion, guard } from './guardrails';
 import { anchorPhrase, describePill, FINAL_STATES, LOW_STOCK, PURPOSE_LABEL_EN, PURPOSE_LABEL_HI, PURPOSE_LABEL_KN, startCall, transition, type Call, type CallDose, type CallEffect, type CallEvent } from './doseCall';
 import { extractPurpose, matchIntent, NEGATED_TAKEN, parseYesNo } from './intents';
@@ -127,12 +128,16 @@ export class Saathi {
   /** Set from the server's health check: it holds the calling keys and the numbers. */
   callsReady = false;
 
-  /** Ring the family, and the others if their numbers are set. The outcome is written on the call cards. */
+  /**
+   * Ring the family (and the nearby person, if their number is set). The emergency helpline is rung
+   * only when the family turned that on at registration. The outcome is written on the call cards.
+   */
   private ringFamily(): boolean {
     const phone = this.agentOpts.phone;
     if (!phone || !this.callsReady) return false;
     const { family } = this.p.contacts;
-    for (const role of ['family', 'guardian', 'helpline'] as const) {
+    const roles = this.p.settings.callEmergencyServices ? (['family', 'guardian', 'helpline'] as const) : (['family', 'guardian'] as const);
+    for (const role of roles) {
       void phone(role, this.p.elder.name).catch((): PhoneResult => 'error').then((result) => {
         if (result === 'not_set') return;
         const contact = role === 'helpline' ? null : this.p.contacts[role];
@@ -141,7 +146,9 @@ export class Saathi {
         if (result === 'error') {
           this.rec.alert('urgent', 'A phone call did not go through', `Saathi could not ring ${name}. Please call them yourself.`);
           if (role === 'family' && this.alertLevel === 'emergency') {
-            this.say(this.kn ? `ಕರೆ ಹೋಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ${family.name} ಅವರಿಗೆ ನೀವೇ ಕರೆ ಮಾಡಿ.` : this.en ? `The call did not go through. Please phone ${family.name}.` : `फ़ोन नहीं लग पाया। ${family.name} को आप फ़ोन कीजिए।`, { priority: true });
+            // The call did not go through: her details were still sent to the family's dashboard.
+            this.care.familyRung = false;
+            this.say(this.kn ? `ಕರೆ ಹೋಗಲಿಲ್ಲ, ಆದರೆ ನಿಮ್ಮ ವಿವರಗಳನ್ನು ${family.name} ಅವರಿಗೆ ಕಳುಹಿಸಿದ್ದೇನೆ.` : this.en ? `The call did not go through, but I have sent your details to ${family.name}.` : `फ़ोन नहीं लग पाया, पर मैंने ${family.name} को आपकी जानकारी भेज दी है।`, { priority: true });
           }
         } else this.rec.alert('info', `Saathi rang ${name}`, 'The phone service accepted the call. Please check it was answered.');
         this.emit();
@@ -161,8 +168,9 @@ export class Saathi {
     if (!police || !this.aiEnabled()) return fixed();
     this.thinking = true;
     const family = this.p.contacts.family.name;
+    const familyRung = this.care.familyRung;
     const req = this.buildAgentReq(heard, {
-      phrase: { action: 'emergency_talk', facts: { elderName: this.p.elder.addressAs, familyName: family, herWords: heard } },
+      phrase: { action: 'emergency_talk', facts: { elderName: this.p.elder.addressAs, familyName: family, herWords: heard, familyRung: familyRung ? 'yes' : 'no' } },
     });
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -175,9 +183,15 @@ export class Saathi {
       clearTimeout(timer);
       if (!current()) { if (this.turn === turn) this.thinking = false; return; }
       const reply = res?.status === 'ok' && typeof res.reply === 'string' ? shortReply(stripJunk(res.reply)) : '';
+      if (reply) this.rec.aiTrace({ draft: reply }); else this.rec.aiTrace({ error: res?.status === 'ok' ? 'The AI gave no reply' : 'The AI did not answer in time' });
       const vetted = reply && !wrongScript(reply, this.lang) && !FALSE_COMFORT.test(reply) ? vetReply({ status: 'ok', reply }, this.p) : null;
       if (!vetted?.allowed) { done(); return fixed(); }
-      const verdict = await askPolice(police, buildPoliceRequest(this.pNow, heard, reply, ['An emergency has already been raised; she is still talking']), this.agentOpts.policeTimeoutMs);
+      const verifiedFacts = [
+        'An emergency has been raised and her family has been alerted on the dashboard.',
+        familyRung ? `Saathi's own phone call to ${family} has gone out (it is not known yet whether it was answered).` : `Saathi could not phone ${family}, but has sent her details to ${family} (dashboard alert); it is not known yet whether they have seen it.`,
+      ];
+      const request = { ...buildPoliceRequest(this.pNow, heard, reply, ['An emergency has already been raised; she is still talking']), verifiedFacts };
+      const verdict = await askPolice(police, request, this.agentOpts.policeTimeoutMs);
       if (!current()) { if (this.turn === turn) this.thinking = false; return; }
       done();
       this.rec.decision({
@@ -272,7 +286,9 @@ export class Saathi {
   conversing(): boolean { return this.engaged() || this.thinking; }
   keyterms(): string[] { return speechKeyterms(this.p, this.db.get('belief')); }
   /** Saathi finished talking: the 15-second follow-up window starts now. */
-  spoke(): void { if (this.followUpUntil) this.followUpUntil = this.realNow() + FOLLOW_UP_MS; }
+  spoke(): void { this.lastSpokeAt = this.realNow(); if (this.followUpUntil) this.followUpUntil = this.realNow() + FOLLOW_UP_MS; }
+  /** when Saathi last finished speaking: a "bye" or "thank you" shortly after is still for Saathi */
+  private lastSpokeAt = 0;
 
   say(text: string, opts: SayOptions = {}): void {
     // Lines in one turn are shown together, but a repeated reassurance is not stacked on screen.
@@ -388,7 +404,15 @@ export class Saathi {
   private get elderSpoken(): string { return this.kn || this.en ? this.p.elder.addressAs : toDevanagari(this.p.elder.addressAs); }
   /** true while handling a turn whose AI reply never arrived */
   private lineBroke = false;
-  private fallbackLine(): string { if (this.lineBroke) return LINE_BROKE[this.lang]; return this.kn ? FALLBACK_LINE_KN : this.en ? FALLBACK_LINE_EN : FALLBACK_LINE; }
+  /** the last words were heard with good confidence (so "I couldn't hear you" would not be true) */
+  private heardClearly = true;
+  /** AI failures in a row: after the second, asking her to repeat herself again would not help */
+  private aiFails = 0;
+  private fallbackLine(): string {
+    if (this.lineBroke && this.aiFails < 2) return LINE_BROKE[this.lang];
+    if (this.heardClearly && tokens(this.said).length >= 3) return NOT_UNDERSTOOD[this.lang](this.elderSpoken);
+    return this.kn ? FALLBACK_LINE_KN : this.en ? FALLBACK_LINE_EN : FALLBACK_LINE;
+  }
   private aiEnabled(): boolean { return Boolean(this.llm && this.aiStatus !== 'key_not_set'); }
 
   private buildAgentReq(text: string, extra: BuildRequestExtra = {}) {
@@ -564,9 +588,15 @@ export class Saathi {
   urgentLines(): Array<{ text: string; lang: Elder['language']; slow?: boolean }> {
     const lang = this.p.elder.language;
     const name = this.p.elder.addressAs;
+    const family = this.p.contacts.family.name;
+    const helpline = !!this.p.settings.callEmergencyServices;
+    // The emergency lines are ready before they are needed, whichever way the family is reached.
+    const first = this.callsReady
+      ? [...callingFamily('chest pain', name, family, helpline, lang), ...callingFamily(SELF_HARM, name, family, helpline, lang)]
+      : [...sendingDetails('chest pain', name, family, helpline, lang), ...sendingDetails(SELF_HARM, name, family, helpline, lang)];
     return [
-      ...[...callNow('chest pain', name, lang), ...callNow(SELF_HARM, name, lang)].map((text) => ({ text, lang, slow: true })),
-      { text: REASSURANCE(name, lang), lang },
+      ...first.map((text) => ({ text, lang, slow: true })),
+      { text: this.callsReady ? REASSURANCE_RUNG(name, family, lang) : REASSURANCE_SENT(name, family, lang), lang },
       { text: LINE_BROKE[lang], lang },
     ];
   }
@@ -744,7 +774,10 @@ export class Saathi {
   // ---------- routine shifts and approvals ----------
   /** A routine time was logged. `standing` changes every day; otherwise only today. */
   logRoutine(anchor: Anchor, time: string, heard = `${anchor} at ${time}`, standing = false): void {
-    if (!standing) this.rec.episode('routine', `${anchor} at ${time}`, { data: { key: `routine.${anchor}`, value: time, said: heard } });
+    if (!standing) {
+      const e = this.rec.episode('routine', `${anchor} at ${time}`, { data: { key: `routine.${anchor}`, value: time, said: heard } });
+      this.learn(`routine.${anchor}`, time, heard, e.id);
+    }
     this.applyRoutine(anchor, time, heard, standing);
     this.emit();
   }
@@ -908,7 +941,57 @@ export class Saathi {
   get learningDay(): number { return learningDay(this.db.get('state').learningStart, dateKey(this.now())); }
 
   private noteName(medicineId: string, name: string, explicit: boolean, heard: string): void {
-    this.rec.episode('med_name', `Called the ${this.medName(medicineId)} medicine "${name}": "${heard}"`, { data: { key: `name.${medicineId}`, value: name, explicit, said: heard } });
+    const e = this.rec.episode('med_name', `Called the ${this.medName(medicineId)} medicine "${name}": "${heard}"`, { data: { key: `name.${medicineId}`, value: name, explicit, said: heard } });
+    if (explicit) this.learn(`name.${medicineId}`, name, heard, e.id);
+  }
+
+  /**
+   * Something she told Saathi goes straight into "What Saathi has learned", with her words, so the
+   * family sees it at once and can edit it. A value the family set stays unless she says something
+   * different; the older value is kept in the table's history.
+   */
+  learn(key: string, value: string, said: string, episodeId?: string, label?: string): void {
+    const now = this.now();
+    const existing = this.db.get('belief').find((b) => b.key === key);
+    const evidence = [...(existing?.value === value ? existing.evidence_episode_ids : []), ...(episodeId ? [episodeId] : [])].slice(-10);
+    if (existing?.value === value && existing.source === 'family') {
+      this.db.update('belief', (all) => all.map((b) => (b.key === key ? { ...b, evidence_episode_ids: evidence } : b)), 'saathi');
+      return;
+    }
+    // The same sentence heard by two paths (the rules and the AI) is one piece of evidence, not two.
+    const sameWords = existing?.said === said.slice(0, 200);
+    const confidence = existing?.value === value ? (sameWords ? existing.confidence : Math.min(0.95, existing.confidence + 0.1)) : 0.7;
+    this.db.update('belief', (all) => [
+      ...all.filter((b) => b.key !== key),
+      {
+        key, value, confidence, evidence_episode_ids: evidence, next_check: now + 24 * 60 * MINUTE, source: 'elder' as const, date: dateKey(now), ts: now,
+        said: said.slice(0, 200), ...(label ?? existing?.label ? { label: label ?? existing?.label } : {}),
+      },
+    ], 'saathi');
+    if (!sameWords) this.rec.decision({ heard: said, route: 'habit', intent: 'LEARNED', chosen: `Learned ${label ?? key}: ${value}` });
+  }
+
+  /** A lasting fact about her life ("goes to the temple on Tuesdays"), kept under a short topic. */
+  rememberFact(topic: string, fact: string, said: string): void {
+    const slug = topic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'note';
+    const e = this.rec.episode('note', `${topic}: ${fact}`, { salience: 0.5, data: { key: `fact.${slug}`, value: fact, said } });
+    this.learn(`fact.${slug}`, fact, said, e.id, topic);
+  }
+
+  /**
+   * Before the AI answers, catch what she says that is plainly worth learning (a time for prayer,
+   * meals, waking, sleep), so it is recorded even if the AI does not call a tool for it.
+   */
+  private learnFromWords(text: string): void {
+    const routine = parseRoutine(text, this.now());
+    if (routine?.spoken) this.learn(`routine.${routine.anchor}`, routine.time, text);
+  }
+
+  /** The family removes an item from "What Saathi has learned". */
+  forgetBelief(key: string): void {
+    this.db.update('belief', (all) => all.filter((b) => b.key !== key), 'family');
+    this.rec.decision({ heard: '(family)', route: 'habit', intent: 'CORRECTION', chosen: `Forgot ${key}` });
+    this.emit();
   }
 
   private askLearningQuestion(): void {
@@ -1819,6 +1902,7 @@ export class Saathi {
 
     const threshold = this.p.settings.confidenceThreshold;
     const lowConfidence = u.confidence > 0 && u.confidence < threshold;
+    this.heardClearly = !lowConfidence;
     const distress = worstDistress([u.text, ...u.alternatives]);
 
     // Reflex route: distress is acted on at any time, without the wake word.
@@ -1868,7 +1952,8 @@ export class Saathi {
       if (isMedicalQuestion(text) && !doseLowConf) {
         this.newTurn();
         this.rec.transcript('amma', u.text, 'dose');
-        this.consultQuestion(text);
+        if (isExtraDose(text)) this.extraDose(text);
+        else this.consultQuestion(text);
       } else if (!doseLowConf && this.aiEnabled() && !(this.fastPath && this.isClearDoseAnswer(text))) {
         this.runAiTurn('dose', u, text);
       } else {
@@ -1876,14 +1961,18 @@ export class Saathi {
         // no AI round-trip, so she hears a reply in well under a second.
         this.reply(u, text, { skipAi: this.fastPath && !doseLowConf && this.isClearDoseAnswer(text) });
       }
-    } else if (afterWake !== null || this.inConversation) {
+    } else if (afterWake !== null || this.inConversation || this.smallTalkFor(u, afterWake, lowConfidence)) {
+      const talk = lowConfidence ? null : smallTalk(afterWake ?? u.text);
       this.openConversation();
       this.newTurn();
       this.rec.transcript('amma', u.text, 'chat');
       // Just calling her ("ji beta", "haan Saathi") is not a question: invite them to speak, no AI.
       // The same for a closing "thik hai beta": acknowledge it and leave it there.
-      const words = afterWake?.split(' ').filter(Boolean);
-      if (words?.every((w) => CALLING_WORDS.has(w) || OKAY_WORDS.has(w))) {
+      // In a conversation with no wake word, a bare "achha achha" or "haan ji" is treated the same way.
+      const heardWords = afterWake === null && !lowConfidence ? normalize(u.text).split(' ').filter(Boolean) : [];
+      const words = afterWake?.split(' ').filter(Boolean) ?? (heardWords.length ? heardWords : undefined);
+      if (talk && !(talk === 'greet' && afterWake !== null && words?.length && words.every((w) => CALLING_WORDS.has(w)))) this.replySmallTalk(talk, u.text);
+      else if (words?.every((w) => CALLING_WORDS.has(w) || OKAY_WORDS.has(w))) {
         this.say(words.some((w) => OKAY_WORDS.has(w))
           ? (this.kn ? `ಸರಿ ${this.elderSpoken}.` : this.en ? `Okay ${this.elderSpoken}.` : `ठीक है ${this.elderSpoken}।`)
           : (this.kn ? `ಹೇಳಿ ${this.elderSpoken}.` : this.en ? `Yes ${this.elderSpoken}, please tell me.` : `हाँ ${this.elderSpoken}, बोलिए।`));
@@ -1970,9 +2059,12 @@ export class Saathi {
       });
     }
     if (isAskingAllowedFoods(text)) return this.answerAllowedFoods(text);
+    // "Galti se double dose le li" is something that happened, not a question: alert the family now.
+    if (isExtraDose(text)) return this.extraDose(text);
     // Health and medicine questions go to the family (AI may word the consult warmly, never answers them).
     if (isMedicalQuestion(text)) return this.consultQuestion(text);
     if (this.aiEnabled()) {
+      this.learnFromWords(text);
       this.runAiTurn('chat', { text, confidence: 1, alternatives: [text], source: 'typed' }, text);
       return;
     }
@@ -2018,6 +2110,11 @@ export class Saathi {
       this.say(this.kn ? `ಸರಿ, ${this.elderSpoken}.` : this.en ? `Okay, ${this.elderSpoken}.` : `ठीक है, ${this.elderSpoken}।`);
       return this.logRoutine(routine.anchor, routine.time, text);
     }
+    // "Aaj kaunsi medicines baaki hain" asks about times, not what a pill looks like.
+    const timeAsk = isExtraDose(text) ? null : medicineTimeAsk(text);
+    if (timeAsk) return this.tellMedicineTimes(text, timeAsk.purpose);
+    const nameAsk = medicineNameAsk(text);
+    if (nameAsk) return this.tellMedicineNames(text, nameAsk.purpose);
     const intent = matchIntent(text);
     if (intent.intent === 'WHICH_PILL') {
       // With no purpose named, describe the next medicine due.
@@ -2064,13 +2161,117 @@ export class Saathi {
             : `${this.elderSpoken}, मैंने आपकी बीपी रीडिंग लिख ली है।`,
       );
     }
+    if (isExtraDose(text)) return this.extraDose(text);
     if (isMedicalQuestion(text)) return this.consultQuestion(text);
     if (this.doseStatement(text)) return;
+    if (wantsFamilyCall(text)) return this.passToFamily(text, 'call');
+    if (isLonely(text)) return this.passToFamily(text, 'lonely');
+    if (tellsFamily(text, [this.p.contacts.family.name])) return this.passToFamily(text, 'message');
+    // Clearly about her medicines, the doctor or food, but no rule fits: the family decides, not a guess.
+    if (this.heardClearly && mentionsCare(text, [...this.p.elder.avoid, ...(this.p.elder.allowed ?? [])])) return this.passToFamily(text, 'note');
     this.fallback(text, fallbackWhy);
+  }
+
+  /** She says she took a medicine twice or by mistake: fixed words, and the family is told at once. */
+  private extraDose(text: string): void {
+    const family = this.p.contacts.family.name;
+    this.rec.alert('urgent', `${this.p.elder.addressAs} may have taken an extra dose`, `Saathi heard: "${text}". Please call ${this.p.elder.addressAs} now.`);
+    this.rec.decision({ heard: text, route: 'habit', intent: 'EXTRA_DOSE', chosen: 'Fixed words, no advice; alert the family now', contacted: [family] });
+    this.say(this.kn
+      ? `ಸರಿ ${this.elderSpoken}. ನಾನು ಈಗಲೇ ${family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ, ಏನು ಮಾಡಬೇಕು ಎಂದು ಅವರು ಹೇಳುತ್ತಾರೆ. ಹುಷಾರಿಲ್ಲ ಅನಿಸಿದರೆ 108 ಗೆ ಕರೆ ಮಾಡಿ.`
+      : this.en
+        ? `Okay ${this.elderSpoken}. I am telling ${family} right now; they will tell you what to do. If you feel unwell, call 108.`
+        : `ठीक है ${this.elderSpoken}। मैं अभी ${family} को बता रही हूँ, वे बताएंगे क्या करना है। अगर तबियत ठीक न लगे तो 108 पर फ़ोन कीजिए।`);
+  }
+
+  /** "When is my BP medicine?": read straight from the schedule the family entered. */
+  private tellMedicineTimes(text: string, purpose: string): void {
+    const meds = this.p.medicines.filter((m) => !purpose || m.purpose === purpose);
+    if (!meds.length) return this.consultQuestion(text);
+    const PART = { subah: ['सुबह', 'in the morning', 'ಬೆಳಿಗ್ಗೆ'], dopahar: ['दोपहर', 'in the afternoon', 'ಮಧ್ಯಾಹ್ನ'], shaam: ['शाम', 'in the evening', 'ಸಂಜೆ'], raat: ['रात', 'at night', 'ರಾತ್ರಿ'] } as const;
+    const i = this.kn ? 2 : this.en ? 1 : 0;
+    const when = (t: string) => (this.en ? `${spokenTime(t, this.lang)} ${PART[partOfDay(t)][1]}` : `${PART[partOfDay(t)][i]} ${spokenTime(t, this.lang)}`);
+    const lines = meds.map((m) => {
+      const times = m.schedule.map((s) => when(s.time));
+      const list = times.join(this.kn ? ' ಮತ್ತು ' : this.en ? ' and ' : ' और ');
+      if (this.kn) return `${PURPOSE_LABEL_KN[m.purpose] ?? m.name} ಮಾತ್ರೆ ${list}.`;
+      if (this.en) return `Your ${PURPOSE_LABEL_EN[m.purpose] ?? m.name} medicine is at ${list}.`;
+      return `${PURPOSE_LABEL_HI[m.purpose] ?? toDevanagari(m.name)} की दवाई ${list} है।`;
+    });
+    this.rec.decision({ heard: text, route: 'habit', intent: 'MEDICINE_TIMES', chosen: `Read the schedule the family entered (${meds.map((m) => m.name).join(', ')})` });
+    this.say(lines.join(' '));
+  }
+
+  /** "What is my medicine called?": the names the family entered, with what each is for and how it looks. */
+  private tellMedicineNames(text: string, purpose: string): void {
+    const meds = this.p.medicines.filter((m) => !purpose || m.purpose === purpose);
+    if (!meds.length) return this.consultQuestion(text);
+    const lines = meds.map((m) => {
+      const look = m.description?.trim();
+      if (this.kn) return `${PURPOSE_LABEL_KN[m.purpose] ?? ''} ಮಾತ್ರೆಯ ಹೆಸರು ${m.name}${look ? `, ${look}` : ''}.`;
+      if (this.en) return `Your ${PURPOSE_LABEL_EN[m.purpose] ?? ''} medicine is ${m.name}${look ? `, the ${look}` : ''}.`;
+      return `${PURPOSE_LABEL_HI[m.purpose] ?? ''} की दवाई का नाम ${m.name} है${look ? `, ${look}` : ''}।`;
+    });
+    this.rec.decision({ heard: text, route: 'habit', intent: 'MEDICINE_NAMES', chosen: `Read the names the family entered (${meds.map((m) => m.name).join(', ')})` });
+    this.say(lines.join(' '));
+  }
+
+  /** Loneliness, or asking for the family to call: a kind fixed line, and the family is told. */
+  private passToFamily(text: string, why: 'call' | 'lonely' | 'note' | 'message'): void {
+    const family = this.p.contacts.family.name;
+    const who = this.p.elder.addressAs;
+    if (why === 'call') this.rec.alert('watch', `${who} would like ${family} to call`, `Saathi heard: "${text}"`);
+    else if (why === 'lonely') this.rec.alert('watch', `${who} is feeling lonely`, `Saathi heard: "${text}". A call from family would help.`);
+    else if (why === 'message') this.rec.alert('info', `A message from ${who}`, `${who} asked Saathi to tell you: "${text}"`);
+    else this.rec.alert('info', `${who} said something about medicines or food`, `Saathi heard: "${text}". Saathi did not answer it; please follow up.`);
+    this.rec.decision({ heard: text, route: 'habit', intent: why === 'call' ? 'ASK_FAMILY_CALL' : why === 'lonely' ? 'LONELY' : why === 'message' ? 'MESSAGE_FOR_FAMILY' : 'NOTE_FOR_FAMILY', chosen: `Fixed line; tell ${family}`, contacted: [family] });
+    if (why === 'note' || why === 'message') {
+      return this.say(this.kn ? `ಸರಿ ${this.elderSpoken}. ಈ ವಿಷಯವನ್ನು ${family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ.` : this.en ? `Okay ${this.elderSpoken}. I will pass this on to ${family}.` : `ठीक है ${this.elderSpoken}। यह बात मैं ${family} को बता देती हूँ।`);
+    }
+    if (why === 'call') {
+      return this.say(this.kn ? `ಸರಿ ${this.elderSpoken}. ನಿಮಗೆ ಫೋನ್ ಮಾಡಲು ${family} ಅವರಿಗೆ ಹೇಳುತ್ತೇನೆ.` : this.en ? `Okay ${this.elderSpoken}. I will ask ${family} to call you.` : `ठीक है ${this.elderSpoken}। मैं ${family} को बताती हूँ कि आपको फ़ोन करें।`);
+    }
+    this.say(this.kn
+      ? `${this.elderSpoken}, ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ನಿಮ್ಮ ಜೊತೆ ಮಾತಾಡುತ್ತಿದ್ದೇನೆ. ನಿಮ್ಮ ಜೊತೆ ಮಾತಾಡಲು ${family} ಅವರಿಗೂ ಹೇಳುತ್ತೇನೆ.`
+      : this.en
+        ? `${this.elderSpoken}, I am right here with you. I will also ask ${family} to talk to you.`
+        : `${this.elderSpoken}, मैं यहीं हूँ, आपसे बात कर रही हूँ। मैं ${family} को भी बताती हूँ कि आपसे बात करें।`);
+  }
+
+  /**
+   * Is this greeting, goodbye or thanks for Saathi, though no conversation is open? A bare greeting
+   * always is (it opens one). A goodbye or thanks is, for two minutes after Saathi last spoke.
+   */
+  private smallTalkFor(u: Utterance, afterWake: string | null, lowConfidence: boolean): boolean {
+    if (lowConfidence || this.ringing || this.call || this.question || this.care.phase) return false;
+    const talk = smallTalk(afterWake ?? u.text);
+    if (!talk) return false;
+    return talk === 'greet' || this.realNow() - this.lastSpokeAt < 2 * MINUTE;
+  }
+
+  /** Fixed, instant replies in her language. A goodbye also closes the conversation. */
+  private replySmallTalk(talk: SmallTalk, heard: string): void {
+    const e = this.elderSpoken;
+    const male = this.p.elder.gender === 'male';
+    const night = new Date(this.now()).getHours() >= 20 || new Date(this.now()).getHours() < 4;
+    this.rec.decision({ heard, route: 'habit', intent: `SMALL_TALK_${talk.toUpperCase()}`, chosen: talk === 'bye' ? 'Say goodbye and close the conversation' : 'Fixed friendly reply' });
+    const lines: Record<SmallTalk, [string, string, string]> = {
+      greet: [`नमस्ते ${e}! आज आप ${male ? 'कैसे' : 'कैसी'} हैं?`, `Hello ${e}! How are you today?`, `ನಮಸ್ಕಾರ ${e}! ಇವತ್ತು ಹೇಗಿದ್ದೀರಿ?`],
+      how_are_you: [`मैं ठीक हूँ, ${e}। आप बताइए, आप ${male ? 'कैसे' : 'कैसी'} हैं?`, `I am well, ${e}. How are you?`, `ನಾನು ಚೆನ್ನಾಗಿದ್ದೇನೆ, ${e}. ನೀವು ಹೇಗಿದ್ದೀರಿ?`],
+      fine: [`यह सुनकर अच्छा लगा, ${e}। कुछ चाहिए तो बोलिए।`, `Good to hear, ${e}. Tell me if you need anything.`, `ಕೇಳಿ ಖುಷಿಯಾಯಿತು, ${e}. ಏನಾದರೂ ಬೇಕಿದ್ದರೆ ಹೇಳಿ.`],
+      thanks: [`कोई बात नहीं, ${e}। मैं यहीं हूँ।`, `You are welcome, ${e}. I am right here.`, `ಪರವಾಗಿಲ್ಲ, ${e}. ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ.`],
+      bye: night
+        ? [`शुभ रात्रि, ${e}। आराम कीजिए, फिर बात करेंगे।`, `Good night, ${e}. Rest well, talk to you soon.`, `ಶುಭ ರಾತ್ರಿ, ${e}. ಮತ್ತೆ ಮಾತನಾಡೋಣ.`]
+        : [`ठीक है ${e}, अपना ध्यान रखिए। फिर बात करेंगे।`, `Take care, ${e}. Talk to you soon.`, `ಸರಿ ${e}, ಹುಷಾರಾಗಿರಿ. ಮತ್ತೆ ಮಾತನಾಡೋಣ.`],
+    };
+    const [hi, en, kn] = lines[talk];
+    this.say(this.kn ? kn : this.en ? en : hi);
+    if (talk === 'bye') this.followUpUntil = 0;
   }
 
   /** AI-first agent turn: calls the model with tools and falls back to scripted rules on failure/rejection. */
   private runAiTurn(mode: 'dose' | 'question' | 'chat', u: Utterance, text: string): void {
+    if (isExtraDose(text)) return this.extraDose(text);
     if (isMedicalQuestion(text)) return this.consultQuestion(text);
     if (mode === 'dose') {
       this.newTurn();
@@ -2165,6 +2366,12 @@ export class Saathi {
   }
 
   private handleAiOutcome(mode: 'dose' | 'question' | 'chat', u: Utterance, text: string, outcome: AgentLoopOutcome): void {
+    if (outcome.outcome !== 'fallback') this.aiFails = 0;
+    if (outcome.outcome === 'ok') this.rec.aiTrace({ draft: outcome.reply, tools: outcome.toolsUsed });
+    else if (outcome.outcome === 'emergency') this.rec.aiTrace({ tools: outcome.toolsUsed });
+    else if (outcome.outcome === 'guardrail_blocked_reply') this.rec.aiTrace({ draft: outcome.reply });
+    else if (outcome.outcome === 'fallback') this.rec.aiTrace({ error: outcome.detail });
+    else if (outcome.outcome === 'key_not_set') this.rec.aiTrace({ error: 'No AI key set' });
     switch (outcome.outcome) {
       case 'key_not_set':
         this.aiStatus = 'key_not_set';
@@ -2182,6 +2389,7 @@ export class Saathi {
           chosen: `${outcome.detail}; fell back to scripted habit route`,
         });
         this.lineBroke = outcome.reason === 'timeout' || outcome.reason === 'error';
+        this.aiFails = this.lineBroke ? this.aiFails + 1 : 0;
         try {
           this.runScriptedFallback(mode, u, text, outcome.detail);
         } finally {
@@ -2270,6 +2478,7 @@ export class Saathi {
     if (r.risk === 'emergency') return this.act(heard, { ...r, action: 'emergency' });
     const modelWords = !['emergency', 'comfort', 'answer_pill', 'ask_family'].includes(r.action ?? '');
     const draft = r.reply?.trim();
+    if (draft) this.rec.aiTrace({ draft });
     if (!modelWords || !draft || !vetReply(r, this.p).allowed) return this.act(heard, r);
     const speak = () => {
       this.aiLine = { reply: draft, aiRisk: r.risk };
@@ -2389,6 +2598,10 @@ export class Saathi {
           break;
         case 'med_name':
           this.noteName(action.medicineId, action.name, action.explicit, text);
+          recordedObservation = true;
+          break;
+        case 'fact':
+          this.rememberFact(action.topic, action.fact, text);
           recordedObservation = true;
           break;
         case 'belief_check': {

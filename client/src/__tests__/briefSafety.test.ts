@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { callSarvamStt } from '../../../server/sarvam';
 import { realtimeUrl } from '../../../server/realtime';
 import { detectDistress, SELF_HARM } from '../logic/distress';
-import { callNow, REASSURANCE, safeNow } from '../logic/escalation';
+import { callingFamily, callNow, REASSURANCE, REASSURANCE_RUNG, REASSURANCE_SENT, safeNow, sendingDetails } from '../logic/escalation';
 import { directAnswer, directAsk, type DirectAsk } from '../logic/honesty';
 import { detectLanguage } from '../logic/language';
 import { Speaker } from '../voice/speaker';
@@ -56,8 +56,11 @@ describe('emergencies are spotted in code, in three languages', () => {
     const kinds: DirectAsk[] = ['identity', 'are_you_there', 'rule_change', 'other_people', 'stop_calling'];
     for (const lang of LANGS) {
       const lines = [
-        REASSURANCE('Amma', lang),
-        ...symptoms.flatMap((s) => [...callNow(s, 'Amma', lang), safeNow(s, lang)]),
+        REASSURANCE('Amma', lang), REASSURANCE_RUNG('Amma', 'Rahul', lang), REASSURANCE_SENT('Amma', 'Rahul', lang),
+        ...symptoms.flatMap((s) => [
+          ...callNow(s, 'Amma', lang), safeNow(s, lang),
+          ...[true, false].flatMap((helpline) => [...callingFamily(s, 'Amma', 'Rahul', helpline, lang), ...sendingDetails(s, 'Amma', 'Rahul', helpline, lang)]),
+        ]),
         ...kinds.map((k) => directAnswer(k, lang, 'Amma', 'Rahul')),
       ];
       for (const line of lines) expect(detectDistress(line), line).toBeNull();
@@ -67,22 +70,24 @@ describe('emergencies are spotted in code, in three languages', () => {
 
 describe('the first thing she hears in an emergency', () => {
   it.each([
-    ['en-IN', 'my father has chest pain and is sweating', /call 108 or 112 now/],
-    ['hi-IN', 'mere papa ko seene mein dard hai', /अभी 108 या 112 पर फ़ोन कीजिए/],
-    ['kn-IN', 'ನನ್ನ ತಂದೆಗೆ ಎದೆ ನೋವು, ಬೆವರುತ್ತಿದ್ದಾರೆ', /ಈಗಲೇ 108 ಅಥವಾ 112/],
-  ])('is the number to call, in %s', (_lang, said, first) => {
+    ['en-IN', 'my father has chest pain and is sweating', /sending your details to Rahul right now/],
+    ['hi-IN', 'mere papa ko seene mein dard hai', /Rahul को आपकी जानकारी भेज रही हूँ/],
+    ['kn-IN', 'ನನ್ನ ತಂದೆಗೆ ಎದೆ ನೋವು, ಬೆವರುತ್ತಿದ್ದಾರೆ', /Rahul ಅವರಿಗೆ ಕಳುಹಿಸುತ್ತಿದ್ದೇನೆ/],
+  ])('is that Saathi is telling the family itself (she is not asked to call), in %s', (_lang, said, first) => {
     const t = setup();
     t.hear(said);
     expect(t.spoken[0]).toMatch(first);
+    expect(t.said()).not.toMatch(/108|112/);
     expect(t.db.get('alert').some((a) => a.severity === 'emergency')).toBe(true);
     expect(t.said()).not.toMatch(/on the way|आ रही है|ಬರುತ್ತಿದೆ/);
   });
 
-  it('for thoughts of ending life: warmth, then 112 and Tele-MANAS 14416, and the family is told', () => {
+  it('for thoughts of ending life: warmth, the family is told, and Tele-MANAS 14416 is offered', () => {
     const t = setup();
     t.hear("I don't want to live anymore");
     expect(t.spoken[0]).toMatch(/not alone/);
-    expect(t.spoken[1]).toMatch(/112.*14416/);
+    expect(t.spoken[1]).toMatch(/sending your details to Rahul/);
+    expect(t.spoken[2]).toMatch(/14416/);
     expect(t.db.get('alert').some((a) => a.severity === 'emergency')).toBe(true);
   });
 });

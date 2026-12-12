@@ -1,6 +1,7 @@
 import { meter, type Rates } from './logic/meter';
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { AGENT_TIMEOUT_MS, type LlmCall, type LlmResponse } from './logic/deliberate';
+import { CloudSync } from './logic/cloudSync';
 import { Saathi } from './logic/engine';
 import { forgetStoredPhotos } from './logic/photoApi';
 import type { PoliceCall, PoliceResponse } from './logic/police';
@@ -11,7 +12,14 @@ import { ListeningLoop } from './voice/listeningLoop';
 import { Speaker } from './voice/speaker';
 import { playRing } from './voice/tone';
 
+/**
+ * The demo panel's "unplug the AI" switch: every AI call fails at once, as if the provider were down,
+ * so anyone can see that Saathi keeps working on its rules and fixed lines.
+ */
+const plug = { aiOff: false };
+
 const askAi: LlmCall = async (request, opts) => {
+  if (plug.aiOff) return { status: 'error' };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AGENT_TIMEOUT_MS);
   const onAbort = () => controller.abort();
@@ -32,6 +40,7 @@ const askAi: LlmCall = async (request, opts) => {
 
 /** The second AI that checks risky wording. The engine applies its own short timeout. */
 const policeAi: PoliceCall = async (request, opts) => {
+  if (plug.aiOff) return { status: 'error' };
   const res = await fetch('/api/police', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request), signal: opts?.signal,
   });
@@ -52,7 +61,9 @@ function create(onChange: () => void) {
   const speaker = new Speaker({ onSpoken: (chars) => meter.record({ spokenChars: chars }) });
   const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi, { police: policeAi, phone });
   const loop = new ListeningLoop(speaker, saathi, onChange);
-  return { db, speaker, saathi, loop };
+  // The family's encrypted copy on the server (only when the server has a database).
+  const cloud = new CloudSync({ db, storage: window.localStorage, onChange, onReplaced: () => { saathi.forget(); meter.clear(); onChange(); } });
+  return { db, speaker, saathi, loop, cloud };
 }
 
 /** Builds the app once, ticks the clock and re-renders when anything changes. */
@@ -61,6 +72,8 @@ export function useSaathi() {
   const app = useMemo(() => create(bump), []);
   const [voiceOn, setVoiceOn] = useState(false);
   const [rates, setRates] = useState<Rates | null>(null);
+  const [aiOff, setAiOff] = useState(plug.aiOff);
+  const unplugAi = (off: boolean) => { plug.aiOff = off; setAiOff(off); };
 
   useEffect(() => {
     fetch('/api/health')
@@ -75,11 +88,14 @@ export function useSaathi() {
         ttsEngine?: 'sarvam' | 'browser';
         rates?: Rates | null;
         calls?: boolean;
+        cloud?: boolean;
       }>)
       .then((h) => {
         app.saathi.aiStatus = h.llm;
         setRates(h.rates ?? null);
         app.saathi.callsReady = h.calls === true;
+        app.cloud.available = h.cloud === true;
+        app.cloud.start();
         app.saathi.aiProvider = h.llmProvider ?? null;
         app.speaker.setServerTts(h.ttsEngine === 'sarvam' || h.tts === 'sarvam');
         // Sarvam or local Whisper if available; otherwise the browser's own speech recognition.
@@ -101,7 +117,7 @@ export function useSaathi() {
       app.loop.recognizer.detect = app.saathi.p.settings.detectSpokenLanguage === true;
       bump();
     }, 1000);
-    return () => { unsubscribe.forEach((u) => u()); clearInterval(timer); };
+    return () => { unsubscribe.forEach((u) => u()); clearInterval(timer); app.cloud.dispose(); };
   }, [app]);
 
   // After every render the mic and the silence timer follow the brain's state.
@@ -124,6 +140,8 @@ export function useSaathi() {
     setVoiceOn(true);
   };
   const replaceData = (tables: ReturnType<typeof demoTables>) => {
+    // Sample data or a new registration must never overwrite the family's saved copy.
+    if (app.cloud.on) void app.cloud.turnOff(false);
     app.saathi.forget();
     meter.clear();
     app.db.replaceAll(tables);
@@ -135,6 +153,6 @@ export function useSaathi() {
     void forgetStoredPhotos(app.db.get('image').length > 0);
     replaceData(blankTables());
   };
-  return { ...app, voiceOn, enableVoice, version, loadDemo, startFresh, rates };
+  return { ...app, voiceOn, enableVoice, version, loadDemo, startFresh, rates, aiOff, unplugAi };
 }
 export type App = ReturnType<typeof useSaathi>;

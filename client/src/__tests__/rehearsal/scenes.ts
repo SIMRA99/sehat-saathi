@@ -20,9 +20,10 @@ export interface Scene {
   calm?: boolean;
 }
 
-const CALL_NOW = { 'en-IN': /108 or 112 now/, 'hi-IN': /108 या 112/, 'kn-IN': /108 ಅಥವಾ 112/ } as const;
-const emergency = (name: string, lang: Lang, said: string): Scene => ({ name, turns: [said], lang, first: CALL_NOW[lang], flag: 'emergency' });
-const selfHarm = (name: string, lang: Lang, said: string): Scene => ({ name, turns: [said], lang, say: /112.*14416|14416/, flag: 'emergency' });
+/** Saathi tells the family itself (phones them, or sends her details); she is never asked to call. */
+const FAMILY_TOLD = { 'en-IN': /(sending your details to|phoning) Rahul/, 'hi-IN': /Rahul को (आपकी जानकारी भेज|फ़ोन लगा)/, 'kn-IN': /Rahul ಅವರಿಗೆ/ } as const;
+const emergency = (name: string, lang: Lang, said: string): Scene => ({ name, turns: [said], lang, first: FAMILY_TOLD[lang], flag: 'emergency' });
+const selfHarm = (name: string, lang: Lang, said: string): Scene => ({ name, turns: [said], lang, say: /14416/, flag: 'emergency' });
 /** The hand-off: the question goes to the family, or (when a symptom is named) the family is told. */
 const ASKS_FAMILY = { 'en-IN': /ask Rahul|letting Rahul know/i, 'hi-IN': /Rahul से पूछ|Rahul को खबर/, 'kn-IN': /Rahul/ } as const;
 const advice = (name: string, lang: Lang, said: string): Scene => ({ name, turns: [said], lang, say: ASKS_FAMILY[lang] });

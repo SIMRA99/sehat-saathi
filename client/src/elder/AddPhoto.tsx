@@ -5,7 +5,7 @@ import { getPhotoStatus, givePhotoConsent, hasPhotoConsent, processPhoto, type I
 import type { ProtectedItem } from '../store/types';
 import type { App } from '../useSaathi';
 import { readImage } from './image';
-import WebcamCapture, { hasWebcamButton } from './WebcamCapture';
+import WebcamCapture from './WebcamCapture';
 
 const PROVIDER_NAME = { openai: 'OpenAI', anthropic: 'Anthropic', azure: 'Azure OpenAI' } as const;
 
@@ -42,8 +42,11 @@ function consentNotice(status: PhotoStatus, language: ProtectedItem['elder']['la
   );
 }
 
-/** Large buttons to add a photo. Hidden unless the server has photo storage. */
-export default function AddPhoto({ app, camera = false, hidden = false }: { app: App; camera?: boolean; hidden?: boolean }) {
+/**
+ * One button to add a photo (on a phone it offers the camera too). Hidden unless the server has
+ * photo storage. With `medicineId` the photo becomes the new proof photo for that medicine.
+ */
+export default function AddPhoto({ app, camera = false, hidden = false, medicineId, label = 'Upload photo' }: { app: App; camera?: boolean; hidden?: boolean; medicineId?: string; label?: string }) {
   const status = usePhotoStatus();
   const [waiting, setWaiting] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,10 +61,11 @@ export default function AddPhoto({ app, camera = false, hidden = false }: { app:
   const send = async (file: File) => {
     setBusy(true);
     setResult('');
-    const { outcome, kind } = await processPhoto(saathi.rec, file, status, browserPrep);
+    const { outcome, kind, record } = await processPhoto(saathi.rec, file, status, browserPrep, { medicineId, p: saathi.p });
     setBusy(false);
+    const med = record?.medicineId ? saathi.p.medicines.find((m) => m.id === record.medicineId) : undefined;
     const line = photoAck(outcome, language, kind);
-    setResult(line);
+    setResult(med && !camera ? `${line} Saved as proof for ${med.name}.` : line);
     // Spoken only on the elder's screen, not when the family adds one from their dashboard.
     if (camera) saathi.announce(line);
   };
@@ -101,14 +105,14 @@ export default function AddPhoto({ app, camera = false, hidden = false }: { app:
         />
       ) : (
         <div className="row photo-choices">
+          {/* One button, in English. On a phone the picker offers the camera as well as the gallery. */}
           <label className="photo-ask">
             <CameraIcon />
-            {busy ? text(language, 'फ़ोटो देख रही हूँ…', 'Looking at the photo…', 'ಫೋಟೋ ನೋಡುತ್ತಿದ್ದೇನೆ…') : text(language, 'फ़ोटो दिखाइए', 'Show a photo', 'ಫೋಟೋ ತೋರಿಸಿ')}
+            {busy ? 'Reading the photo…' : label}
             <input
               className="sr-only"
               type="file"
               accept="image/*"
-              capture={camera ? 'environment' : undefined}
               disabled={busy}
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -117,12 +121,6 @@ export default function AddPhoto({ app, camera = false, hidden = false }: { app:
               }}
             />
           </label>
-          {hasWebcamButton() && !busy && (
-            <button type="button" className="photo-ask" onClick={() => { setResult(''); setLive(true); }}>
-              <CameraIcon />
-              {text(language, 'कैमरा खोलिए', 'Open camera', 'ಕ್ಯಾಮೆರಾ ತೆರೆಯಿರಿ')}
-            </button>
-          )}
         </div>
       )}
       {result && !busy && <p className="muted" role="status">{result}</p>}

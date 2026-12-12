@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BrandMark } from '../icons';
+import { JoinFamily } from '../family/CloudSave';
 import type { App } from '../useSaathi';
 
 /** One dose call, word for word as the app runs it: the dose is logged only after the repeat-back. */
@@ -35,7 +36,7 @@ function useCallStep(lines: number): number {
 }
 
 /** The first page for anyone not registered yet. Registered users go straight to Saathi. */
-export default function Landing({ app, onRegister, onDemo, onOpen }: { app: App; onRegister(): void; onDemo(): void; onOpen?(): void }) {
+export default function Landing({ app, onRegister, onDemo, onOpen, onJoined }: { app: App; onRegister(): void; onDemo(): void; onOpen?(): void; onJoined?(): void }) {
   const stage = app.db.get('state').onboarding?.stage ?? 1;
   const registered = app.saathi.p.activated;
   const started = stage > 1 || !!app.saathi.p.elder.name;
@@ -73,6 +74,7 @@ export default function Landing({ app, onRegister, onDemo, onOpen }: { app: App;
             )}
           </div>
           {!registered && <p className="lp-note">No sign-up. The demo loads a sample: Amma, 72, with two months of history.</p>}
+          {!registered && <div className="lp-join"><JoinFamily app={app} compact onJoined={onJoined} /></div>}
         </div>
 
         <aside className="lp-call" aria-label="A sample dose call">

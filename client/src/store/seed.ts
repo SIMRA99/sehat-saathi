@@ -1,6 +1,6 @@
 import { syncHealthBeliefs } from '../logic/healthMemory';
 import { addDays, atTime, dateKey, MINUTE } from '../logic/time';
-import type { Alert, Belief, Consult, Dose, Episode, ProtectedItem, Tables } from './types';
+import type { Alert, Belief, Consult, Dose, Episode, ImageRecord, ProtectedItem, Tables } from './types';
 
 export const seedProtected = (): ProtectedItem => ({
   elder: {
@@ -102,13 +102,45 @@ function history(p: ProtectedItem, today: string) {
   return { dose, episode, alert, consult };
 }
 
-/** The demo shown in the app: one medicine in the morning, one at night. */
+/** Sample photos for the demo, served from client/public/demo-photos (credits in CREDITS.txt there). */
+export const DEMO_PHOTO_PREFIX = 'demo:';
+export const demoPhotoUrl = (blobId: string): string | null =>
+  blobId.startsWith(DEMO_PHOTO_PREFIX) && /^[a-z0-9-]+$/.test(blobId.slice(DEMO_PHOTO_PREFIX.length)) ? `/demo-photos/${blobId.slice(DEMO_PHOTO_PREFIX.length)}.jpg` : null;
+
+/** Three photos the family "uploaded" during registration, already read and confirmed by them. */
+function demoImages(now: number): ImageRecord[] {
+  const day = 24 * 60 * MINUTE;
+  const note = (id: string, file: string, ago: number, subjectKey: string, description: string, fields: Record<string, string>, previous: string[] = [], version = 1): ImageRecord => ({
+    id, blobId: `${DEMO_PHOTO_PREFIX}${file}`, kind: 'medicine_strip', subjectKey, description, fields,
+    medicineId: subjectKey.startsWith('amlodipine') ? 'bp' : 'heart',
+    capturedAt: now - ago * day, version, previousVersionIds: previous, status: 'approved', confidence: 0.92, readable: true,
+  });
+  return [
+    note('demo-img-amlo', 'amlodipine', 58, 'amlodipine-5mg',
+      'A bottle of Amlodipine 5 mg (Apo-Amlo 5) tablets, with small round white tablets in a pill box.',
+      { name: 'Amlodipine', strength: '5 mg', appearance: 'small round white tablet' }),
+    note('demo-img-clop-1', 'clopidogrel-1', 58, 'clopidogrel-75mg',
+      'Clopidogrel 75 mg tablets: round pink tablets marked "34" on one side, one broken in half.',
+      { name: 'Clopidogrel', strength: '75 mg', appearance: 'round pink tablet, marked 34' }),
+    note('demo-img-clop-2', 'clopidogrel-2', 12, 'clopidogrel-75mg',
+      'A new pack of Clopidogrel 75 mg: the same round pink tablets, marked "34" on one side and "E" on the other.',
+      { name: 'Clopidogrel', strength: '75 mg', appearance: 'round pink tablet, marked 34 and E' }, ['demo-img-clop-1'], 2),
+  ];
+}
+
+/** The demo shown in the app: one medicine in the morning, one at night, with real names and photos. */
 export function demoTables(now = Date.now()): Tables {
   const p = seedProtected();
-  p.medicines = p.medicines.filter((m) => m.id === 'bp' || m.id === 'heart');
+  p.medicines = p.medicines.filter((m) => m.id === 'bp' || m.id === 'heart').map((m) => (m.id === 'bp'
+    ? { ...m, name: 'Amlodipine 5 mg' }
+    : { ...m, name: 'Clopidogrel 75 mg', description: 'gulabi gol goli', unit: 'goli' as const }));
+  // The demo shows the full emergency flow, so the emergency services are contacted too.
+  p.settings = { ...p.settings, callEmergencyServices: true };
+  p.combinations = [{ a: 'Clopidogrel 75 mg', b: 'ibuprofen', note: 'Painkillers like ibuprofen should not be taken with Clopidogrel (bleeding risk).' }];
   const tables = seedTables(now, p);
   // Enough stock that the demo calls don't also ask for a count.
   tables.stock = p.medicines.map((m) => ({ medicineId: m.id, count: 20, seq: 0 }));
+  tables.image = demoImages(now);
   return tables;
 }
 

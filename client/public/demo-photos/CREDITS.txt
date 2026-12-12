@@ -1,0 +1,14 @@
+Sample medicine photos used by the Sehat Saathi demo data (from Wikimedia Commons).
+
+amlodipine.jpg
+  "Apo-amlo 5 mg tbl.jpg" by Tomino de WS, CC BY-SA 4.0
+  https://commons.wikimedia.org/wiki/File:Apo-amlo_5_mg_tbl.jpg
+  Resized to 960 px wide.
+
+clopidogrel-1.jpg
+  "Clopidogrel 1.jpg" by Mx. Granger, CC0 (public domain)
+  https://commons.wikimedia.org/wiki/File:Clopidogrel_1.jpg
+
+clopidogrel-2.jpg
+  "Clopidogrel 2.jpg" by Mx. Granger, CC0 (public domain)
+  https://commons.wikimedia.org/wiki/File:Clopidogrel_2.jpg

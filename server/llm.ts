@@ -166,6 +166,22 @@ function replyText(provider: LlmConfig['provider'], data: unknown): string {
   return d.content?.filter((b) => b.type === 'text').map((b) => b.text).join('') ?? '';
 }
 
+/**
+ * The provider's own reason for refusing ("PermissionDenied: Public access is disabled"), for the server log.
+ * Only the error code and message are kept, cut short, never the request, so nothing she said is logged.
+ */
+export async function providerError(res: Response): Promise<string> {
+  try {
+    const body = obj(await res.json());
+    const err = obj(body.error);
+    const code = str(err.code ?? err.type, 60).replace(/[^\w .:-]/g, '');
+    const message = str(err.message, 160).replace(/[\r\n]+/g, ' ').replace(/(key|token)[^ ]*\s*[:=]\s*\S+/gi, '$1=[hidden]');
+    return code || message ? ` (${[code, message].filter(Boolean).join(': ')})` : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function fetchProviderText(
   config: LlmConfig,
   req: { url: string; headers: Record<string, string>; body: object },
@@ -177,7 +193,7 @@ export async function fetchProviderText(
       method: 'POST', headers: { 'content-type': 'application/json', ...req.headers }, body: JSON.stringify(req.body), signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
-      console.warn(`LLM call failed with status ${res.status}`);
+      console.warn(`LLM call failed with status ${res.status}${await providerError(res)}`);
       return null;
     }
     return replyText(config.provider, await res.json());
@@ -439,6 +455,19 @@ export const AGENT_TOOLS: AgentToolDef[] = [
         time: { type: 'string', description: '24-hour HH:MM time' },
       },
       required: ['anchor', 'time'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'remember_fact',
+    description: 'Remember something lasting she told you about her life: a habit, routine, preference, a person or a place (e.g. "goes to the temple on Tuesdays", "daughter is Priya"). Not medicines, doses or health conditions.',
+    parameters: {
+      type: 'object',
+      properties: {
+        topic: { type: 'string', description: 'Short English label, e.g. "Temple visit", "Daughter\'s name", "Evening walk"' },
+        fact: { type: 'string', description: 'The fact in one short English sentence' },
+      },
+      required: ['topic', 'fact'],
       additionalProperties: false,
     },
   },
@@ -953,12 +982,14 @@ function withinLimit(lines: string[]): string {
 
 /** After the fixed emergency lines: she is still talking, and deserves an answer. */
 const emergencyTalkLines = [
-  'AN EMERGENCY HAS BEEN RAISED and she has already been told to call 108 or 112. Now keep her company.',
+  'AN EMERGENCY HAS BEEN RAISED. Now keep her company and listen to her.',
+  '- If facts.familyRung is "yes", Saathi has already phoned her family: do not ask her to phone anyone. You may say you have phoned them, but never that they answered or are coming. If she herself wants to phone 108, an ambulance or someone, warmly say yes, please do.',
+  '- If facts.familyRung is "no", Saathi could not phone but has sent her details to her family: say so if helpful. Do not ask her to phone anyone; if she herself wants to phone 108, an ambulance or someone, warmly say yes, please do.',
   '- Answer what she just said, calmly. Reassure her that you are here and listening.',
   '- Give no instructions about her body (sitting, lying, breathing, walking) and no medicine, food, drink or remedy: such a line is refused.',
   '- Never diagnose or guess what is wrong.',
   '- Never say she is fine or will be fine. Never say help, an ambulance or a person is coming, or that a call connected, unless the facts say so.',
-  '- If she is worse or asks what to do, tell her to call 108 or 112.',
+  '- If she is worse or asks what to do: tell her you are with her and that her family has been phoned (familyRung "yes") or sent her details (familyRung "no"). Never tell her to make a call herself.',
 ];
 
 /** Last in the prompt on purpose: the instruction read most recently is followed most closely. */
@@ -997,6 +1028,7 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     '- Emergencies (chest pain, trouble breathing, face drooping, slurred speech, a weak arm, heavy bleeding, fainting, a seizure, poisoning or overdose, wanting to die, a child in danger): stop everything and call `raise_emergency`; if you cannot, tell her to call 108 or 112 now. For wanting to die also give Tele-MANAS 14416, with warmth and no lecture.',
     '- Never contradict her doctor and never tell her to stop or change a medicine.',
     '- Never give medical advice, never answer health/medicine questions, never suggest remedies or foods outside the approved comfort plan, never mention dose amounts or change doses.',
+    '- Facts her family entered are not advice: when she asks the name of her medicine, what it is for, what it looks like, or at what time she takes it, answer warmly from the Medicines list or `read_schedule`, using the name exactly as written there (and her own name for it, if she has one). Do not use ask_family for these. Questions about whether to take, skip, double, stop or mix a medicine still go to her family.',
     '- Never log a dose as taken unless the active call is already in CONFIRM state and she clearly confirmed yes; in WAIT_REPLY, use status="needs_confirm" first.',
     '- If she mentions a symptom, a doubt about a dose or food with medicine, or you are not sure your line is safe, end your line with the tag [risk:high]. It is removed before speaking.',
     'Conversation rules:',
@@ -1045,6 +1077,7 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     '- Use the provided tools to inspect schedule, memory, and multi-day history/patterns (`read_history_patterns`) to notice late/missed doses or repeated symptoms.',
     '- Whenever she says anything about whether, when or why she has or has not taken the pending medicine, call `propose_dose_status` (or `schedule_callback`); words alone record nothing.',
     '- When helpful, schedule a check-in (`schedule_checkin`), record an observation (`record_observation`), or tell the family (`alert_family`).',
+    '- Whenever she tells you a daily time (prayer, waking, meals, bath, sleep), call `record_routine_time`. Whenever she tells you something lasting about her life (a habit, a person, a place, a preference), call `remember_fact`, so Saathi learns it.',
     '- When a tool returns `spokenPrompt` / `requiredFacts`, write ONE warm, nurse-like line in her language that keeps ALL required facts accurately (medicine in her words, confirm question, exact minutes, family name, or comfort-plan steps verbatim), or return "" to speak the code-owned prompt.',
     '- Call `ask_family` only when she actually asks a medical, food or medicine question, or asks for her family. If you simply did not understand, say so briefly and warmly.',
     '- For chest pain, trouble breathing, a fall, fainting, bleeding, or a cry for help, call `raise_emergency`.',
@@ -1184,7 +1217,7 @@ export async function callAgentLlm(config: LlmConfig, req: AgentRequest, fetchIm
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) {
-        console.warn(`LLM call failed with status ${res.status}`);
+        console.warn(`LLM call failed with status ${res.status}${await providerError(res)}`);
         // Only a fault on their side is worth a second try; a bad key or a limit is not.
         if (res.status >= 500) continue;
         return null;

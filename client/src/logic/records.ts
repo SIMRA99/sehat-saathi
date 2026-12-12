@@ -22,6 +22,12 @@ export interface TurnNotes {
   risk?: RiskAssessment;
   police?: PoliceOutcome;
   decisions: string[];
+  /** what the AI agent did this turn, for the brain view */
+  draft?: string;
+  tools?: string[];
+  aiError?: string;
+  startedAt?: number;
+  ms?: number;
 }
 const newTurnNotes = (): TurnNotes => ({ heard: '', family: false, alerted: false, said: [], decisions: [] });
 
@@ -31,11 +37,21 @@ export class Records {
 
   constructor(readonly db: Db, private realNow: () => number = Date.now) {}
 
-  beginTurn(): void { this.turn = newTurnNotes(); }
+  beginTurn(): void { this.turn = { ...newTurnNotes(), startedAt: this.realNow() }; }
 
   private notes(): Partial<Decision> {
-    const { risk, police, said } = this.turn;
-    return { ...(risk ? { risk, said: said.join(' ') } : {}), ...(police ? { police } : {}) };
+    const { risk, police, said, draft, tools, aiError, ms } = this.turn;
+    return {
+      ...(risk ? { risk, said: said.join(' ') } : {}), ...(police ? { police } : {}),
+      ...(draft ? { draft } : {}), ...(tools?.length ? { tools } : {}), ...(aiError ? { aiError } : {}), ...(ms !== undefined ? { ms } : {}),
+    };
+  }
+  /** What the AI agent produced this turn: its wording (spoken or not), the tools it used, or why it failed. */
+  aiTrace(t: { draft?: string; tools?: string[]; error?: string }): void {
+    if (t.draft?.trim()) this.turn.draft = t.draft.trim();
+    if (t.tools?.length) this.turn.tools = [...new Set([...(this.turn.tools ?? []), ...t.tools])];
+    if (t.error) this.turn.aiError = t.error;
+    this.annotate();
   }
   private annotate(): void {
     const ids = new Set(this.turn.decisions);
@@ -52,6 +68,7 @@ export class Records {
       reasons: [...new Set([...(before?.reasons ?? []), ...risk.reasons])],
     };
     this.turn.said.push(text);
+    if (this.turn.ms === undefined && this.turn.startedAt !== undefined) this.turn.ms = this.realNow() - this.turn.startedAt;
     this.annotate();
   }
   policed(outcome: PoliceOutcome): void {

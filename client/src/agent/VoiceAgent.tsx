@@ -10,7 +10,7 @@ import type { Decision } from '../store/types';
 import type { App } from '../useSaathi';
 
 export type OrbState = 'idle' | 'listening' | 'speaking' | 'thinking' | 'ringing' | 'emergency';
-type View = 'home' | 'family' | 'report' | 'new';
+type View = 'home' | 'family' | 'report' | 'memory' | 'brain' | 'new';
 
 const LABEL: Record<OrbState, string> = {
   idle: 'Resting',
@@ -131,6 +131,8 @@ export default function VoiceAgent({ app, onNavigate, showBrain = false }: { app
               {open > 0 && <span className="badge inline">{open} to answer</span>}
             </button>
             <button onClick={() => onNavigate('report')}><span>Monthly report</span></button>
+            <button onClick={() => onNavigate('memory')}><span>What Saathi knows</span></button>
+            <button onClick={() => onNavigate('brain')}><span>Agent brain</span></button>
             <button onClick={() => onNavigate('home')}><span>Home</span></button>
             <button onClick={() => onNavigate('new')}><span>Register someone new</span></button>
           </nav>

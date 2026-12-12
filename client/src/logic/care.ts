@@ -1,6 +1,7 @@
 import { hasFamilyMentioned } from './agent';
 import { assessOk, assessRecovery, detectDistress, type Distress } from './distress';
-import { callNow, CHECKBACK_MIN, emergencyScript, familyScript, guardianScript, REASSURANCE, REASSURE_MS, safeNow, symptomLabel, WATCH_ACK_MIN } from './escalation';
+import { buildEmergencyReport } from './emergencyReport';
+import { callingFamily, CHECKBACK_MIN, familyScript, guardianScript, REASSURANCE_RUNG, REASSURANCE_SENT, REASSURE_MS, safeNow, sendingDetails, symptomLabel, WATCH_ACK_MIN } from './escalation';
 import { checkSuggestion, guard } from './guardrails';
 import { normalize, parseNumber, toDevanagari } from './normalize';
 import { newId, type Records } from './records';
@@ -397,8 +398,10 @@ export class Care {
     this.setLevel('emergency');
     this.rec.finishTasks((t) => t.kind === 'checkback' || t.kind === 'watch_ack');
     const { p } = this.host;
-    const script = emergencyScript(p, symptoms, this.rec.db.get('dose'), this.rec.now());
-    this.rec.db.update('state', (s) => { s.callCards = []; });
+    const helplineOn = !!p.settings.callEmergencyServices;
+    const report = buildEmergencyReport(p, symptoms, heard.trim(), this.rec.db.get('dose'), this.rec.now(), symptomLabel, helplineOn);
+    const script = report.description;
+    this.rec.db.update('state', (s) => { s.callCards = []; s.emergencyReport = report; });
     const { family, guardian, emergency } = p.contacts;
     this.addCard(family.name, family.relation, family.phone, familyScript(p, symptoms));
     this.addCard(guardian.name, guardian.relation, guardian.phone, guardianScript(p, symptoms, true));
@@ -408,26 +411,39 @@ export class Care {
       heard, route, intent: 'EMERGENCY', guardrails: guard('emergency', []).checks, options: ['Escalate to emergency'],
       chosen: 'No remedies. Alert family and guardian, call the emergency number', contacted: [family.name, guardian.name, emergency.phone],
     });
-    // Which number to call comes first. Spoken slowly: it may be the one thing she needs to remember.
-    for (const line of callNow(symptoms[0], this.elder, this.lang)) this.host.say(line, { priority: true, slow: true });
-    this.host.say(safeNow(symptoms[0], this.lang), { priority: true });
     // The dispatcher script (address, phone numbers) stays on the call cards; she only hears calm words.
-    // Only what really happens is said: "calling" when a phone will ring, otherwise ask her to phone.
-    this.host.say(
-      this.host.ringFamily?.()
-        ? (this.kn ? `ನಾನು ${family.name} ಅವರಿಗೆ ಕರೆ ಮಾಡುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am calling ${family.name} now.` : `मैं ${family.name} को फ़ोन लगा रही हूँ।`)
-        : (this.kn ? `ದಯವಿಟ್ಟು ${family.name} ಅವರಿಗೂ ಕರೆ ಮಾಡಿ.` : this.en ? `Please phone ${family.name} too.` : `${family.name} को भी फ़ोन कीजिए।`),
-      { priority: true },
-    );
-    this.host.say(REASSURANCE(this.elder, this.lang), { priority: true });
+    // Only what really happens is said. When Saathi's own call goes out, she is asked to do nothing:
+    // Saathi rings the family, then stays and listens.
+    this.familyRung = this.host.ringFamily?.() ?? false;
+    if (this.familyRung) {
+      const helpline = !!p.settings.callEmergencyServices;
+      for (const line of callingFamily(symptoms[0], this.elder, family.name, helpline, this.lang)) this.host.say(line, { priority: true, slow: true });
+      this.host.say(safeNow(symptoms[0], this.lang), { priority: true });
+      this.host.say(this.kn ? `ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ಕೇಳುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am right here, listening.` : `मैं यहीं हूँ, आपकी बात सुन रही हूँ।`, { priority: true });
+    } else {
+      // No phone line to ring (calling not set up): Saathi still sends her details itself (the family's
+      // dashboard alert and the call cards with the script) and she is not asked to phone anyone.
+      const helpline = !!p.settings.callEmergencyServices;
+      for (const line of sendingDetails(symptoms[0], this.elder, family.name, helpline, this.lang)) this.host.say(line, { priority: true, slow: true });
+      this.host.say(safeNow(symptoms[0], this.lang), { priority: true });
+      this.host.say(this.kn ? `ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ಕೇಳುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am right here, listening.` : `मैं यहीं हूँ, आपकी बात सुन रही हूँ।`, { priority: true });
+    }
     this.lastReassured = this.realNow();
+  }
+
+  /** True once Saathi's own call to the family has gone out; set back to false if it did not go through. */
+  familyRung = false;
+
+  private reassuranceLine(): string {
+    const family = this.host.p.contacts.family.name;
+    return this.familyRung ? REASSURANCE_RUNG(this.elder, family, this.lang) : REASSURANCE_SENT(this.elder, family, this.lang);
   }
 
   reassure(force = false): void {
     if (this.level !== 'emergency') return;
     if (this.realNow() - this.lastReassured < (force ? 8000 : REASSURE_MS)) return;
     this.lastReassured = this.realNow();
-    this.host.say(REASSURANCE(this.elder, this.lang));
+    this.host.say(this.reassuranceLine());
   }
 
   acknowledge(alertId: string): void {
@@ -441,7 +457,8 @@ export class Care {
   resolve(): void {
     this.setLevel('calm');
     this.phase = null;
-    this.rec.db.update('state', (s) => { s.callCards = []; });
+    this.familyRung = false;
+    this.rec.db.update('state', (s) => { s.callCards = []; delete s.emergencyReport; });
     this.rec.db.update('alert', (all) => all.map((a) => (a.severity === 'emergency' || a.severity === 'watch' ? { ...a, acknowledged: true } : a)));
     this.rec.decision({ heard: '(family)', route: 'reflex', intent: 'RESOLVED', chosen: 'Family marked the situation as resolved' });
   }

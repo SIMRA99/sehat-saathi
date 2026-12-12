@@ -29,6 +29,27 @@ const VARIANTS: Record<string, string> = {
   choti: 'chhoti', baje: 'baje', nashtaa: 'nashta', naashta: 'nashta', naashte: 'nashte', khane: 'khaane', nahane: 'nahaane',
 };
 
+/**
+ * English words that speech-to-text writes in Devanagari ("बाय", "चेस्ट पेन", "मेडिसिन"), back to English,
+ * so the same word lists catch them. Keyed by the exact spelling, so Hindi words that merely look alike
+ * keep their meaning: गुड़ (jaggery) is not गुड (good), and बाई / आई / लो are left alone.
+ */
+const DEV_ENGLISH: Record<string, string> = Object.fromEntries(([
+  ['bye', 'बाय'], ['bye bye', 'बायबाय'], ['hi', 'हाय'], ['hello', 'हेलो हैलो हलो हेल्लो'], ['ok', 'ओके ओकै ओक ओक़े'], ['okay', 'ओकेय'],
+  ['thank', 'थैंक थेंक'], ['thanks', 'थैंक्स थेंक्स थैंकस'], ['thank you', 'थैंक्यू थैंकयू थैंकू थेंक्यू'], ['you', 'यू'], ['sorry', 'सॉरी सारी सोरी'],
+  ['please', 'प्लीज़ प्लीज'], ['welcome', 'वेलकम'], ['yes', 'यस'], ['good', 'गुड'], ['night', 'नाइट नाईट'], ['morning', 'मॉर्निंग मार्निंग मोर्निंग'],
+  ['evening', 'इवनिंग ईवनिंग'], ['how', 'हाउ'], ['are', 'आर'], ['fine', 'फ़ाइन फाइन'], ['take', 'टेक'], ['care', 'केयर'], ['much', 'मच'], ['very', 'वेरी'],
+  ['doctor', 'डॉक्टर डाक्टर डोक्टर डॉक्टर'], ['medicine', 'मेडिसिन मेडिसीन मेडिसन मेडीसिन'], ['tablet', 'टैबलेट टेबलेट टेबलट टैबलट'],
+  ['capsule', 'कैप्सूल केप्सूल'], ['problem', 'प्रॉब्लम प्रोब्लम प्राब्लम प्रॉबलम'], ['emergency', 'इमरजेंसी इमर्जेंसी एमरजेंसी'],
+  ['ambulance', 'एम्बुलेंस एंबुलेंस एम्बुलैंस'], ['chest', 'चेस्ट'], ['pain', 'पेन पैन'], ['heart', 'हार्ट'], ['attack', 'अटैक अटेक'],
+  ['hospital', 'हॉस्पिटल हास्पिटल'], ['phone', 'फ़ोन फोन'], ['call', 'कॉल काल'], ['miss', 'मिस'], ['tension', 'टेंशन टेन्शन'],
+  ['stress', 'स्ट्रेस'], ['fever', 'फीवर फ़ीवर'], ['headache', 'हेडेक हेडएक हैडेक'], ['weakness', 'वीकनेस'], ['dizzy', 'डिज़ी डिजी'],
+  ['breathing', 'ब्रीदिंग'], ['blood', 'ब्लड'], ['pressure', 'प्रेशर प्रैशर'], ['lonely', 'लोनली'], ['sad', 'सैड'], ['help', 'हेल्प'],
+  ['report', 'रिपोर्ट'], ['test', 'टेस्ट'], ['dose', 'डोज़ डोज'], ['double', 'डबल'], ['mistake', 'मिस्टेक'], ['time', 'टाइम टाईम'],
+] as Array<[string, string]>).flatMap(([en, devs]) => devs.split(' ').map((d) => [canon(d), en] as [string, string])));
+/** Short English phrases whose words are also Hindi words on their own ("आई" = came, "सी" as in थोड़ी सी). */
+const DEV_ENGLISH_PHRASES: Array<[string, string]> = [['आई एम', 'i am'], ['आई ऍम', 'i am'], ['सी यू', 'see you'], ['गुड बाय', 'good bye'], ['ओके बाय', 'ok bye']].map(([d, r]) => [canon(d), r]);
+
 const VOWELS: Record<string, string> = { अ: 'a', आ: 'aa', इ: 'i', ई: 'i', उ: 'u', ऊ: 'u', ए: 'e', ऐ: 'ai', ओ: 'o', औ: 'au', ऑ: 'o' };
 const MATRAS: Record<string, string> = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ृ': 'ri', 'ं': 'n', 'ः': 'h' };
 const CONSONANTS = 'क:k ख:kh ग:g घ:gh ङ:n च:ch छ:chh ज:j झ:jh ञ:n ट:t ठ:th ड:d ढ:dh ण:n त:t थ:th द:d ध:dh न:n प:p फ:ph ब:b भ:bh म:m य:y र:r ल:l व:v श:sh ष:sh स:s ह:h';
@@ -62,11 +83,12 @@ export function normalize(text: string): string {
     .replace(/[^a-z0-9\u0900-\u097F\u0C80-\u0CFF]+/g, ' ')
     .trim();
   s = ` ${s} `;
+  for (const [dev, roman] of DEV_ENGLISH_PHRASES) s = s.split(` ${dev} `).join(` ${roman} `);
   for (const [dev, roman] of phraseMap) s = s.split(` ${dev} `).join(` ${roman} `);
   return s
     .split(/\s+/)
     .filter(Boolean)
-    .map((w) => (/[ऀ-ॿ]/.test(w) ? wordMap.get(w) ?? transliterate(w) : w))
+    .map((w) => (/[ऀ-ॿ]/.test(w) ? DEV_ENGLISH[w] ?? wordMap.get(w) ?? transliterate(w) : w))
     .map((w) => VARIANTS[w] ?? w)
     .join(' ');
 }

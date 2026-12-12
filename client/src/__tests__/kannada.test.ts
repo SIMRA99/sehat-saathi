@@ -57,7 +57,7 @@ describe('Kannada normalization, numbers, time, and registration', () => {
     expect(parseTimeAnswer('ಒಂಬತ್ತೂವರೆ ಗಂಟೆಗೆ', 'breakfast')).toBe('09:30');
     expect(parseTimeAnswer('ಹತ್ತು ಗಂಟೆಗೆ', 'dinner')).toBe('22:00');
     expect(spokenTime('21:00', 'kn-IN')).toBe('9 ಗಂಟೆಗೆ');
-    expect(parseRoutine('ತಿಂಡಿ 10 ಗಂಟೆಗೆ ಮಾಡಿದೆ', atTime('2026-11-27', '10:30'))).toEqual({ anchor: 'breakfast', time: '10:00' });
+    expect(parseRoutine('ತಿಂಡಿ 10 ಗಂಟೆಗೆ ಮಾಡಿದೆ', atTime('2026-11-27', '10:30'))).toEqual({ anchor: 'breakfast', time: '10:00', spoken: true });
     expect(cleanAnswer('ನನ್ನ ಹೆಸರು ಕಮಲಾ')).toBe('ಕಮಲಾ');
 
     const p = seedProtected();
@@ -95,7 +95,8 @@ describe('Kannada emergency and distress handling', () => {
       expect(t.saathi.alertLevel).toBe('emergency');
       expect(t.saathi.call).toBeNull();
       expect(t.db.get('state').callCards.map((c) => c.phone)).toEqual(['+91 90000 00001', '+91 90000 00002', '112']);
-      expect(t.spoken.at(-1)).toBe('ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ಅಮ್ಮ. 108 ಅಥವಾ 112 ಗೆ ಕರೆ ಮಾಡಿ.');
+      expect(t.spoken.at(-1)).toBe('ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ಕೇಳುತ್ತಿದ್ದೇನೆ.');
+      expect(t.spoken.join(' ')).not.toMatch(/108|112/);
     }
   });
 

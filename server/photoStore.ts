@@ -1,12 +1,12 @@
 /**
- * Permanent storage for original photos. `PhotoStorage` is the seam for Azure Blob or S3 later;
- * only the local-disk version exists today.
+ * Permanent storage for original photos: on a local disk (PHOTO_STORE_DIR) or in Postgres (DATABASE_URL).
  *
  * `owner` is always `ownerKey(token)`: a hash, so the browser's secret is never written anywhere.
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import type { Queryable } from './database';
 
 export const MAX_ORIGINAL_BYTES = 8 * 1024 * 1024;
 export const MAX_PHOTOS_PER_OWNER = 200;
@@ -95,35 +95,96 @@ export class DiskPhotoStorage implements PhotoStorage {
     await fs.rm(this.dir(owner), { recursive: true, force: true });
   }
 
-  private seal(bytes: Buffer, aad: string): Buffer {
-    if (!this.key) return bytes;
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', this.key, iv);
-    cipher.setAAD(Buffer.from(aad));
-    const body = Buffer.concat([cipher.update(bytes), cipher.final()]);
-    return Buffer.concat([SEALED, iv, cipher.getAuthTag(), body]);
+  private seal(bytes: Buffer, aad: string): Buffer { return seal(this.key, bytes, aad); }
+  private open(data: Buffer, aad: string): Buffer { return open(this.key, data, aad); }
+}
+
+function seal(key: Buffer | null, bytes: Buffer, aad: string): Buffer {
+  if (!key) return bytes;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from(aad));
+  const body = Buffer.concat([cipher.update(bytes), cipher.final()]);
+  return Buffer.concat([SEALED, iv, cipher.getAuthTag(), body]);
+}
+
+/** Files saved before a key was set stay readable. A sealed file without the right key throws. */
+function open(key: Buffer | null, data: Buffer, aad: string): Buffer {
+  if (!data.subarray(0, 4).equals(SEALED)) return data;
+  if (!key) throw new Error('photo is encrypted and no key is set');
+  const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(4, 16));
+  decipher.setAAD(Buffer.from(aad));
+  decipher.setAuthTag(data.subarray(16, 32));
+  return Buffer.concat([decipher.update(data.subarray(32)), decipher.final()]);
+}
+
+export const PHOTO_SCHEMA = `CREATE TABLE IF NOT EXISTS photos (
+  owner TEXT NOT NULL,
+  id TEXT NOT NULL,
+  bytes BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner, id)
+)`;
+
+/** Originals in Postgres, so they survive redeploys on hosts whose disk is wiped (Render's free plan). */
+export class PgPhotoStorage implements PhotoStorage {
+  readonly encrypted: boolean;
+  private ready: Promise<unknown> | null = null;
+  constructor(private db: Queryable, private key: Buffer | null = null, private maxPerOwner = MAX_PHOTOS_PER_OWNER) {
+    this.encrypted = key !== null;
+  }
+  private init() { return (this.ready ??= this.db.query(PHOTO_SCHEMA).catch((e) => { this.ready = null; throw e; })); }
+  private check(owner: string, id?: string): boolean { return OWNER_RE.test(owner) && (id === undefined || ID_RE.test(id)); }
+
+  async put(owner: string, bytes: Buffer): Promise<{ id: string } | 'full'> {
+    if (!this.check(owner)) throw new Error('bad owner');
+    await this.init();
+    const { rows } = await this.db.query('SELECT count(*)::int AS n FROM photos WHERE owner = $1', [owner]);
+    if (Number((rows[0] as { n: number }).n) >= this.maxPerOwner) return 'full';
+    const id = randomBytes(16).toString('hex');
+    await this.db.query('INSERT INTO photos (owner, id, bytes) VALUES ($1, $2, $3)', [owner, id, seal(this.key, bytes, `${owner}/${id}`)]);
+    return { id };
   }
 
-  /** Files saved before a key was set stay readable. A sealed file without the right key throws. */
-  private open(data: Buffer, aad: string): Buffer {
-    if (!data.subarray(0, 4).equals(SEALED)) return data;
-    if (!this.key) throw new Error('photo is encrypted and no key is set');
-    const decipher = createDecipheriv('aes-256-gcm', this.key, data.subarray(4, 16));
-    decipher.setAAD(Buffer.from(aad));
-    decipher.setAuthTag(data.subarray(16, 32));
-    return Buffer.concat([decipher.update(data.subarray(32)), decipher.final()]);
+  async get(owner: string, id: string): Promise<Buffer | null> {
+    if (!this.check(owner, id)) return null;
+    await this.init();
+    const { rows } = await this.db.query('SELECT bytes FROM photos WHERE owner = $1 AND id = $2', [owner, id]);
+    const r = rows[0] as { bytes: Buffer } | undefined;
+    return r ? open(this.key, Buffer.from(r.bytes), `${owner}/${id}`) : null;
+  }
+
+  async has(owner: string, id: string): Promise<boolean> {
+    if (!this.check(owner, id)) return false;
+    await this.init();
+    return (await this.db.query('SELECT 1 FROM photos WHERE owner = $1 AND id = $2', [owner, id])).rows.length > 0;
+  }
+
+  async delete(owner: string, id: string): Promise<boolean> {
+    if (!this.check(owner, id)) return false;
+    await this.init();
+    return (await this.db.query('DELETE FROM photos WHERE owner = $1 AND id = $2 RETURNING id', [owner, id])).rows.length > 0;
+  }
+
+  async deleteAll(owner: string): Promise<void> {
+    if (!this.check(owner)) return;
+    await this.init();
+    await this.db.query('DELETE FROM photos WHERE owner = $1', [owner]);
   }
 }
 
-/** Storage is off unless PHOTO_STORE_DIR is set. A key that is set but unusable also turns it off: never store in the clear by mistake. */
-export function createPhotoStorage(env: Record<string, string | undefined>): { storage: PhotoStorage | null; reason: 'not_configured' | 'bad_key' | null } {
+/**
+ * A disk folder if PHOTO_STORE_DIR is set, otherwise the database if there is one, otherwise off.
+ * A key that is set but unusable also turns it off: never store in the clear by mistake.
+ */
+export function createPhotoStorage(env: Record<string, string | undefined>, db: Queryable | null = null): { storage: PhotoStorage | null; reason: 'not_configured' | 'bad_key' | null } {
   const dir = env.PHOTO_STORE_DIR?.trim();
-  if (!dir) return { storage: null, reason: 'not_configured' };
+  if (!dir && !db) return { storage: null, reason: 'not_configured' };
   const raw = env.PHOTO_ENCRYPTION_KEY?.trim();
   const key = raw ? parseEncryptionKey(raw) : null;
   if (raw && !key) {
     console.warn('PHOTO_ENCRYPTION_KEY must be 32 bytes (64 hex characters or base64). Photo storage is off.');
     return { storage: null, reason: 'bad_key' };
   }
-  return { storage: new DiskPhotoStorage(path.resolve(dir), key), reason: null };
+  return { storage: dir ? new DiskPhotoStorage(path.resolve(dir), key) : new PgPhotoStorage(db!, key), reason: null };
 }

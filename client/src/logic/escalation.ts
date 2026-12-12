@@ -15,6 +15,52 @@ export const REASSURANCE = (elder: string, lang: Elder['language'] = 'hi-IN') =>
 
 const pick = (lang: Elder['language'], hi: string, en: string, kn: string) => (lang === 'kn-IN' ? kn : lang === 'en-IN' ? en : hi);
 
+/** Said again while the emergency lasts, once Saathi has really rung the family: she is asked to do nothing. */
+export const REASSURANCE_RUNG = (elder: string, family: string, lang: Elder['language'] = 'hi-IN') =>
+  pick(lang, `मैं यहीं हूँ, ${toDevanagari(elder)}। मैंने ${family} को फ़ोन किया है।`, `I am right here, ${elder}. I have phoned ${family}.`, `ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ${elder}. ನಾನು ${family} ಅವರಿಗೆ ಕರೆ ಮಾಡಿದ್ದೇನೆ.`);
+
+/** Said again while the emergency lasts when no phone call could be made: her details were sent instead. */
+export const REASSURANCE_SENT = (elder: string, family: string, lang: Elder['language'] = 'hi-IN') =>
+  pick(lang, `मैं यहीं हूँ, ${toDevanagari(elder)}। मैंने ${family} को आपकी जानकारी भेज दी है।`, `I am right here, ${elder}. I have sent your details to ${family}.`, `ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ${elder}. ನಿಮ್ಮ ವಿವರಗಳನ್ನು ${family} ಅವರಿಗೆ ಕಳುಹಿಸಿದ್ದೇನೆ.`);
+
+/**
+ * The first words when no phone call can be made (calling not set up, or it failed): Saathi sends her
+ * details to the family itself (dashboard alert and call cards) and she is still not asked to phone.
+ */
+export const sendingDetails = (symptom: string, elder: string, family: string, helpline: boolean, lang: Elder['language'] = 'hi-IN'): string[] => {
+  const name = lang === 'hi-IN' ? toDevanagari(elder) : elder;
+  const sending = helpline
+    ? pick(lang, `${name}, मैं अभी ${family} को और आपातकालीन सेवा को आपकी जानकारी भेज रही हूँ।`, `${name}, I am sending your details to ${family} and the urgent-care service right now.`, `${name}, ನಿಮ್ಮ ವಿವರಗಳನ್ನು ಈಗಲೇ ${family} ಅವರಿಗೆ ಮತ್ತು ತುರ್ತು ಸೇವೆಗೆ ಕಳುಹಿಸುತ್ತಿದ್ದೇನೆ.`)
+    : pick(lang, `${name}, मैं अभी ${family} को आपकी जानकारी भेज रही हूँ।`, `${name}, I am sending your details to ${family} right now.`, `${name}, ನಿಮ್ಮ ವಿವರಗಳನ್ನು ಈಗಲೇ ${family} ಅವರಿಗೆ ಕಳುಹಿಸುತ್ತಿದ್ದೇನೆ.`);
+  if (symptom === SELF_HARM) {
+    return [
+      pick(lang, `${name}, आप अकेले नहीं हैं। मैं आपके साथ हूँ।`, `You are not alone, ${name}. I am here with you.`, `ನೀವು ಒಬ್ಬಂಟಿ ಅಲ್ಲ, ${name}. ನಾನು ನಿಮ್ಮ ಜೊತೆ ಇದ್ದೇನೆ.`),
+      sending,
+      pick(lang, 'आप चाहें तो टेली मानस 14416 पर भी बात कर सकती हैं।', 'If you like, you can also talk to Tele-MANAS on 14416.', 'ಬೇಕಿದ್ದರೆ ಟೆಲಿ ಮಾನಸ್ 14416 ಗೆ ಕೂಡ ಮಾತಾಡಬಹುದು.'),
+    ];
+  }
+  return [sending];
+};
+
+/**
+ * The first words when Saathi is ringing the family itself: she is not asked to phone anyone.
+ * For thoughts of self-harm the Tele-MANAS line is still offered, gently, as safe-messaging asks.
+ */
+export const callingFamily = (symptom: string, elder: string, family: string, helpline: boolean, lang: Elder['language'] = 'hi-IN'): string[] => {
+  const name = lang === 'hi-IN' ? toDevanagari(elder) : elder;
+  const ringing = helpline
+    ? pick(lang, `${name}, मैं अभी ${family} को और आपातकालीन नंबर पर फ़ोन लगा रही हूँ।`, `${name}, I am phoning ${family} and the urgent-care number right now.`, `${name}, ನಾನು ಈಗಲೇ ${family} ಅವರಿಗೆ ಮತ್ತು ತುರ್ತು ಸಂಖ್ಯೆಗೆ ಕರೆ ಮಾಡುತ್ತಿದ್ದೇನೆ.`)
+    : pick(lang, `${name}, मैं अभी ${family} को फ़ोन लगा रही हूँ।`, `${name}, I am phoning ${family} right now.`, `${name}, ನಾನು ಈಗಲೇ ${family} ಅವರಿಗೆ ಕರೆ ಮಾಡುತ್ತಿದ್ದೇನೆ.`);
+  if (symptom === SELF_HARM) {
+    return [
+      pick(lang, `${name}, आप अकेले नहीं हैं। मैं आपके साथ हूँ।`, `You are not alone, ${name}. I am here with you.`, `ನೀವು ಒಬ್ಬಂಟಿ ಅಲ್ಲ, ${name}. ನಾನು ನಿಮ್ಮ ಜೊತೆ ಇದ್ದೇನೆ.`),
+      ringing,
+      pick(lang, 'आप चाहें तो टेली मानस 14416 पर भी बात कर सकती हैं।', 'If you like, you can also talk to Tele-MANAS on 14416.', 'ಬೇಕಿದ್ದರೆ ಟೆಲಿ ಮಾನಸ್ 14416 ಗೆ ಕೂಡ ಮಾತಾಡಬಹುದು.'),
+    ];
+  }
+  return [ringing];
+};
+
 /**
  * The first thing she hears in an emergency. Saathi cannot send an ambulance, so it never says help
  * is coming: it says which number to call.

@@ -14,6 +14,7 @@ import {
 } from '../../../server/llm';
 import { buildRequest, type LlmResponse } from '../logic/deliberate';
 import { FALLBACK_LINE } from '../logic/engine';
+import { NOT_UNDERSTOOD } from '../logic/offScript';
 import { seedProtected } from '../store/seed';
 import { setup } from './harness';
 
@@ -201,7 +202,9 @@ describe('client handling of AI replies', () => {
   };
   it('uses the scripted line when no key is set', async () => {
     const t = await ask({ status: 'key_not_set' });
-    expect(t.said()).toContain(FALLBACK_LINE);
+    // Heard clearly, so not "I couldn't hear you": an honest "I did not understand" and what Saathi can do.
+    expect(t.said()).toContain(NOT_UNDERSTOOD['hi-IN']('अम्मा'));
+    expect(t.said()).not.toContain(FALLBACK_LINE);
     expect(t.saathi.aiStatus).toBe('key_not_set');
   });
   it('speaks a safe reply', async () => {

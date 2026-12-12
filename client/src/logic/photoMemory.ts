@@ -82,9 +82,49 @@ function photoApproval(rec: Records, imageId: string, action: 'confirm' | 'same'
   };
 }
 
-/** Save the note for a stored photo and ask the family to check it. */
-export function addPhoto(rec: Records, input: { blobId: string; analysis: ImageAnalysis | null }): { record: ImageRecord; outcome: PhotoOutcome } {
-  const planned = planPhoto(rec.db.get('image'), { ...input, id: newId(), now: rec.now() });
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !/^\d+$/.test(w) && !['tablet', 'tablets', 'capsule', 'strip', 'goli'].includes(w));
+
+/** Which of her medicines a photo shows, from the name read on it. Only a clear single match counts. */
+export function matchMedicine(p: ProtectedItem, record: Pick<ImageRecord, 'kind' | 'fields' | 'description' | 'subjectKey' | 'readable'>): string | undefined {
+  if (!record.readable || record.kind === 'food' || record.kind === 'report') return undefined;
+  const seen = new Set(words(`${record.fields.name ?? ''} ${record.subjectKey} ${record.kind === 'medicine_strip' ? record.description : ''}`));
+  const hits = p.medicines.filter((m) => words(m.name).some((w) => seen.has(w)));
+  return hits.length === 1 ? hits[0].id : undefined;
+}
+
+/** The photo that is proof for this medicine now: the newest current one linked to it. */
+export const proofFor = (all: ImageRecord[], medicineId: string): ImageRecord | undefined =>
+  currentRecords(all).find((r) => r.medicineId === medicineId);
+
+/** The family links a photo (and all its versions) to a medicine, or unlinks it. */
+export function linkToMedicine(db: Db, imageId: string, medicineId: string | undefined): void {
+  const all = db.get('image');
+  const row = all.find((r) => r.id === imageId);
+  if (!row) return;
+  const root = rootOf(row);
+  db.update('image', (rows) => rows.map((r) => (rootOf(r) === root ? { ...r, medicineId } : r)), 'family');
+}
+
+/**
+ * Save the note for a stored photo and ask the family to check it. With `medicineId` (the
+ * "Update photo" button on a medicine) it becomes the new version of that medicine's proof photo.
+ */
+export function addPhoto(rec: Records, input: { blobId: string; analysis: ImageAnalysis | null; medicineId?: string }, p?: ProtectedItem): { record: ImageRecord; outcome: PhotoOutcome } {
+  const all = rec.db.get('image');
+  const planned = planPhoto(all, { ...input, id: newId(), now: rec.now() });
+  if (input.medicineId) {
+    const old = proofFor(all, input.medicineId);
+    planned.record = {
+      ...planned.record, medicineId: input.medicineId, maybeSameAs: undefined,
+      ...(old ? { version: nextVersion(all, old), previousVersionIds: [...old.previousVersionIds, old.id] } : { version: 1, previousVersionIds: [] }),
+    };
+    if (old) planned.outcome = 'updated';
+    else if (planned.outcome === 'updated' || planned.outcome === 'ask_same') planned.outcome = 'new';
+  } else {
+    const previous = all.find((r) => r.id === planned.record.previousVersionIds.at(-1));
+    const medicineId = previous?.medicineId ?? (p ? matchMedicine(p, planned.record) : undefined);
+    if (medicineId) planned.record = { ...planned.record, medicineId };
+  }
   const { record, outcome } = planned;
   rec.db.update('image', (all) => [...all, record]);
   if (record.readable) rec.db.update('approval', (all) => [...all, photoApproval(rec, record.id, outcome === 'ask_same' ? 'same' : 'confirm')]);
