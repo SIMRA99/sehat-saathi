@@ -120,11 +120,12 @@ const speak = (lang: FtLang, text: string) => `<Speak voice="${voice(lang).voice
 const xml = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
 
 /** Ask one question and listen. Long answers (address, medicines) get more time. */
-function askXml(s: FtSession, token: string, base: string, lines: string[]): string {
+function askXml(s: FtSession, token: string, base: string, lines: string[], first: string[] = []): string {
   const q = ORDER[s.step];
   const long = q === 'address' || q === 'medicine' || q === 'more';
   return xml(
-    `<GetInput action="${escapeXml(`${base}${FT_PATH}/turn/${token}`)}" method="POST" inputType="speech" language="${voice(s.lang).lang}" `
+    first.map((l) => speak(s.lang, l)).join('')
+    + `<GetInput action="${escapeXml(`${base}${FT_PATH}/turn/${token}`)}" method="POST" inputType="speech" language="${voice(s.lang).lang}" `
     + `executionTimeout="${long ? 40 : 20}" speechEndTimeout="${long ? 3 : 2}" speechModel="phone_call" redirect="true" log="false">`
     + lines.map((l) => speak(s.lang, l)).join('')
     + '</GetInput>'
@@ -138,7 +139,8 @@ export function ftOpeningXml(s: FtSession, token: string, base: string): string 
   s.status = 'in_call';
   s.step = 0;
   const t = QUESTIONS[s.lang];
-  return askXml(s, token, base, [t.intro, t[ORDER[0]]]);
+  // The introduction is spoken before listening starts, so it is heard whatever happens.
+  return askXml(s, token, base, [t[ORDER[0]]], [t.intro]);
 }
 
 /** One answer in; the next question out, or the goodbye. `done` is true when the call is over. */
@@ -280,6 +282,7 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
 
   app.all(`${FT_PATH}/answer/:token`, voiceLimit, (req, res) => {
     const s = store.get(String(req.params.token));
+    console.log(`Registration call answered (${s ? 'session found' : 'unknown or expired'})`);
     res.type('application/xml').send(s && s.step < 0 ? ftOpeningXml(s, String(req.params.token), base) : xml('<Hangup/>'));
   });
 
@@ -288,14 +291,16 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
     const s = store.get(token);
     if (!s || s.status !== 'in_call') return void res.type('application/xml').send(xml('<Hangup/>'));
     const heard = typeof req.body?.Speech === 'string' ? req.body.Speech : '';
+    console.log(`Registration call: answer ${s.step + 1} ${heard ? 'heard' : 'empty'}`);
     const out = ftTurn(s, token, base, heard);
     if (out.done) finish(s);
     res.type('application/xml').send(out.xml);
   });
 
   // When the call ends for any reason. Hung up half way: use what was said so far.
-  app.all(`${FT_PATH}/hangup/:token`, voiceLimit, (req, res) => {
+  app.all(`${FT_PATH}/hangup/:token`, voiceLimit, express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
     const s = store.get(String(req.params.token));
+    console.log(`Registration call ended (${String(req.body?.HangupCause ?? req.body?.HangupCauseName ?? 'no cause given').slice(0, 60)})`);
     if (s && (s.status === 'in_call' || s.status === 'calling')) {
       if (s.status === 'calling') s.status = 'failed'; // never picked up
       else finish(s);

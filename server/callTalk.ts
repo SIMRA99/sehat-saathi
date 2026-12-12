@@ -75,11 +75,16 @@ const speak = (s: TalkSession, text: string) => {
   return `<Speak voice="${v.voice}" language="${v.speak}">${escapeXml(text)}</Speak>`;
 };
 
-/** Saathi speaks while listening; if nobody answers, one goodbye and the call ends. */
-function listenXml(s: TalkSession, token: string, publicUrl: string, said: string[]): string {
+/**
+ * Saathi speaks while listening; if nobody answers, one goodbye and the call ends.
+ * `first` is spoken before listening starts, outside GetInput, so it is heard even if the phone
+ * service cannot listen in this language (its docs do not confirm Hindi speech recognition).
+ */
+function listenXml(s: TalkSession, token: string, publicUrl: string, said: string[], first: string[] = []): string {
   const v = voiceOf(s);
   const bye = hindi(s) ? 'ठीक है, मैं फ़ोन रख रही हूँ। ऐप पर सारी जानकारी है। धन्यवाद।' : 'All right, I will hang up now. All the details are in the app. Thank you.';
   return '<?xml version="1.0" encoding="UTF-8"?><Response>'
+    + first.map((t) => speak(s, t)).join('')
     + `<GetInput action="${escapeXml(`${publicUrl}${TURN_PATH}/${token}`)}" method="POST" inputType="speech" language="${v.listen}" `
     + 'executionTimeout="12" speechEndTimeout="auto" speechModel="phone_call" retries="1" redirect="true" log="false">'
     + said.map((t) => speak(s, t)).join('')
@@ -111,7 +116,8 @@ export function openingXml(s: TalkSession, token: string, publicUrl: string): st
         'You can ask me anything, and I will tell you what I know.',
       ];
   s.history.push({ who: 'saathi', text: lines.join(' ') });
-  return listenXml(s, token, publicUrl, lines);
+  // The emergency itself is always heard in full; only the invitation to ask is inside the listening.
+  return listenXml(s, token, publicUrl, lines.slice(-1), lines.slice(0, -1));
 }
 
 export function talkSystemPrompt(s: TalkSession): string {

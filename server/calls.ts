@@ -194,8 +194,10 @@ export function registerCalls(app: Express, opts: { env: Record<string, string |
   app.all(`${ANSWER_PATH}/:token`, answerLimit, (req, res) => {
     const token = String(req.params.token);
     const talk = talks.get(token);
+    const name = talk ? undefined : answers.get(token);
+    // Shows in the server log whether the phone service reached us, and what it was given.
+    console.log(`Emergency call answered: ${talk ? `conversation (${talk.role})` : name ? 'short alert' : 'unknown or expired, hung up'}`);
     if (talk) return void res.type('application/xml').send(openingXml(talk, token, plivoUrl));
-    const name = answers.get(token);
     res.type('application/xml').send(name ? plivoXml(name) : EMPTY_XML);
   });
 
@@ -205,6 +207,7 @@ export function registerCalls(app: Express, opts: { env: Record<string, string |
     const talk = talks.get(token);
     if (!talk) return void res.type('application/xml').send(EMPTY_XML);
     const heard = typeof req.body?.Speech === 'string' ? req.body.Speech : '';
+    console.log(`Emergency call: they ${heard ? 'said something' : 'said nothing that was heard'}`);
     res.type('application/xml').send(await talkTurn(talk, token, heard, plivoUrl, llm, opts.fetchImpl, heard ? allowTurn() : false));
   });
 

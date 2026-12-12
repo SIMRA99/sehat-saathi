@@ -40,9 +40,12 @@ describe('Saathi talks to the family on the phone', () => {
       expect(opening).toContain('नमस्ते Rahul, मैं सेहत साथी बोल रही हूँ।');
       expect(opening).toContain('Amlodipine 5 mg 9:00 am: taken at 9:20 am');
       expect(opening).toMatch(/<GetInput action="https:\/\/saathi\.example\.com\/voice\/turn\/[\w-]+" method="POST" inputType="speech" language="hi-IN"/);
-      // Saathi's words are inside GetInput, so it is already listening while it speaks.
-      expect(opening.indexOf('<Speak')).toBeGreaterThan(opening.indexOf('<GetInput'));
-      expect(opening.indexOf('</GetInput>')).toBeGreaterThan(opening.indexOf('नमस्ते'));
+      // The emergency is spoken before listening starts, so it is heard even if listening fails;
+      // the invitation to ask is inside GetInput, so they can speak over it.
+      expect(opening.indexOf('नमस्ते')).toBeLessThan(opening.indexOf('<GetInput'));
+      expect(opening.indexOf('Amlodipine')).toBeLessThan(opening.indexOf('<GetInput'));
+      expect(opening.indexOf('आप मुझसे कुछ भी पूछ सकते हैं')).toBeGreaterThan(opening.indexOf('<GetInput'));
+      expect(opening.indexOf('</GetInput>')).toBeGreaterThan(opening.indexOf('आप मुझसे कुछ भी पूछ सकते हैं'));
 
       const turnPath = new URL(/action="([^"]+)"/.exec(opening)![1]).pathname;
       const answer = await (await fetch(`${base}${turnPath}`, form('माँ ने आज दवाई ली थी क्या?'))).text();
