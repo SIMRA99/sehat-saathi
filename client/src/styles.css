@@ -3303,3 +3303,27 @@ button.linkish { background: none; border: 0; padding: 0; color: var(--teal-dark
 .learned-said { font-size: 0.88rem; font-style: italic; color: var(--teal-dark); margin-top: 2px; }
 .proof-empty { background: var(--surface-subtle); border: 1px dashed var(--line-strong); border-radius: 8px; }
 .proof-for { display: inline-flex; gap: 6px; align-items: center; font-size: 0.9rem; margin-right: 8px; }
+
+/* Fast-track registration */
+.lp-fast {
+  border-style: dashed;
+}
+.fasttrack .card + .card {
+  margin-top: var(--space-4, 24px);
+}
+.ft-calling {
+  text-align: center;
+}
+.ft-calling .orb {
+  margin: 16px auto;
+}
+.fasttrack .field input[type="tel"] {
+  font-size: 22px;
+  letter-spacing: 0.05em;
+}
+.ft-terms {
+  border: 2px solid var(--ink);
+}
+.fasttrack button.primary[aria-disabled="true"] {
+  opacity: 0.55;
+}

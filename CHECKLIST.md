@@ -48,6 +48,7 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [x] Family dashboard: doses, alerts, approvals, decision log, daily summary, WhatsApp share links.
 - [x] Monthly report.
 - [x] Registration in four steps, with a short voice check-back conversation.
+- [x] **Fast-track registration** (welcome page): type a mobile number, Saathi phones it and asks the must-have questions (who you are, their name and what to call them, age and language, address, each medicine with its look and time, illness and allergies). The AI fills in the form from the answers; the family checks it, ticks all three terms and signs with their full name. Saathi will not start before that.
 - [x] Encrypted family copy in the cloud (encrypted on the phone with the family code).
 
 ### Server and deployment
@@ -89,6 +90,8 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [ ] One paid test call to a team member's phone: check the Hindi voice, that Hindi/Hinglish questions are understood, and whether speaking over Saathi interrupts it (Plivo's docs do not say).
 - [ ] Change the Plivo Auth Token after the demo (it was shown in a chat screenshot).
 - [ ] Resume Kavya on the 080 number when the demo is over.
+- [ ] One fast-track registration call to a team member's phone: check the questions are heard (addresses and medicine names are the hard part), and that the form fills in afterwards.
+- [ ] Fast-track rings any Indian mobile typed on the public page. Limits: 3 tries a minute per visitor, the same number once per 10 minutes, 5 calls a day (`DAILY_LIMIT_REGISTER_CALLS`). Set `FASTTRACK_CALLS=off` on Render to switch it off after the demo.
 
 ### Decisions for the team
 - [ ] The extra-dose warning still says "if you feel unwell, call 108". It is not an emergency, so it was left as is. Keep it?

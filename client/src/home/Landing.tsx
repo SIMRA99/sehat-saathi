@@ -36,7 +36,7 @@ function useCallStep(lines: number): number {
 }
 
 /** The first page for anyone not registered yet. Registered users go straight to Saathi. */
-export default function Landing({ app, onRegister, onDemo, onOpen, onJoined }: { app: App; onRegister(): void; onDemo(): void; onOpen?(): void; onJoined?(): void }) {
+export default function Landing({ app, onRegister, onFastTrack, onDemo, onOpen, onJoined }: { app: App; onRegister(): void; onFastTrack?(): void; onDemo(): void; onOpen?(): void; onJoined?(): void }) {
   const stage = app.db.get('state').onboarding?.stage ?? 1;
   const registered = app.saathi.p.activated;
   const started = stage > 1 || !!app.saathi.p.elder.name;
@@ -70,10 +70,11 @@ export default function Landing({ app, onRegister, onDemo, onOpen, onJoined }: {
               <>
                 <button className="lp-cta" onClick={onDemo}>Try the demo</button>
                 <button className="lp-ghost" onClick={onRegister}>{started ? `Continue registration · step ${stage} of 4` : 'Register a parent'}</button>
+                {onFastTrack && <button className="lp-ghost lp-fast" onClick={onFastTrack}>Fast-track: Saathi calls you</button>}
               </>
             )}
           </div>
-          {!registered && <p className="lp-note">No sign-up. The demo loads a sample: Amma, 72, with two months of history.</p>}
+          {!registered && <p className="lp-note">No sign-up. The demo loads a sample: Amma, 72, with two months of history. Fast-track: give your number and Saathi phones you to register in about 3 minutes.</p>}
           {!registered && <div className="lp-join"><JoinFamily app={app} compact onJoined={onJoined} /></div>}
         </div>
 

@@ -18,6 +18,7 @@ import { registerPhotoRoutes } from './photoRoutes';
 import { registerRealtimeStt, type StreamLimits, type UpstreamCtor } from './realtime';
 import { registerPolice } from './police';
 import { registerCalls } from './calls';
+import { registerFastTrack } from './fastTrack';
 import { createDailyCap, createDemoPasscodeGate, createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 export interface CreateAppOptions {
@@ -98,6 +99,7 @@ export function createApp(opts: CreateAppOptions = {}) {
       rates: readRates(env),
       calls: calls.available,
       callProvider: calls.provider,
+      fastTrack: fastTrack.available,
       cloud: vault.available,
     });
   });
@@ -154,6 +156,7 @@ export function createApp(opts: CreateAppOptions = {}) {
   const vault = registerVault(app, { store: opts.vaultStore ?? (opts.db ? new PgVaultStore(opts.db) : null), env, now });
   registerPolice(app, { env, fetchImpl, now });
   const calls = registerCalls(app, { env, fetchImpl, now });
+  const fastTrack = registerFastTrack(app, { env, fetchImpl, now });
 
   app.use('/api', (_req, res) => res.status(404).json({ status: 'not_found' }));
   // The service worker and manifest must always be fetched fresh, or a phone keeps an old version.

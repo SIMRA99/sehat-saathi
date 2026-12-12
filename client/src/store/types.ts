@@ -64,6 +64,8 @@ export interface ProtectedItem {
   settings: Settings; declarationAccepted: boolean; activated: boolean; prescriptionPhotoId?: string;
   /** the three parts of the declaration; `declarationAccepted` is true only when all are ticked */
   declaration?: Declaration;
+  /** who signed the terms, typed in full, and when (fast-track registration) */
+  signature?: { name: string; at: number };
 }
 
 export interface StockRecord { medicineId: string; count: number; /** sequence number of the count */ seq: number; lowAlerted?: boolean }
