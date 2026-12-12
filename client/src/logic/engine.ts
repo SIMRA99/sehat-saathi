@@ -625,16 +625,9 @@ export class Saathi {
     if (this.call || this.care.phase) return;
     this.newTurn();
     this.context = 'chat';
-    // A fixed line, not AI: the first thing she hears is always well-formed. It says what Saathi is,
-    // that the talk is written down, how to call it again, and asks one open question.
-    const wake = this.p.settings.wakeWord.split(',')[0]?.trim() || 'saathi';
-    const name = wake.charAt(0).toUpperCase() + wake.slice(1);
+    // A fixed line, not AI, and short: just a greeting. The conversation is open, so she can simply talk.
     this.openConversation();
-    this.say(this.kn
-      ? `ನಮಸ್ಕಾರ ${this.elderSpoken}. ನಾನು ಸಾಥಿ, AI ಸಹಾಯಕ, ಡಾಕ್ಟರ್ ಅಲ್ಲ. ನಮ್ಮ ಮಾತು ಮನೆಯವರಿಗಾಗಿ ಬರೆದಿಡಲಾಗುತ್ತದೆ. ಇವತ್ತು ಹೇಗಿದ್ದೀರಿ?`
-      : this.en
-        ? `Hello ${this.elderSpoken}, I am ${name}, an AI helper, not a doctor. Our talk is written down for your family. How are you today?`
-        : `नमस्ते ${this.elderSpoken}। मैं साथी हूँ, एक AI सहायक, डॉक्टर नहीं। हमारी बातें परिवार के लिए लिखी जाती हैं। आज आप कैसी हैं?`);
+    this.say(this.kn ? `ನಮಸ್ಕಾರ ${this.elderSpoken}.` : this.en ? `Hello ${this.elderSpoken}.` : `नमस्ते ${this.elderSpoken}।`);
     this.emit();
   }
 
