@@ -156,6 +156,8 @@ export function createApp(opts: CreateAppOptions = {}) {
   const calls = registerCalls(app, { env, fetchImpl, now });
 
   app.use('/api', (_req, res) => res.status(404).json({ status: 'not_found' }));
+  // The service worker and manifest must always be fetched fresh, or a phone keeps an old version.
+  app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => { res.setHeader('Cache-Control', 'no-cache'); next(); });
   app.use(express.static(clientDir));
   app.get('*', (_req, res) => res.sendFile(path.join(clientDir, 'index.html')));
 
