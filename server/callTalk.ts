@@ -86,7 +86,7 @@ function listenXml(s: TalkSession, token: string, publicUrl: string, said: strin
   return '<?xml version="1.0" encoding="UTF-8"?><Response>'
     + first.map((t) => speak(s, t)).join('')
     + `<GetInput action="${escapeXml(`${publicUrl}${TURN_PATH}/${token}`)}" method="POST" inputType="speech" language="${v.listen}" `
-    + 'executionTimeout="12" speechEndTimeout="auto" speechModel="phone_call" retries="1" redirect="true" log="false">'
+    + 'executionTimeout="12" speechEndTimeout="auto" retries="1" redirect="true" log="false">'
     + said.map((t) => speak(s, t)).join('')
     + '</GetInput>'
     + speak(s, bye) + '<Hangup/></Response>';

@@ -36,6 +36,7 @@ const ANSWER_TTL_MS = 15 * 60 * 1000;
 export const ANSWER_PATH = '/voice/answer';
 /** Where the calling number sends anyone who rings it back. */
 export const INCOMING_PATH = '/voice/incoming';
+export const HANGUP_PATH = '/voice/hangup';
 const EMERGENCY_NUMBERS = new Set(['100', '101', '102', '108', '112', '14416']);
 
 /** "+91 98765-43210" -> "+919876543210"; anything that is not a full international number is refused. */
@@ -132,7 +133,7 @@ async function placePlivoCall(config: Extract<CallConfig, { provider: 'plivo' }>
     const res = await fetchImpl(`https://api.plivo.com/v1/Account/${config.authId}/Call/`, {
       method: 'POST',
       headers: { authorization: basic(config.authId, config.authToken), 'content-type': 'application/json' },
-      body: JSON.stringify({ from: config.from, to, answer_url: `${config.publicUrl}${ANSWER_PATH}/${token}`, answer_method: 'POST' }),
+      body: JSON.stringify({ from: config.from, to, answer_url: `${config.publicUrl}${ANSWER_PATH}/${token}`, answer_method: 'POST', hangup_url: `${config.publicUrl}${HANGUP_PATH}`, hangup_method: 'POST' }),
       signal: AbortSignal.timeout(8000),
     });
     // Status only: the body can repeat the phone number.
@@ -209,6 +210,14 @@ export function registerCalls(app: Express, opts: { env: Record<string, string |
     const heard = typeof req.body?.Speech === 'string' ? req.body.Speech : '';
     console.log(`Emergency call: they ${heard ? 'said something' : 'said nothing that was heard'}`);
     res.type('application/xml').send(await talkTurn(talk, token, heard, plivoUrl, llm, opts.fetchImpl, heard ? allowTurn() : false));
+  });
+
+  // When an emergency call ends: Plivo's reason, so a call cut without words can be explained from the log.
+  app.all(HANGUP_PATH, answerLimit, express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
+    const b = req.body ?? {};
+    const why = [b.HangupCauseName, b.HangupCause, b.HangupSource].filter((x) => typeof x === 'string' && x).join(' / ').replace(/[^\w /.-]/g, '').slice(0, 120);
+    console.log(`Emergency call ended (${why || 'no cause given'}, ${String(b.Duration ?? '?').replace(/\D/g, '')}s)`);
+    res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
   });
 
   app.all(INCOMING_PATH, answerLimit, (_req, res) => { res.type('application/xml').send(INCOMING_XML); });

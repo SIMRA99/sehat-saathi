@@ -128,7 +128,7 @@ function askXml(s: FtSession, token: string, base: string, lines: string[], firs
   return xml(
     first.map((l) => speak(s.lang, l)).join('')
     + `<GetInput action="${escapeXml(`${base}${FT_PATH}/turn/${token}`)}" method="POST" inputType="speech" language="${voice(s.lang).lang}" `
-    + `executionTimeout="${long ? 40 : 20}" speechEndTimeout="${long ? 3 : 2}" speechModel="phone_call" redirect="true" log="false">`
+    + `executionTimeout="${long ? 40 : 20}" speechEndTimeout="${long ? 3 : 2}" redirect="true" log="false">`
     + lines.map((l) => speak(s.lang, l)).join('')
     + '</GetInput>'
     // Nothing heard at all: Plivo falls through to here, which comes back as an empty answer.
@@ -303,7 +303,9 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
   // When the call ends for any reason. Hung up half way: use what was said so far.
   app.all(`${FT_PATH}/hangup/:token`, voiceLimit, express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
     const s = store.get(String(req.params.token));
-    console.log(`Registration call ended (${String(req.body?.HangupCause ?? req.body?.HangupCauseName ?? 'no cause given').slice(0, 60)})`);
+    const b = req.body ?? {};
+    const why = [b.HangupCauseName, b.HangupCause, b.HangupSource].filter((x) => typeof x === 'string' && x).join(' / ').replace(/[^\w /.-]/g, '').slice(0, 120);
+    console.log(`Registration call ended (${why || 'no cause given'}, ${String(b.Duration ?? '?').replace(/\D/g, '')}s, ${s ? `after question ${s.step + 1}` : 'session gone'})`);
     if (s && (s.status === 'in_call' || s.status === 'calling')) {
       if (s.status === 'calling') s.status = 'failed'; // never picked up
       else finish(s);

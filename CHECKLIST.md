@@ -93,6 +93,7 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [ ] Echo and interruptions on real phones and laptops.
 
 ### Phone calls
+- [ ] **Calls cut with nothing spoken** (emergency and fast-track). Our request to Plivo matches its docs (the phone rings), so the call drops when it is answered. Removed `speechModel="phone_call"` (Plivo's docs do not say it works with Hindi), and the Render log now shows Plivo's reason when a call ends: look for "Emergency call ended (…)" / "Registration call ended (…)" and "… answered (…)". If the reason mentions XML or the language, switch call listening from `hi-IN` to `en-IN`.
 - [ ] Emergency call was silent on the first live test. Fixed by speaking the message before listening starts (commit `60d58cd`); retest after deploying, and check the Render log lines "Emergency call answered: …".
 - [ ] One paid test call to a team member's phone: check the Hindi voice, that Hindi/Hinglish questions are understood, and whether speaking over Saathi interrupts it (Plivo's docs do not say).
 - [ ] Change the Plivo Auth Token after the demo (it was shown in a chat screenshot).
