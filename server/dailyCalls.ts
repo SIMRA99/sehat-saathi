@@ -3,8 +3,10 @@
  *
  * The family can type a mobile number and the times in the app (up to five numbers), and press "Call me
  * now" to hear a call at once. One fixed number can also come from the environment (DAILY_CALL_NUMBER);
- * the browser cannot change or delete that one. It needs Plivo and a public https address, like the
- * emergency calls. Times are Indian time (default 08:00, 14:00 and 20:00).
+ * the browser cannot delete that one or type other times for it. It can send medicine details for it:
+ * the number then rings at the medicine times, and goes back to its own times when they are removed.
+ * It needs Plivo and a public https address, like the emergency calls. Times are Indian time (default
+ * 08:00, 14:00 and 20:00).
  *
  * Two kinds of call:
  * - The fixed line: with no medicine details for a number, a short fixed message. The server does not
