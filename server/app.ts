@@ -101,7 +101,7 @@ export function createApp(opts: CreateAppOptions = {}) {
       calls: calls.available,
       callProvider: calls.provider,
       fastTrack: fastTrack.available,
-      dailyCalls: dailyCalls.times,
+      dailyCalls: dailyCalls.available,
       cloud: vault.available,
     });
   });
@@ -159,7 +159,7 @@ export function createApp(opts: CreateAppOptions = {}) {
   registerPolice(app, { env, fetchImpl, now });
   const calls = registerCalls(app, { env, fetchImpl, now });
   const fastTrack = registerFastTrack(app, { env, fetchImpl, now });
-  const dailyCalls = registerDailyCalls(app, { env, fetchImpl, now });
+  const dailyCalls = registerDailyCalls(app, { env, fetchImpl, now, db: opts.db ?? undefined });
 
   app.use('/api', (_req, res) => res.status(404).json({ status: 'not_found' }));
   // The service worker and manifest must always be fetched fresh, or a phone keeps an old version.
