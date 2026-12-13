@@ -661,6 +661,9 @@ export class Saathi {
 
   greetOnVoiceEnable(): void {
     if (this.call || this.care.phase) return;
+    // Rule: an answer from the family that she has not been told yet is said first, in place of the
+    // greeting; relayConsults() marks it as passed on, so it is said once.
+    if (this.relayConsults()) return this.openConversation();
     if (this.greetAboutOpenDose()) return;
     this.newTurn();
     this.context = 'chat';
