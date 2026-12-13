@@ -147,7 +147,7 @@ export function createCallVoice(app: Express, opts: {
       if (!parts) return xml;
       // Saathi's Hindi lines are written in the feminine, so only English may use the man's voice.
       const speakerVoice: TtsVoice = lang === 'en-IN' ? voice : 'female';
-      const speaker = ttsSpeakerFor(speakerVoice, env);
+      const speaker = ttsSpeakerFor(speakerVoice, env, lang);
       const keys = parts.map((text) => {
         const key = `${speaker}|${lang}|${text}`;
         wanted.set(key, { text, lang, voice: speakerVoice });

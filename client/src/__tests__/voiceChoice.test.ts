@@ -35,6 +35,33 @@ describe("Saathi's voice choice", () => {
     expect(seen.map(speakerOf)).toEqual(['aditya', 'shubh', 'ritu']);
   });
 
+  it("with Sarvam's newest model, one person speaks Hindi and English, and Kannada has its own voice", async () => {
+    const seen: Array<RequestInit | undefined> = [];
+    const fetchImpl: typeof fetch = async (_url, init) => { seen.push(init); return ok(); };
+    const env = { SARVAM_TTS_MODEL: 'bulbul:v4-flash', SARVAM_TTS_SPEAKER_FEMALE: 'priya' };
+    await callSarvamTts('k', base, fetchImpl, env);
+    await callSarvamTts('k', { ...base, lang: 'hi-IN' }, fetchImpl, env);
+    await callSarvamTts('k', { ...base, lang: 'kn-IN' }, fetchImpl, env);
+    await callSarvamTts('k', { ...base, voice: 'male' }, fetchImpl, env);
+    // A name saved for the older model is not sent to the newest one, which would refuse it.
+    expect(seen.map(speakerOf)).toEqual(['shalini_enhi_companion', 'shalini_enhi_companion', 'chaitra_kn_conversation', 'shubh_enhi_companion']);
+    expect(seen.map((i) => (JSON.parse(String(i?.body)) as { model: string }).model)).toEqual(Array(4).fill('bulbul:v4-flash'));
+  });
+
+  it('falls back to the older model when the newest one refuses a line, so she is never left in silence', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const seen: Array<{ model: string; speaker: string }> = [];
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as { model: string; speaker: string };
+      seen.push({ model: body.model, speaker: body.speaker });
+      return body.model === 'bulbul:v3' ? ok() : new Response('no', { status: 400 });
+    };
+    const buf = await callSarvamTts('k', base, fetchImpl, { SARVAM_TTS_MODEL: 'bulbul:v4-flash' });
+    expect(buf?.toString()).toBe('RIFFdemoWAVE');
+    expect(seen).toEqual([{ model: 'bulbul:v4-flash', speaker: 'shalini_enhi_companion' }, { model: 'bulbul:v3', speaker: 'ritu' }]);
+  });
+
   it('the app asks for the man only for English lines', () => {
     const asked: Array<{ lang: string; voice: string }> = [];
     const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {

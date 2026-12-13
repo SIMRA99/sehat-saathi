@@ -1,7 +1,10 @@
 /** Server-side Sarvam AI TTS (Bulbul) and STT (Saaras) helpers over plain fetch. */
 export const SARVAM_TTS_URL = 'https://api.sarvam.ai/text-to-speech';
 export const SARVAM_STT_URL = 'https://api.sarvam.ai/speech-to-text';
+/** The voice model when none is set. `SARVAM_TTS_MODEL=bulbul:v4-flash` selects Sarvam's newest, which names its voices differently. */
 export const SARVAM_TTS_MODEL = 'bulbul:v3';
+/** The net when a newer model refuses a request. */
+export const SARVAM_TTS_MODEL_V3 = 'bulbul:v3';
 export const SARVAM_TTS_SPEAKER = 'ritu';
 export const SARVAM_STT_MODEL = 'saaras:v4';
 export const TTS_TIMEOUT_MS = 6_000;
@@ -63,16 +66,37 @@ export function sanitizeTtsRequest(body: unknown): TtsRequest | null {
   return req;
 }
 
-const SPEAKER_NAME = /^[a-z]{2,20}$/;
+const SPEAKER_NAME = /^[a-z_]{2,36}$/;
 const DEFAULT_MALE_SPEAKER = 'shubh';
+/**
+ * The newest model names its voices by person, language and style. One woman and one man speak both
+ * Hindi and English, so the voice stays the same when the language changes; Kannada has its own.
+ */
+const V4_SPEAKERS: Record<'female' | 'male', { mixed: string; kannada: string }> = {
+  female: { mixed: 'shalini_enhi_companion', kannada: 'chaitra_kn_conversation' },
+  male: { mixed: 'shubh_enhi_companion', kannada: 'chetan_kn_conversation' },
+};
+
+export function ttsModelFor(env: Record<string, string | undefined> = process.env): string {
+  const raw = env.SARVAM_TTS_MODEL?.trim();
+  return raw && /^bulbul:v[\w.-]{1,16}$/.test(raw) ? raw : SARVAM_TTS_MODEL;
+}
+
+/** The older model's speaker for a voice choice. */
+const v3Speaker = (voice: TtsVoice | undefined): string => (voice === 'male' ? DEFAULT_MALE_SPEAKER : SARVAM_TTS_SPEAKER);
 
 /** The Sarvam speaker for a voice choice; an env override is used only if it looks like a speaker name. */
-export function ttsSpeakerFor(voice: TtsVoice | undefined, env: Record<string, string | undefined> = process.env): string {
+export function ttsSpeakerFor(voice: TtsVoice | undefined, env: Record<string, string | undefined> = process.env, lang?: TtsLang): string {
   const male = voice === 'male';
-  const fallback = male ? DEFAULT_MALE_SPEAKER : SARVAM_TTS_SPEAKER;
+  const v3 = ttsModelFor(env) === SARVAM_TTS_MODEL_V3;
+  const v4 = V4_SPEAKERS[male ? 'male' : 'female'];
+  const fallback = v3 ? v3Speaker(voice) : lang === 'kn-IN' ? v4.kannada : v4.mixed;
   const raw = (male ? env.SARVAM_TTS_SPEAKER_MALE : env.SARVAM_TTS_SPEAKER_FEMALE)?.trim();
-  return raw && SPEAKER_NAME.test(raw) ? raw : fallback;
+  // A name set for the older model has no underscore, and the newest model would refuse it.
+  return raw && SPEAKER_NAME.test(raw) && (v3 ? !raw.includes('_') : raw.includes('_') && lang !== 'kn-IN') ? raw : fallback;
 }
+
+let v4Refused = 0;
 
 /** Synthesize speech with Sarvam TTS. Never logs text, audio, or API keys. */
 export async function callSarvamTts(
@@ -83,7 +107,8 @@ export async function callSarvamTts(
   opts?: { sampleRate?: number; timeoutMs?: number },
 ): Promise<Buffer | null> {
   try {
-    const send = (speaker: string) => fetchImpl(SARVAM_TTS_URL, {
+    const started = Date.now();
+    const send = (speaker: string, model = ttsModelFor(env)) => fetchImpl(SARVAM_TTS_URL, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -92,7 +117,7 @@ export async function callSarvamTts(
       body: JSON.stringify({
         text: req.text,
         target_language_code: req.lang,
-        model: SARVAM_TTS_MODEL,
+        model,
         speaker,
         pace: req.slow ? 0.95 : 1.05,
         temperature: 0.8,
@@ -101,11 +126,17 @@ export async function callSarvamTts(
       }),
       signal: AbortSignal.timeout(opts?.timeoutMs ?? TTS_TIMEOUT_MS),
     });
-    const speaker = ttsSpeakerFor(req.voice, env);
+    const speaker = ttsSpeakerFor(req.voice, env, req.lang);
+    let made = ttsModelFor(env);
     let res = await send(speaker);
     noteSarvamAnswer(res.status);
-    // A speaker Sarvam does not accept must not leave the person in silence.
-    if (res.status === 400 && speaker !== SARVAM_TTS_SPEAKER) {
+    // A model or speaker Sarvam does not accept must not leave the person in silence: the older model answers.
+    if ((res.status === 400 || res.status === 422) && made !== SARVAM_TTS_MODEL_V3) {
+      if (v4Refused++ % 20 === 0) console.warn(`Sarvam TTS: ${made} refused a ${req.lang} line (${res.status}), ${SARVAM_TTS_MODEL_V3} used instead`);
+      made = SARVAM_TTS_MODEL_V3;
+      res = await send(v3Speaker(req.voice), made);
+      noteSarvamAnswer(res.status);
+    } else if (res.status === 400 && speaker !== SARVAM_TTS_SPEAKER) {
       res = await send(SARVAM_TTS_SPEAKER);
       noteSarvamAnswer(res.status);
     }
@@ -118,6 +149,8 @@ export async function callSarvamTts(
       return null;
     }
     const buf = Buffer.from(data.audios[0], 'base64');
+    // Time and size only, never the words.
+    if (buf.length) console.log(`Voice made: ${made} ${req.lang} ${Date.now() - started} ms, ${req.text.length} characters`);
     return buf.length ? buf : null;
   } catch (error) {
     console.warn(`Sarvam TTS failed: ${(error as Error).name}`);

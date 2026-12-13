@@ -140,7 +140,14 @@ export function parseReply(raw: string): LlmReply | null {
 export const anthropicQuick = (model: string): Record<string, unknown> => ({
   output_config: { effort: 'low' },
   ...(/haiku/i.test(model) ? { thinking: { type: 'disabled' } } : {}),
+  // Sonnet 5.5 refuses "disabled"; this is its way of answering without a thinking step.
+  ...(/sonnet-5-5/i.test(model) ? { thinking: { type: 'between_tools' } } : {}),
+  // Opus 5.5 always thinks a little; its fast mode writes the answer sooner.
+  ...(/opus-5-5/i.test(model) ? { speed: 'fast' } : {}),
 });
+
+/** Models that may be tried for one request, to compare speed and answers on the live link. */
+export const TRIAL_MODELS: readonly string[] = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
 
 export function providerRequest(config: LlmConfig, payload: { openaiBody: object; anthropicBody: object }): { url: string; headers: Record<string, string>; body: object } {
   if (config.reasoningEffort && config.provider !== 'anthropic') payload = { ...payload, openaiBody: { ...payload.openaiBody, reasoning_effort: config.reasoningEffort } };
@@ -213,6 +220,11 @@ async function postProvider(
   if (res.status === 400 && 'reasoning_effort' in req.body) {
     const { reasoning_effort: _dropped, ...rest } = req.body as Record<string, unknown>;
     console.warn('LLM: reasoning_effort refused, retried without it');
+    return send(rest);
+  }
+  if ((res.status === 400 || res.status === 429) && 'speed' in req.body) {
+    const { speed: _dropped, ...rest } = req.body as Record<string, unknown>;
+    console.warn(`LLM: fast mode refused (${res.status}), retried at normal speed`);
     return send(rest);
   }
   return res;
@@ -1184,6 +1196,20 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
   ], req.language);
 }
 
+/**
+ * The tools and the rules are the same on every turn; only the memory lines change. Marking where the
+ * rules end lets Anthropic reuse its reading of everything before it, so a turn starts sooner.
+ * The words sent are exactly the same, in the same order.
+ */
+export function cachedSystem(system: string): string | Array<Record<string, unknown>> {
+  const at = system.indexOf('\nFamily contact: ');
+  if (at <= 0) return system;
+  return [
+    { type: 'text', text: system.slice(0, at), cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: system.slice(at) },
+  ];
+}
+
 export function buildAgentProviderRequest(config: LlmConfig, req: AgentRequest): { url: string; headers: Record<string, string>; body: object } {
   const system = buildAgentSystemPrompt(req);
   const phrasingOnly = Boolean(req.phrase);
@@ -1243,7 +1269,7 @@ export function buildAgentProviderRequest(config: LlmConfig, req: AgentRequest):
       // Current Claude models always think: give room for it, keep effort low for voice latency.
       max_tokens: phrasingOnly ? 1024 : 2048,
       ...anthropicQuick(config.model),
-      system,
+      system: phrasingOnly ? system : cachedSystem(system),
       ...(phrasingOnly ? {} : { tools: AGENT_TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) }),
       messages,
     },
@@ -1311,6 +1337,7 @@ export async function callAgentLlm(config: LlmConfig, req: AgentRequest, fetchIm
   const attempts = req.phrase ? 1 : 2;
   const timeoutMs = req.phrase ? PROACTIVE_TIMEOUT_MS : TURN_ATTEMPT_MS;
   for (let attempt = 1; attempt <= attempts; attempt++) {
+    const started = Date.now();
     try {
       const res = await postProvider(providerReq, timeoutMs, fetchImpl);
       if (!res.ok) {
@@ -1322,6 +1349,8 @@ export async function callAgentLlm(config: LlmConfig, req: AgentRequest, fetchIm
       const data: unknown = await res.json();
       const reply = parseAgentResponse(config.provider, data);
       const usage = readUsage(data);
+      // Counts and time only, never words: shows in the log what a turn cost and whether the rules were reused.
+      if (usage) console.log(`AI ${req.phrase ? 'wording' : 'turn'} (${config.model.replace(/[^\w.:-]/g, '').slice(0, 40)}): ${Date.now() - started} ms, read ${usage.inputTokens} new + ${usage.cachedTokens} reused (${usage.cacheWriteTokens} kept for next time), wrote ${usage.outputTokens}`);
       return reply && usage ? { ...reply, usage } : reply;
     } catch (error) {
       console.warn(`LLM call failed: ${(error as Error).name}`);

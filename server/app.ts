@@ -3,14 +3,14 @@ import type { Queryable } from './database';
 import { PgVaultStore, registerVault, type VaultStore } from './vault';
 import express from 'express';
 import path from 'node:path';
-import { callAgentLlm, callPhotoLlm, readConfig, sanitizeAgentRequest, sanitizePhotoRequest } from './llm';
+import { callAgentLlm, callPhotoLlm, readConfig, sanitizeAgentRequest, sanitizePhotoRequest, TRIAL_MODELS } from './llm';
 import {
   callSarvamStt,
   callSarvamTts,
   normalizeSttLang,
   readSarvamKey,
   SARVAM_STT_MODEL,
-  SARVAM_TTS_MODEL,
+  ttsModelFor,
   sanitizeTtsRequest,
   sarvamRefusing,
   ttsSpeakerFor,
@@ -92,7 +92,7 @@ export function createApp(opts: CreateAppOptions = {}) {
       const text = (lang === 'hi-IN' ? toDevanagari(sentence) : sentence).trim().slice(0, MAX_TTS_CHARS);
       if (!text) continue;
       const ttsReq: TtsRequest = { text, lang, slow, ...(voice ? { voice } : {}) };
-      const key = TtsCache.key(ttsSpeakerFor(voice, env), lang, slow, text);
+      const key = TtsCache.key(ttsSpeakerFor(voice, env, lang), lang, slow, text);
       if (ttsCache.has(key) || !allowAhead()) continue;
       void ttsCache.fetch(key, () => callSarvamTts(sarvamKey, ttsReq, fetchImpl)).catch(() => undefined);
     }
@@ -133,7 +133,7 @@ export function createApp(opts: CreateAppOptions = {}) {
       sttStream: realtime.available && hasSarvam,
       tts: ttsEngine,
       ttsEngine,
-      ttsModel: hasSarvam ? SARVAM_TTS_MODEL : null,
+      ttsModel: hasSarvam ? ttsModelFor(env) : null,
       rates: readRates(env),
       calls: calls.available,
       callProvider: calls.provider,
@@ -148,7 +148,7 @@ export function createApp(opts: CreateAppOptions = {}) {
     if (!sarvamKey) return void res.status(503).json({ status: 'tts_off' });
     const ttsReq = sanitizeTtsRequest(req.body);
     if (!ttsReq) return void res.status(400).json({ status: 'error' });
-    const key = TtsCache.key(ttsSpeakerFor(ttsReq.voice, env), ttsReq.lang, ttsReq.slow, ttsReq.text);
+    const key = TtsCache.key(ttsSpeakerFor(ttsReq.voice, env, ttsReq.lang), ttsReq.lang, ttsReq.slow, ttsReq.text);
     const audio = await ttsCache.fetch(key, () => callSarvamTts(sarvamKey, ttsReq, fetchImpl));
     if (!audio) return void res.status(502).json({ status: 'error' });
     res.status(200).type('audio/wav').send(audio);
@@ -189,7 +189,9 @@ export function createApp(opts: CreateAppOptions = {}) {
     if (!llm) return void res.json({ status: 'key_not_set' });
     const context = sanitizeAgentRequest(req.body);
     if (!context) return void res.status(400).json({ status: 'error' });
-    const reply = await callAgentLlm(llm, context, fetchImpl);
+    // One request may name another Claude model, so speed and answers can be compared on the live link.
+    const trial = llm.provider === 'anthropic' && typeof req.body?.trialModel === 'string' && TRIAL_MODELS.includes(req.body.trialModel) ? req.body.trialModel as string : null;
+    const reply = await callAgentLlm(trial ? { ...llm, model: trial } : llm, context, fetchImpl);
     if (reply?.reply) makeAhead(reply.reply, context.language, req.body);
     res.json(reply ? { status: 'ok', ...reply } : { status: 'error' });
   });
