@@ -110,7 +110,7 @@ export default function Dashboard({ app }: { app: App }) {
       <DecisionLog app={app} />
       <Learned app={app} />
       <Setup app={app} />
-      <PhoneReminders />
+      <PhoneReminders app={app} />
       <CloudSave app={app} />
       {toast}
     </>
