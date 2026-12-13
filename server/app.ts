@@ -60,9 +60,11 @@ export function createApp(opts: CreateAppOptions = {}) {
   // Behind a hosting proxy (e.g. Render), trust one hop so per-IP rate limits see real client IPs.
   if (env.TRUST_PROXY?.trim() === '1') app.set('trust proxy', 1);
 
-  const ttsLimit = createRateLimiter({ max: 40, now });
-  const sttLimit = createRateLimiter({ max: 30, now });
-  const chatLimit = createRateLimiter({ max: 40, now });
+  // Per address, per minute. A hall's Wi-Fi puts every phone behind one address, and a noisy room sends many
+  // clips, so these are wide; the daily caps below are what bound the spend.
+  const ttsLimit = createRateLimiter({ max: 300, now });
+  const sttLimit = createRateLimiter({ max: 150, now });
+  const chatLimit = createRateLimiter({ max: 120, now });
   const photoLimit = createRateLimiter({ max: 10, now });
 
   // Global daily caps so a public link cannot spend unlimited AI / Sarvam credit.

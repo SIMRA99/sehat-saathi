@@ -24,9 +24,13 @@ export const splitSentences = (text: string): string[] => (text.match(/[^.?!редр
 
 /** How long after the last word we still treat the mic input as a possible echo. */
 const ECHO_TAIL_MS = 600;
-export const TTS_TIMEOUT_MS = 6_000;
+export const TTS_TIMEOUT_MS = 8_000;
 /** Emergency lines fall back to the browser voice sooner: they must not wait. */
-export const PRIORITY_TTS_TIMEOUT_MS = 3_000;
+export const PRIORITY_TTS_TIMEOUT_MS = 5_000;
+/** A request that failed this quickly was refused, not slow: it is asked once more before the voice changes. */
+const QUICK_FAIL_MS = 2_500;
+/** How long the first line waits to learn whether the server's voice is there. */
+export const SERVER_VOICE_WAIT_MS = 3_000;
 const MAX_TTS_TEXT = 500;
 
 const PREFERRED_VOICE: Record<string, RegExp> = {
@@ -96,8 +100,22 @@ export class Speaker {
     this.synth?.addEventListener?.('voiceschanged', load);
   }
 
+  /** Set while the app is still asking the server which voice it has, so the first line is not spoken in another voice. */
+  private serverAnswer: Promise<void> | null = null;
+  private gotServerAnswer: (() => void) | null = null;
+
+  /** Call before asking the server: lines said meanwhile wait, at most `ms`, for setServerTts. */
+  awaitServer(ms = SERVER_VOICE_WAIT_MS): void {
+    if (this.serverTts || this.serverAnswer) return;
+    this.serverAnswer = new Promise<void>((resolve) => {
+      this.gotServerAnswer = resolve;
+      setTimeout(resolve, ms);
+    }).then(() => { this.serverAnswer = null; this.gotServerAnswer = null; });
+  }
+
   setServerTts(available: boolean): void {
     this.serverTts = available;
+    this.gotServerAnswer?.();
   }
 
   /** The voice for lines spoken from now on; absent means female. */
@@ -137,9 +155,13 @@ export class Speaker {
     this.turnText += ` ${text}`;
     const items = splitSentences(text).map((sentence) => ({ ...opts, text: sentence, voice: this.voiceFor(opts.lang) }));
     this.queue.push(...items);
-    // Fetch every sentence's audio now, in parallel, so there is no gap between sentences.
-    if (this.serverTts && this.fetchImpl && !this.browserTurn) for (const it of items) void this.fetchTts(it);
-    if (!this.speaking) this.next();
+    const start = () => {
+      // Fetch every sentence's audio now, in parallel, so there is no gap between sentences.
+      if (this.serverTts && this.fetchImpl && !this.browserTurn) for (const it of items) if (this.queue.includes(it)) void this.fetchTts(it);
+      if (!this.speaking) this.next();
+    };
+    if (this.serverAnswer) void this.serverAnswer.then(start);
+    else start();
   }
 
   /** Server TTS audio per (language, pace, text): shared by prefetch and playback, and kept so repeated lines play instantly. */
@@ -275,7 +297,14 @@ export class Speaker {
       timer = setTimeout(() => resolve(null), item.priority ? Math.min(this.ttsTimeoutMs, PRIORITY_TTS_TIMEOUT_MS) : this.ttsTimeoutMs);
       abort.signal.addEventListener('abort', () => resolve(null));
     });
-    const blob = await Promise.race([pending, giveUp]);
+    const asked = Date.now();
+    let blob = await Promise.race([pending, giveUp]);
+    // Refused or dropped at once (a busy moment on the server): ask once more, so the voice does not change mid-way.
+    if (!blob && generation === this.generation && !abort.signal.aborted && Date.now() - asked < QUICK_FAIL_MS) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const again = generation === this.generation ? this.fetchTts(item) : null;
+      if (again) blob = await Promise.race([again, giveUp]);
+    }
     clearTimeout(timer);
 
     if (generation !== this.generation) return;

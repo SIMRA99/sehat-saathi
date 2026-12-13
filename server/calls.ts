@@ -309,6 +309,8 @@ export function registerCalls(app: Express, opts: {
     const heard = final || talk.interim || '';
     if (!final && talk.interim) console.log('Incoming call: no final transcript, using the running one');
     talk.interim = undefined;
+    const updates = talk.interimSeen ?? 0;
+    talk.interimSeen = 0;
     // A prepared answer is only used for the very words it was prepared for.
     const ready = talk.guess && heard && wordsKey(heard) === talk.guess.key ? talk.guess.answer : undefined;
     const guesses = talk.guesses ?? 0;
@@ -345,7 +347,7 @@ export function registerCalls(app: Express, opts: {
     const xml = await talkTurn(talk, token, heard, plivoUrl, llm, opts.fetchImpl, heard ? (ready ? true : allowTurn()) : false, ready);
     const voiceStart = Date.now();
     const voiced = await voice.voiced(xml);
-    console.log(`Call turn: answer ${voiceStart - answerStart} ms (${ready ? 'prepared' : `asked now, ${guesses} guesses`}), voice ${Date.now() - voiceStart} ms`);
+    console.log(`Call turn: answer ${voiceStart - answerStart} ms (${ready ? 'prepared' : `asked now, ${guesses} guesses`}), voice ${Date.now() - voiceStart} ms, ${updates} running updates`);
     res.type('application/xml').send(voiced);
   });
 
@@ -354,6 +356,7 @@ export function registerCalls(app: Express, opts: {
     const talk = talks.get(String(req.params.token));
     const part = (k: string) => (typeof req.body?.[k] === 'string' ? req.body[k] : '');
     const words = `${part('StableSpeech')} ${part('UnstableSpeech')}`.replace(/\s+/g, ' ').trim().slice(0, 500);
+    if (talk) talk.interimSeen = (talk.interimSeen ?? 0) + 1;
     if (talk && words) {
       talk.interim = words;
       if (llm && talk.role === 'incoming' && !detectDistress(words)) offerGuess(talk, words);

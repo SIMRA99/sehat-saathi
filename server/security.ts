@@ -85,6 +85,10 @@ export function createRateLimiter({ windowMs = 60_000, max, now = Date.now }: Ra
       return;
     }
     if (existing.count >= max) {
+      if (existing.count === max) {
+        existing.count++;
+        console.warn(`Per-minute limit reached on ${req.baseUrl}${req.path.replace(/[^\w/-]/g, '').slice(0, 40)} (${max} a minute)`);
+      }
       const retryAfter = Math.max(1, Math.ceil((existing.resetAt - ts) / 1000));
       res.setHeader('Retry-After', String(retryAfter));
       res.status(429).json({ status: 'rate_limited' });

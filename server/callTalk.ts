@@ -29,6 +29,8 @@ export interface TalkSession {
   role: TalkRole; brief: CallBrief; history: Turn[]; turns: number; silences: number; expires: number;
   /** What the phone service has made out so far in this turn, sent while the person is still speaking. */
   interim?: string;
+  /** How many running updates the phone service sent this turn: shows in the log whether that net is working. */
+  interimSeen?: number;
   /** The caller is the saved family or guardian number, asking about her; not the elder herself. */
   guardian?: boolean;
   /** The number that phoned in. It is never the one rung when emergency words are heard on this call. */
@@ -117,7 +119,7 @@ export function listenXml(s: TalkSession, token: string, publicUrl: string, said
     + `<GetInput action="${escapeXml(`${publicUrl}${TURN_PATH}/${token}`)}" method="POST" inputType="speech" language="${v.listen}" `
     // In a noisy room the final transcript sometimes never comes; the running one is kept as a second net.
     + (s.role === 'incoming' ? `interimSpeechResultsCallback="${escapeXml(`${publicUrl}${INTERIM_PATH}/${token}`)}" interimSpeechResultsCallbackMethod="POST" ` : '')
-    + `executionTimeout="${s.role === 'incoming' ? 30 : 12}" speechEndTimeout="auto" retries="1" redirect="true" log="false">`
+    + `executionTimeout="${s.role === 'incoming' ? 15 : 12}" speechEndTimeout="auto" retries="1" redirect="true" log="false">`
     + said.map((t) => speak(s, t)).join('')
     + '</GetInput>'
     // Someone who phoned is never cut off for one unheard answer: nothing heard comes back as an empty turn,

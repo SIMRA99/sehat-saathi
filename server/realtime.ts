@@ -69,8 +69,8 @@ export function registerRealtimeStt(app: Express, opts: RealtimeOptions): { avai
   const Socket = opts.webSocketImpl ?? (globalThis as { WebSocket?: unknown }).WebSocket as UpstreamCtor | undefined;
   const limits = { ...DEFAULT_LIMITS, ...opts.limits };
   /** Seconds of audio per 24 hours: streaming is billed by audio time. 0 turns streaming off. */
-  const dailySeconds = readLimit(env.DAILY_LIMIT_STT_STREAM, 3600);
-  const maxSessions = readLimit(env.STT_STREAM_MAX_SESSIONS, 4);
+  const dailySeconds = readLimit(env.DAILY_LIMIT_STT_STREAM, 4 * 3600);
+  const maxSessions = readLimit(env.STT_STREAM_MAX_SESSIONS, 12);
   const available = Boolean(sarvamKey && Socket && dailySeconds > 0 && maxSessions > 0);
 
   const sessions = new Map<string, Session>();
@@ -84,9 +84,9 @@ export function registerRealtimeStt(app: Express, opts: RealtimeOptions): { avai
     return usedBytes >= dailySeconds * BYTES_PER_SECOND;
   };
 
-  const openLimit = createRateLimiter({ max: 30, now });
-  // Five chunks a second from one talker, with room for a second device behind the same address.
-  const audioLimit = createRateLimiter({ max: 900, now });
+  const openLimit = createRateLimiter({ max: 120, now });
+  // Five chunks a second from one talker; a hall's Wi-Fi puts several talkers behind the same address.
+  const audioLimit = createRateLimiter({ max: 3000, now });
 
   function open(res: Response, url: string, key: string, Ctor: UpstreamCtor): void {
     const id = randomUUID();
@@ -181,8 +181,8 @@ export function registerRealtimeStt(app: Express, opts: RealtimeOptions): { avai
 
   app.post('/api/stt-stream', sameOriginOnly, openLimit, express.json({ limit: '8kb' }), (req, res) => {
     if (!available) return void res.status(503).json({ status: 'stream_off' });
-    if (overDailyCap()) return void res.status(429).json({ status: 'daily_limit' });
-    if (sessions.size >= maxSessions) return void res.status(429).json({ status: 'busy' });
+    if (overDailyCap()) { console.warn('Live listening refused: daily limit reached'); return void res.status(429).json({ status: 'daily_limit' }); }
+    if (sessions.size >= maxSessions) { console.warn('Live listening refused: too many sessions at once'); return void res.status(429).json({ status: 'busy' }); }
     const body = (req.body ?? {}) as { lang?: unknown; keyterms?: unknown };
     open(res, realtimeUrl(body.lang, sanitizeKeyterms(body.keyterms)), sarvamKey!, Socket!);
   });

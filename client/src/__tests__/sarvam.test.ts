@@ -228,13 +228,18 @@ describe('client Speaker Sarvam TTS and browser fallback', () => {
 
   it('falls back to browser speech when /api/tts returns an error or times out', async () => {
     const { synth, spoken } = makeFakeSynth();
+    let asked = 0;
     const errSpeaker = new Speaker({
       serverTts: true,
       synth,
-      fetch: async () => new Response('fail', { status: 502 }),
+      fetch: async () => { asked++; return new Response('fail', { status: 502 }); },
     });
     errSpeaker.say('Namaste Amma.');
     await new Promise((r) => setTimeout(r, 0));
+    // A line refused at once is asked a second time before the voice changes.
+    expect(spoken.length).toBe(0);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(asked).toBe(2);
     expect(spoken.length).toBe(1);
     expect(spoken[0].text).toContain('नमस्ते');
 
@@ -252,6 +257,51 @@ describe('client Speaker Sarvam TTS and browser fallback', () => {
     await vi.advanceTimersByTimeAsync(3_100);
     expect(spoken2.length).toBe(1);
     expect(spoken2[0].text).toContain('मदद');
+  });
+
+  it('keeps the server voice when a refused line works the second time', async () => {
+    const { synth, spoken } = makeFakeSynth();
+    let asked = 0;
+    const played: Blob[] = [];
+    const speaker = new Speaker({
+      serverTts: true,
+      synth,
+      playAudio: async (blob) => { played.push(blob); },
+      fetch: async () => (++asked === 1
+        ? new Response('busy', { status: 429 })
+        : new Response(new Blob([new Uint8Array(64)], { type: 'audio/wav' }), { status: 200 })),
+    });
+    speaker.say('Namaste Amma.');
+    await new Promise((r) => setTimeout(r, 600));
+    expect(asked).toBe(2);
+    expect(played.length).toBe(1);
+    expect(spoken.length).toBe(0);
+  });
+
+  it('holds the first line until the server says which voice it has', async () => {
+    const { synth, spoken } = makeFakeSynth();
+    const played: Blob[] = [];
+    const speaker = new Speaker({
+      synth,
+      playAudio: async (blob) => { played.push(blob); },
+      fetch: async () => new Response(new Blob([new Uint8Array(64)], { type: 'audio/wav' }), { status: 200 }),
+    });
+    speaker.awaitServer(1_000);
+    speaker.say('Namaste Amma.');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(spoken.length + played.length).toBe(0);
+    speaker.setServerTts(true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(played.length).toBe(1);
+    expect(spoken.length).toBe(0);
+
+    // No answer in time: she is not left silent, the browser's voice speaks.
+    const { synth: synth2, spoken: spoken2 } = makeFakeSynth();
+    const quiet = new Speaker({ synth: synth2 });
+    quiet.awaitServer(30);
+    quiet.say('Namaste Amma.');
+    await new Promise((r) => setTimeout(r, 80));
+    expect(spoken2.length).toBe(1);
   });
 
   it('keeps priority speech uninterruptible while cancelling non-priority speech during TTS fetch', async () => {

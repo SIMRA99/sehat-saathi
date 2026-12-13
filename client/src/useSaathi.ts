@@ -97,6 +97,8 @@ export function useSaathi() {
     let stopped = false;
     const started = Date.now();
     const DELAYS = [2000, 4000, 8000];
+    // The first words wait a moment for this answer, so they are not spoken in the browser's voice.
+    app.speaker.awaitServer();
     const load = (attempt: number) => fetch('/api/health')
       .then((r) => r.json() as Promise<{
         llm: 'key_set' | 'key_not_set';

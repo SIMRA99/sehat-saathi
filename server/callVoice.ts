@@ -64,7 +64,7 @@ export function createCallVoice(app: Express, opts: {
 }): CallVoice {
   const { env, sarvamKey, fetchImpl, now, publicUrl } = opts;
   const dailyMax = readLimit(env.DAILY_LIMIT_CALL_TTS, 1500);
-  const budgetMs = opts.budgetMs ?? readLimit(env.CALL_TTS_BUDGET_MS, 2500);
+  const budgetMs = opts.budgetMs ?? readLimit(env.CALL_TTS_BUDGET_MS, 4000);
   const polly = env.CALL_VOICE_ENGINE?.trim().toLowerCase() === 'polly';
   let chosen: 'female' | 'male' = env.CALL_VOICE?.trim() === 'male' ? 'male' : 'female';
 
