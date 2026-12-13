@@ -121,8 +121,8 @@ export default function Landing({ app, onRegister, onFastTrack, onDemo, onOpen, 
         </article>
         <article className="b-distress">
           <h2>It hears trouble.</h2>
-          <p><q lang={en ? undefined : 'hi'}>{en ? 'I feel dizzy' : 'चक्कर आ रहा है'}</q> starts the comfort steps you approved. <q lang={en ? undefined : 'hi'}>{en ? 'chest pain' : 'सीने में दर्द'}</q> alerts family, a neighbour and 112, from fixed scripts. No wake word needed.</p>
-          <small>Calls are simulated on screen in this prototype.</small>
+          <p><q lang={en ? undefined : 'hi'}>{en ? 'I feel dizzy' : 'चक्कर आ रहा है'}</q> starts the comfort steps you approved. <q lang={en ? undefined : 'hi'}>{en ? 'chest pain' : 'सीने में दर्द'}</q> raises an emergency from fixed scripts: an alert on the family page, and call cards for the family, a neighbour and 112 on screen. Saathi never dials 112 itself. No wake word needed.</p>
+          <small>Saathi phones the family only when the server is set up with a phone service (Plivo). Without one, each call is shown on screen and no phone rings.</small>
         </article>
         <article className="b-code">
           <h2>Code decides. AI only finds the words.</h2>
@@ -147,7 +147,7 @@ export default function Landing({ app, onRegister, onFastTrack, onDemo, onOpen, 
       </ul>
 
       <p className="lp-fine">
-        A prototype, not a medical device. It never changes a dose and gives no medical advice. Calls and WhatsApp messages are simulated on screen.
+        A prototype, not a medical device. It never changes a dose and gives no medical advice. Phone calls need a phone service on the server; without one they are only shown on screen. WhatsApp messages are share links you send yourself.
         Safety checks are pattern-based and not clinically validated. Reminders only run while the app is open. Kannada has not been reviewed by a native speaker.
         Without API keys, voice uses the browser's own speech service, so use Google Chrome.
       </p>
