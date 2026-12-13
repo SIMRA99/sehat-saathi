@@ -14,7 +14,7 @@
 import { randomUUID } from 'node:crypto';
 import express, { type Express } from 'express';
 import { createDailyCap, createRateLimiter, readLimit, sameOriginOnly } from './security';
-import { EMPTY_XML, incomingOpeningXml, listenXml, openingXml, sanitizeBrief, TalkStore, talkTurn, TURN_PATH, type CallBrief } from './callTalk';
+import { EMPTY_XML, incomingOpeningXml, INTERIM_PATH, listenXml, openingXml, sanitizeBrief, TalkStore, talkTurn, TURN_PATH, type CallBrief } from './callTalk';
 import { detectDistress } from '../client/src/logic/distress';
 import { readConfig } from './llm';
 import { indianMobile } from './fastTrack';
@@ -228,7 +228,11 @@ export function registerCalls(app: Express, opts: {
     const token = String(req.params.token);
     const talk = talks.get(token);
     if (!talk) return void res.type('application/xml').send(EMPTY_XML);
-    const heard = typeof req.body?.Speech === 'string' ? req.body.Speech : '';
+    const final = typeof req.body?.Speech === 'string' ? req.body.Speech.trim() : '';
+    // No final transcript: use what was made out while they spoke, if anything.
+    const heard = final || talk.interim || '';
+    if (!final && talk.interim) console.log('Incoming call: no final transcript, using the running one');
+    talk.interim = undefined;
     // Only the names of what the phone service sent, never the words: enough to see why nothing was heard.
     console.log(`${talk.role === 'incoming' ? 'Incoming call' : 'Emergency call'}: they ${heard ? 'said something' : `said nothing that was heard (sent: ${Object.keys(req.body ?? {}).filter((k) => /^[A-Za-z]{1,30}$/.test(k)).slice(0, 20).join(',') || 'nothing'})`}`);
     // Someone who phoned and describes an emergency is told to call 112 at once, and the family number is rung.
@@ -251,6 +255,15 @@ export function registerCalls(app: Express, opts: {
       return void res.type('application/xml').send(listenXml(talk, token, plivoUrl, lines.slice(-1), lines.slice(0, -1)));
     }
     res.type('application/xml').send(await talkTurn(talk, token, heard, plivoUrl, llm, opts.fetchImpl, heard ? allowTurn() : false));
+  });
+
+  // The running transcript of the current turn. Kept in memory on the call's own session, never logged.
+  app.all(`${INTERIM_PATH}/:token`, createRateLimiter({ max: 600, now: opts.now }), express.urlencoded({ extended: false, limit: '16kb' }), express.json({ limit: '16kb' }), (req, res) => {
+    const talk = talks.get(String(req.params.token));
+    const part = (k: string) => (typeof req.body?.[k] === 'string' ? req.body[k] : '');
+    const words = `${part('StableSpeech')} ${part('UnstableSpeech')}`.replace(/\s+/g, ' ').trim().slice(0, 500);
+    if (talk && words) talk.interim = words;
+    res.status(200).end();
   });
 
   // When an emergency call ends: Plivo's reason, so a call cut without words can be explained from the log.

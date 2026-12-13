@@ -126,3 +126,30 @@ describe('the app sends the emergency details with each call', () => {
     expect(calls.map((c) => c.role)).toEqual(['guardian', 'helpline']);
   });
 });
+
+describe('someone phones Saathi (routes)', () => {
+  it('uses the running transcript when the final one never comes, and keeps listening after silence', async () => {
+    const fetchImpl = vi.fn(async () => llmReply('It is Sunday. Did you eat?'));
+    await withServer(fetchImpl, async (base) => {
+      const opening = await (await fetch(`${base}/voice/incoming`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'From=919000000002' })).text();
+      expect(opening).toContain('Hello, this is Saathi.');
+      const turnPath = new URL(/action="([^"]+)"/.exec(opening)![1]).pathname;
+      const interimPath = new URL(/interimSpeechResultsCallback="([^"]+)"/.exec(opening)![1]).pathname;
+
+      // Nothing at all: she says she is listening, and the AI is not asked.
+      const silent = await (await fetch(`${base}${turnPath}`, { method: 'POST' })).text();
+      expect(silent).toContain('I am listening. Please go on.');
+      expect(fetchImpl).not.toHaveBeenCalled();
+
+      // Words arrive while they speak, then the turn comes back empty: the words are used.
+      const sent = await fetch(`${base}${interimPath}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ StableSpeech: 'what day', UnstableSpeech: 'is it today' }).toString() });
+      expect(sent.status).toBe(200);
+      const answer = await (await fetch(`${base}${turnPath}`, { method: 'POST' })).text();
+      expect(answer).toContain('It is Sunday. Did you eat?');
+      expect(JSON.parse((fetchImpl.mock.calls.at(-1) as unknown as [string, { body: string }])[1].body).messages.at(-1)).toEqual({ role: 'user', content: 'what day is it today' });
+
+      // The running words are used once only.
+      expect(await (await fetch(`${base}${turnPath}`, { method: 'POST' })).text()).toContain('I am listening');
+    });
+  });
+});

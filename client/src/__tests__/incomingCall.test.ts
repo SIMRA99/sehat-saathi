@@ -24,6 +24,7 @@ describe('someone phones Saathi', () => {
     // Nothing heard: the call comes back for another try instead of ending.
     expect(xml).toContain(`<Redirect method="POST">${URL}/voice/turn/${token}</Redirect>`);
     expect(xml).not.toContain('<Hangup/>');
+    expect(xml).toContain(`interimSpeechResultsCallback="${URL}/voice/interim/${token}"`);
   });
 
   it('knows the saved medicine times, and says the list is not a record of today', () => {

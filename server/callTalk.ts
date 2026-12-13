@@ -25,9 +25,15 @@ export interface CallBrief {
   lang: 'hi' | 'en';
 }
 interface Turn { who: 'saathi' | 'caller'; text: string }
-export interface TalkSession { role: TalkRole; brief: CallBrief; history: Turn[]; turns: number; silences: number; expires: number }
+export interface TalkSession {
+  role: TalkRole; brief: CallBrief; history: Turn[]; turns: number; silences: number; expires: number;
+  /** What the phone service has made out so far in this turn, sent while the person is still speaking. */
+  interim?: string;
+}
 
 export const TURN_PATH = '/voice/turn';
+/** The phone service sends its running transcript here while the person speaks. */
+export const INTERIM_PATH = '/voice/interim';
 const SESSION_TTL_MS = 30 * 60 * 1000;
 export const MAX_TURNS = 10;
 /** Someone who phoned Saathi may talk for longer than an emergency call lasts. */
@@ -92,6 +98,8 @@ export function listenXml(s: TalkSession, token: string, publicUrl: string, said
   return '<?xml version="1.0" encoding="UTF-8"?><Response>'
     + first.map((t) => speak(s, t)).join('')
     + `<GetInput action="${escapeXml(`${publicUrl}${TURN_PATH}/${token}`)}" method="POST" inputType="speech" language="${v.listen}" `
+    // In a noisy room the final transcript sometimes never comes; the running one is kept as a second net.
+    + (s.role === 'incoming' ? `interimSpeechResultsCallback="${escapeXml(`${publicUrl}${INTERIM_PATH}/${token}`)}" interimSpeechResultsCallbackMethod="POST" ` : '')
     + `executionTimeout="${s.role === 'incoming' ? 30 : 12}" speechEndTimeout="auto" retries="1" redirect="true" log="false">`
     + said.map((t) => speak(s, t)).join('')
     + '</GetInput>'
