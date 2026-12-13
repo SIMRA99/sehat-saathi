@@ -128,7 +128,7 @@ function askXml(s: FtSession, token: string, base: string, lines: string[], firs
   return xml(
     first.map((l) => speak(s.lang, l)).join('')
     + `<GetInput action="${escapeXml(`${base}${FT_PATH}/turn/${token}`)}" method="POST" inputType="speech" language="${voice(s.lang).lang}" `
-    + `executionTimeout="${long ? 40 : 20}" speechEndTimeout="${long ? 3 : 2}" redirect="true" log="false">`
+    + `executionTimeout="${long ? 40 : 20}" speechEndTimeout="auto" retries="1" redirect="true" log="false">`
     + lines.map((l) => speak(s.lang, l)).join('')
     + '</GetInput>'
     // Nothing heard at all: Plivo falls through to here, which comes back as an empty answer.
