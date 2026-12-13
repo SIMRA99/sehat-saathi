@@ -11,7 +11,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import express, { type Express, type Response } from 'express';
-import { MIN_LANGUAGE_CONFIDENCE, normalizeSttLang, SARVAM_STT_MODEL, toSarvamLang, wantsDetection } from './sarvam';
+import { MIN_LANGUAGE_CONFIDENCE, normalizeSttLang, noteSarvamAnswer, SARVAM_STT_MODEL, toSarvamLang, wantsDetection } from './sarvam';
 import { createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 export const SARVAM_REALTIME_URL = 'wss://api.sarvam.ai/speech-to-text-realtime/ws';
@@ -172,6 +172,7 @@ export function registerRealtimeStt(app: Express, opts: RealtimeOptions): { avai
       else if (m.event === 'session.end') close('upstream_end');
       else if (m.event === 'error' && m.is_fatal) {
         const code = typeof m.code === 'string' && /^[a-z_]{1,40}$/.test(m.code) ? m.code : 'unknown';
+        if (code === 'quota_exceeded') noteSarvamAnswer('quota');
         console.warn(`Sarvam realtime STT error: ${code}`);
         close('upstream');
       }

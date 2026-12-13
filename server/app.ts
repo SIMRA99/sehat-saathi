@@ -12,6 +12,7 @@ import {
   SARVAM_STT_MODEL,
   SARVAM_TTS_MODEL,
   sanitizeTtsRequest,
+  sarvamRefusing,
   wantsDetection,
 } from './sarvam';
 import { registerPhotoRoutes } from './photoRoutes';
@@ -84,7 +85,8 @@ export function createApp(opts: CreateAppOptions = {}) {
 
   app.get('/api/health', sameOriginOnly, async (_req, res) => {
     const s = await sttStatus();
-    const hasSarvam = Boolean(sarvamKey);
+    // No credits left at Sarvam: say so, and the page uses the browser's own speech until it recovers.
+    const hasSarvam = Boolean(sarvamKey) && !sarvamRefusing();
     const sttEngine = hasSarvam ? 'sarvam' : s.status === 'ok' ? 'whisper' : 'browser';
     const ttsEngine = hasSarvam ? 'sarvam' : 'browser';
     res.json({
@@ -94,7 +96,7 @@ export function createApp(opts: CreateAppOptions = {}) {
       stt: hasSarvam || s.status === 'ok' ? 'ok' : 'off',
       sttModel: hasSarvam ? SARVAM_STT_MODEL : s.model,
       sttEngine,
-      sttStream: realtime.available,
+      sttStream: realtime.available && hasSarvam,
       tts: ttsEngine,
       ttsEngine,
       ttsModel: hasSarvam ? SARVAM_TTS_MODEL : null,

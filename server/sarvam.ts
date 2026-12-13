@@ -81,6 +81,7 @@ export async function callSarvamTts(
       }),
       signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
     });
+    noteSarvamAnswer(res.status);
     if (!res.ok) {
       console.warn(`Sarvam TTS failed with status ${res.status}`);
       return null;
@@ -96,6 +97,19 @@ export async function callSarvamTts(
     return null;
   }
 }
+
+/**
+ * Sarvam answers 402 when the account has no credits left. Until it accepts a request again, the
+ * health report says "browser", so a page that loads meanwhile uses the browser's own speech and
+ * voice. The pause ends by itself, or at once when Sarvam accepts a request.
+ */
+const REFUSED_PAUSE_MS = 3 * 60_000;
+let refusedAt = 0;
+export function noteSarvamAnswer(status: number | 'quota', now = Date.now()): void {
+  if (status === 402 || status === 'quota') refusedAt = now;
+  else if (typeof status === 'number' && status >= 200 && status < 300) refusedAt = 0;
+}
+export const sarvamRefusing = (now = Date.now()): boolean => refusedAt > 0 && now - refusedAt < REFUSED_PAUSE_MS;
 
 /** Transcribe one WAV clip with Sarvam STT. Never logs transcript or API keys. */
 export async function callSarvamStt(
@@ -119,6 +133,7 @@ export async function callSarvamStt(
       body: form,
       signal: AbortSignal.timeout(STT_TIMEOUT_MS),
     });
+    noteSarvamAnswer(res.status);
     if (!res.ok) {
       console.warn(`Sarvam STT failed with status ${res.status}`);
       return null;
