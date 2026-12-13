@@ -118,9 +118,12 @@ function canCheckInKannada(key: string): boolean {
   return hasKannada(key) || (SYNONYMS[key]?.some(hasKannada) ?? false);
 }
 
+/** "You are very sweet" and "how sweet of him" praise a person; they are not about food. */
+const SWEET_AS_PRAISE = /\b(?:(?:you are|youre|she is|he is|they are) (?:(?:very|so|too|really) )?sweet|how sweet|sweet of \w+|sweet (?:words|dreams|girl|boy|child|voice|smile|memory|memories|person))\b/g;
+
 /** Allergy and avoid-list terms. Sweets are allowed only for the plan's own low-sugar step. */
 export function checkAvoid(text: string, elder: Pick<Elder, 'allergies' | 'avoid'>, lowSugarStep = false): GuardrailCheck {
-  const norm = normalize(text);
+  const norm = normalize(text).replace(SWEET_AS_PRAISE, ' ');
   const textIsKn = hasKannada(text);
   for (const item of [...elder.allergies, ...elder.avoid]) {
     const key = normalize(item);

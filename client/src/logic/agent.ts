@@ -233,9 +233,41 @@ function runCallEvent(session: Session, ctx: AgentContext, event: CallEvent): { 
   return { nextCall: call, effects, spoken, nextPrompt };
 }
 
+/** Tools that only pass something on or note it down: their result holds no decision the reply depends on. */
+const PASS_ON_TOOLS = new Set(['ask_family', 'alert_family', 'record_observation', 'record_routine_time', 'remember_fact', 'schedule_checkin']);
+
+/**
+ * True when the words written beside a tool call are already final. A dose tool decides things in code
+ * (take it now, or wait), so its reply waits for the result; the one exception is "not sure I took it"
+ * outside a call, which always ends in "do not take another, the family is being told".
+ */
+function resultCannotChangeReply(tc: AgentToolCall, res: AgentToolResult | undefined, ctx: AgentContext): boolean {
+  if (PASS_ON_TOOLS.has(tc.name)) return true;
+  return tc.name === 'propose_dose_status' && !ctx.call && (res?.result as { status?: string } | undefined)?.status === 'unsure';
+}
+
+/**
+ * The model sometimes makes up a dose id. Outside a call her own words pick the dose: a medicine she
+ * named, else the one due most recently today. Nothing is recorded as taken on this path.
+ */
+function doseSheMeans(ctx: AgentContext): Dose | undefined {
+  const norm = ` ${normalize(ctx.heard)} `;
+  const today = ctx.doses.filter((d) => d.date === dateKey(ctx.now)).sort((x, y) => y.scheduled - x.scheduled);
+  const named = today.filter((d) => {
+    const name = normalize(ctx.p.medicines.find((m) => m.id === d.medicineId)?.name ?? '').split(' ')[0];
+    return name.length > 3 && norm.includes(` ${name} `);
+  });
+  const pool = named.length ? named : today;
+  return pool.find((d) => d.scheduled <= ctx.now + 30 * 60_000) ?? pool[pool.length - 1];
+}
+
 function execDoseStatus(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolOutcome {
   let status = strArg(tc.args, 'status', 30);
-  const doseId = strArg(tc.args, 'doseId', 80);
+  let doseId = strArg(tc.args, 'doseId', 80);
+  // An id that names no dose at all was made up: use the dose of this call, or the one she means.
+  if (doseId && !ctx.doses.some((d) => d.id === doseId)) {
+    doseId = (session.previewCall ? session.previewCall.doses[session.previewCall.index]?.doseId : doseSheMeans(ctx)?.id) ?? doseId;
+  }
   // If she doubts whether she took it, no model may turn that into "take it now".
   if (status && matchIntent(ctx.heard).intent === 'UNSURE' && ['forgot', 'not_taken', 'taking_now', 'needs_confirm'].includes(status)) status = 'unsure';
   if (!status || !doseId) return { ok: false, detail: 'Missing doseId or status', checks: [] };
@@ -915,6 +947,18 @@ export async function runAgentLoop(
     return { ok: true, reply: spoken };
   };
 
+  const done = (reply: string): AgentLoopOutcome => ({
+    outcome: 'ok',
+    reply,
+    staged: session.staged,
+    spokenPrompts: session.spokenPrompts,
+    nextPrompt: session.nextPrompt,
+    toolsUsed: session.toolsUsed,
+    checks: session.checks,
+    clearQuestion: session.clearQuestion,
+    aiRisk,
+  });
+
   for (let stepIdx = 0; stepIdx < maxSteps; stepIdx++) {
     const req = buildRequest(ctx.p, ctx.beliefs, ctx.extra.turns ?? [], ctx.heard, {
       ...ctx.extra,
@@ -973,17 +1017,7 @@ export async function runAgentLoop(
       if (!fin.reply && !session.spokenPrompts.length && !session.staged.length) {
         return { outcome: 'fallback', reason: 'invalid_output', detail: 'AI reply held nothing that could be spoken', checks: session.checks };
       }
-      return {
-        outcome: 'ok',
-        reply: fin.reply,
-        staged: session.staged,
-        spokenPrompts: session.spokenPrompts,
-        nextPrompt: session.nextPrompt,
-        toolsUsed: session.toolsUsed,
-        checks: session.checks,
-        clearQuestion: session.clearQuestion,
-        aiRisk,
-      };
+      return done(fin.reply);
     }
 
     const toolResults: AgentToolResult[] = [];
@@ -1000,23 +1034,19 @@ export async function runAgentLoop(
 
     steps.push({ assistantText: reply || undefined, toolCalls, toolResults });
 
+    // Her reply came in the same message as the tools, and no tool result could change what should be
+    // said: speak it now and save a second round trip. A reply that fails a check gets its second step.
+    if (reply && stepIdx < maxSteps - 1 && toolCalls.every((tc, i) => resultCannotChangeReply(tc, toolResults[i], ctx))) {
+      const fin = finalizeReply(reply);
+      if (!fin.ok) return { outcome: 'guardrail_blocked_reply', reply: fin.blocked, checks: session.checks };
+      if (fin.reply) return done(fin.reply);
+    }
+
     // If we hit the final allowed step and a staged tool already produced a scripted prompt (or reply is safe), finish cleanly.
     if (stepIdx === maxSteps - 1) {
       const fin = finalizeReply(reply);
       if (!fin.ok) return { outcome: 'guardrail_blocked_reply', reply: fin.blocked, checks: session.checks };
-      if (session.spokenPrompts.length || fin.reply) {
-        return {
-          outcome: 'ok',
-          reply: fin.reply,
-          staged: session.staged,
-          spokenPrompts: session.spokenPrompts,
-          nextPrompt: session.nextPrompt,
-          toolsUsed: session.toolsUsed,
-          checks: session.checks,
-          clearQuestion: session.clearQuestion,
-          aiRisk,
-        };
-      }
+      if (session.spokenPrompts.length || fin.reply) return done(fin.reply);
     }
   }
 

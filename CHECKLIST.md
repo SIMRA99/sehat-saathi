@@ -17,7 +17,7 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [x] "Tell Rahul I have a doctor's appointment tomorrow" is passed on to the family as a message.
 
 ### AI and safety
-- [x] **The AI decides first.** Everything Amma says that is not an emergency goes to the AI, which decides what to do (with its tools) and answers every part of it. Code checks the decision and enforces the minimums: an extra dose always alerts the family, a health or medicine question always goes to the family (if the AI tries to answer one itself, its words are dropped), and a doubt about a dose is always recorded. Fixed honest lines are kept only for "who/what are you", "are you there", other people, attempts to change Saathi's rules, and "stop calling me".
+- [x] **The AI decides first, except for a plain dose answer.** On a medicine call, a short clear answer ("haan le li", "baad mein", "yaad nahi", a tablet count) is handled by the dose rules at once, with no wait for the AI. Everything else Amma says that is not an emergency goes to the AI, which decides what to do (with its tools) and answers every part of it. When the AI only passes something to the family or notes it down, its reply is spoken from that same answer, without a second round trip. Code checks the decision and enforces the minimums: an extra dose always alerts the family, a health or medicine question always goes to the family (if the AI tries to answer one itself, its words are dropped), and a doubt about a dose is always recorded. Fixed honest lines are kept only for "who/what are you", "are you there", other people, attempts to change Saathi's rules, and "stop calling me".
 - [x] **"I don't remember if I took it":** she is always told not to take another one because taking it twice can be dangerous, and that the family is being told. The AI must say this; if it does not, the scripted line is used.
 - [x] Complete answers: AI replies are no longer cut to two sentences, and the AI has a bigger token budget (reasoning models were running out before finishing).
 - [x] Interruptions: Saathi stops when she talks over it, waits about a second after she stops (a pause mid-sentence is not the end), and answers everything she said together. An answer to her earlier words that arrives while she is talking is held, and dropped if her new words replace it.
@@ -84,7 +84,7 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [ ] Consider setting `DEMO_PASSCODE`: the server has no login, so anyone with the link can use our AI credit.
 
 ### Not yet checked
-- [ ] The AI-first replies with the real AI (Azure `gpt-5.4`): try "yaad nahi subah ki goli li ya nahi", a health question, "galti se do goli le li", small talk. Replies are now slower for short answers like "haan le li" (every reply waits for the AI, about 2 to 3 seconds).
+- [ ] The AI-first replies with the real AI (Azure `gpt-5.4`): try "yaad nahi subah ki goli li ya nahi", a health question, "galti se do goli le li", small talk. Short dose answers like "haan le li" no longer wait for the AI.
 - [ ] Interruptions on a real phone: talk over Saathi, pause mid-sentence, and check it answers only what you said last.
 - [ ] The new screens in a real browser: emergency details card, Agent brain page, learned facts, medicine proof photos.
 - [ ] Postgres against the real Render database (the internal address only works inside Render).

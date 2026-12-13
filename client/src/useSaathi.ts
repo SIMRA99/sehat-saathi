@@ -62,7 +62,7 @@ function create(onChange: () => void) {
   // A first visit starts with nothing registered; the demo loads the sample data on request.
   const db = new Db(window.localStorage, blankTables);
   const speaker = new Speaker({ onSpoken: (chars) => meter.record({ spokenChars: chars }) });
-  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi, { police: policeAi, phone });
+  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi, { police: policeAi, phone, fastClearAnswers: true });
   const loop = new ListeningLoop(speaker, saathi, onChange);
   // The family's encrypted copy on the server (only when the server has a database).
   const cloud = new CloudSync({ db, storage: window.localStorage, onChange, onReplaced: () => { saathi.forget(); meter.clear(); onChange(); } });
@@ -156,8 +156,14 @@ export function useSaathi() {
   const replaceData = (tables: ReturnType<typeof demoTables>) => {
     // Sample data or a new registration must never overwrite the family's saved copy.
     if (app.cloud.on) void app.cloud.turnOff(false);
+    // English chosen on the switch survives the new data (Hindi is already the default).
+    const english = app.saathi.p.elder.language === 'en-IN';
     app.saathi.forget();
     meter.clear();
+    if (english) {
+      const { elder, settings } = tables.protected_item;
+      tables.protected_item = { ...tables.protected_item, elder: { ...elder, language: 'en-IN' }, settings: { ...settings, followLanguage: false } };
+    }
     app.db.replaceAll(tables);
     bump();
   };

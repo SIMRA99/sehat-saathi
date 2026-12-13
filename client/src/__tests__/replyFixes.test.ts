@@ -1,0 +1,151 @@
+/**
+ * Why AI replies were not spoken on the live link, one test per cause that lives in the client.
+ * Each of these was seen in the live check before the fix.
+ */
+import { describe, expect, it } from 'vitest';
+import type { LlmCall } from '../logic/deliberate';
+import { Saathi } from '../logic/engine';
+import { checkAvoid } from '../logic/guardrails';
+import { spokenTime } from '../logic/learning';
+import type { PoliceRequest } from '../logic/police';
+import { wrongScript } from '../logic/tidyReply';
+import { atTime, dateKey } from '../logic/time';
+import { Db, memoryStorage } from '../store/db';
+import { seedTables } from '../store/seed';
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+/** English chosen, a fake AI, and a second AI that approves and remembers what it was asked. */
+function english(llm: LlmCall) {
+  let real = atTime('2026-11-27', '12:00');
+  const spoken: string[] = [];
+  const policed: PoliceRequest[] = [];
+  const db = new Db(memoryStorage(), () => seedTables(real));
+  const saathi = new Saathi(db, { say: (t) => spoken.push(t), stop() {} }, () => real, llm, {
+    police: async (request) => { policed.push(request); return { status: 'ok', verdict: 'approve', reason: '' }; },
+  });
+  saathi.setLanguage('en-IN');
+  // Voice on: the conversation is open, so she can simply talk.
+  const open = () => { saathi.greetOnVoiceEnable(); real += 5000; spoken.length = 0; };
+  const hear = (text: string) => {
+    real += 1000;
+    saathi.hear({ text, confidence: 1, alternatives: [text], source: 'typed' });
+  };
+  return { saathi, db, spoken, policed, hear, open, said: () => spoken.join(' | '), today: dateKey(real), now: () => real };
+}
+
+describe('praise is not food', () => {
+  const elder = { allergies: [], avoid: ['sweets'] };
+
+  it('lets "you are very sweet" through, and still stops sweets as food', () => {
+    expect(checkAvoid('You are very sweet, Amma. I am with you.', elder).passed).toBe(true);
+    expect(checkAvoid('How sweet of Rahul to call you.', elder).passed).toBe(true);
+    expect(checkAvoid('Have something sweet with your tea.', elder).passed).toBe(false);
+    expect(checkAvoid('You can eat sweets today.', elder).passed).toBe(false);
+    expect(checkAvoid('Thodi mithai kha lijiye.', elder).passed).toBe(false);
+  });
+});
+
+describe('English means English', () => {
+  it('treats Hindi typed in English letters as the wrong language for an English reply', () => {
+    expect(wrongScript('Theek hai Amma, koi baat nahi, main aapko baad mein yaad dila dungi.', 'en-IN')).toBe(true);
+    expect(wrongScript('Namaste Amma, मैं Saathi बोल रही हूँ', 'en-IN')).toBe(true);
+    expect(wrongScript('Namaste Amma, I am here with you.', 'en-IN')).toBe(false);
+    expect(wrongScript('Your Amlodipine is at 9 in the morning.', 'en-IN')).toBe(false);
+  });
+
+  it('still accepts Hindi in English letters when Hindi is chosen', () => {
+    expect(wrongScript('Theek hai Amma, koi baat nahi.', 'hi-IN')).toBe(false);
+  });
+});
+
+describe('one AI round trip when the tool only passes something on', () => {
+  it('speaks the reply written beside ask_family without a second call, and tells the second AI what is true', async () => {
+    let calls = 0;
+    const t = english(async (req) => {
+      if (req.phrase) return { status: 'ok', reply: '' };
+      calls += 1;
+      return {
+        status: 'ok',
+        reply: 'That is a good question, Amma. I will ask Rahul and he will tell you.',
+        toolCalls: [{ id: 'q1', name: 'ask_family', args: { reason: 'Asked whether she can eat a mango after her tablet' } }],
+      };
+    });
+    t.open();
+    t.hear('can I eat a mango after my tablet');
+    await flush(); await flush();
+
+    expect(calls).toBe(1);
+    expect(t.said()).toContain('I will ask Rahul and he will tell you');
+    expect(t.db.get('consult').some((c) => c.status === 'open')).toBe(true);
+    // A health question is high risk, so the second AI saw it, with the facts that make the reply true.
+    const facts = t.policed.at(-1)?.verifiedFacts ?? [];
+    expect(facts.some((f) => /passed to Rahul/.test(f))).toBe(true);
+    expect(facts.some((f) => /is taken at \d\d:\d\d/.test(f))).toBe(true);
+    expect(facts.length).toBeLessThanOrEqual(5);
+  });
+
+  it('waits for the result of a dose tool: code decides between "take it now" and "wait"', async () => {
+    let calls = 0;
+    const t = english(async (req) => {
+      if (req.phrase) return { status: 'ok', reply: '' };
+      calls += 1;
+      const doseId = req.today?.doses.find((d) => d.status === 'pending')?.doseId ?? '';
+      if (!req.steps?.length) {
+        return { status: 'ok', reply: 'No problem, please take it now.', toolCalls: [{ id: 'd1', name: 'propose_dose_status', args: { doseId, status: 'forgot' } }] };
+      }
+      return { status: 'ok', reply: '' };
+    });
+    t.open();
+    t.hear('I forgot to take my blood pressure tablet this morning, what now');
+    await flush(); await flush();
+
+    expect(calls).toBe(2);
+    expect(t.said()).not.toContain('No problem, please take it now.');
+  });
+});
+
+describe('a dose id the model made up', () => {
+  it('is matched to the dose she means, so "I do not remember" is recorded and answered', async () => {
+    const t = english(async (req) => {
+      if (req.phrase) return { status: 'ok', reply: '' };
+      return {
+        status: 'ok',
+        reply: 'That is all right, Amma. Please do not take another tablet now. I am telling Rahul, and he will tell you what to do.',
+        toolCalls: [{ id: 'u1', name: 'propose_dose_status', args: { doseId: 'morning-tablet', status: 'unsure' } }],
+      };
+    });
+    t.open();
+    t.hear('I do not remember if I took my morning tablet');
+    await flush(); await flush();
+
+    expect(t.db.get('decision').some((d) => /Dose not found/.test(JSON.stringify(d)))).toBe(false);
+    expect(t.said()).toMatch(/do not take another/i);
+    expect(t.db.get('dose').some((d) => d.date === t.today && d.status === 'unsure')).toBe(true);
+  });
+
+  it('sends today\'s dose ids to the AI so it has no need to invent one', async () => {
+    let ids: Array<string | undefined> = [];
+    const t = english(async (req) => {
+      if (!req.phrase) ids = req.today?.doses.map((d) => d.doseId) ?? [];
+      return { status: 'ok', reply: 'I am here, Amma.' };
+    });
+    t.open();
+    t.hear('I was thinking about my garden today and the flowers');
+    await flush();
+
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.every((id) => t.db.get('dose').some((d) => d.id === id))).toBe(true);
+  });
+});
+
+describe('the greeting says what comes next', () => {
+  it('names the time of the next medicine still to come today, from the schedule', () => {
+    const t = english(async () => ({ status: 'ok', reply: '' }));
+    const next = t.db.get('dose').filter((d) => d.date === t.today && d.status === 'pending' && d.scheduled > t.now()).sort((a, b) => a.scheduled - b.scheduled)[0];
+    t.saathi.greetOnVoiceEnable();
+    if (next) expect(t.said()).toContain(`Your next medicine is at ${spokenTime(next.slot, 'en-IN')}`);
+    else expect(t.said()).not.toContain('next medicine');
+    expect(t.said()).toMatch(/^Hello /);
+  });
+});

@@ -83,10 +83,13 @@ describe('a failed reply is never silence', () => {
 describe('the prompt', () => {
   const full = (n: number, fill: string) => Array.from({ length: n }, () => fill.repeat(40));
 
-  it('ends with the length rule and its two examples', () => {
+  it('ends with the length rule: two examples in Hindi, the English one and the language line in English', () => {
+    const hindi = buildAgentSystemPrompt(sanitizeAgentRequest({ text: 'hello', language: 'hi-IN' })!);
+    expect(hindi.slice(hindi.indexOf('HOW LONG TO SPEAK')).match(/^Example\./gm)).toHaveLength(2);
+    expect(hindi.trim().endsWith('"How lovely, that must have cheered you up. What did you two talk about?"')).toBe(true);
     const prompt = buildAgentSystemPrompt(sanitizeAgentRequest({ text: 'hello', language: 'en-IN' })!);
-    expect(prompt.slice(prompt.indexOf('HOW LONG TO SPEAK')).match(/^Example\./gm)).toHaveLength(2);
-    expect(prompt.trim().endsWith('"How lovely, that must have cheered you up. What did you two talk about?"')).toBe(true);
+    expect(prompt.slice(prompt.indexOf('HOW LONG TO SPEAK')).match(/^Example\./gm)).toHaveLength(1);
+    expect(prompt.trim().endsWith('LANGUAGE: English words only. No Hindi, no Hinglish.')).toBe(true);
     expect(prompt.length).toBeLessThan(MAX_PROMPT_CHARS);
   });
 

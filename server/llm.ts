@@ -188,6 +188,25 @@ export async function providerError(res: Response): Promise<string> {
   }
 }
 
+/** Posts the request; if the provider refuses reasoning_effort (HTTP 400), retries once at once without it, in the same time budget. */
+async function postProvider(
+  req: { url: string; headers: Record<string, string>; body: object },
+  timeoutMs: number,
+  fetchImpl: typeof fetch,
+): Promise<Response> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  const send = (body: object) => fetchImpl(req.url, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...req.headers }, body: JSON.stringify(body), signal,
+  });
+  const res = await send(req.body);
+  if (res.status === 400 && 'reasoning_effort' in req.body) {
+    const { reasoning_effort: _dropped, ...rest } = req.body as Record<string, unknown>;
+    console.warn('LLM: reasoning_effort refused, retried without it');
+    return send(rest);
+  }
+  return res;
+}
+
 export async function fetchProviderText(
   config: LlmConfig,
   req: { url: string; headers: Record<string, string>; body: object },
@@ -195,9 +214,7 @@ export async function fetchProviderText(
   fetchImpl: typeof fetch,
 ): Promise<string | null> {
   try {
-    const res = await fetchImpl(req.url, {
-      method: 'POST', headers: { 'content-type': 'application/json', ...req.headers }, body: JSON.stringify(req.body), signal: AbortSignal.timeout(timeoutMs),
-    });
+    const res = await postProvider(req, timeoutMs, fetchImpl);
     if (!res.ok) {
       console.warn(`LLM call failed with status ${res.status}${await providerError(res)}`);
       return null;
@@ -635,7 +652,7 @@ export interface AgentCallState {
 export interface AgentTodayContext {
   date: string;
   time: string;
-  doses: Array<{ medicine: string; slot: string; status: string; confirmedAt?: string; note?: string }>;
+  doses: Array<{ doseId?: string; medicine: string; slot: string; status: string; confirmedAt?: string; note?: string }>;
   promises: Array<{
     medicine: string;
     kind: 'callback' | 'follow_up';
@@ -776,6 +793,7 @@ function sanitizeTodayContext(raw: unknown): AgentTodayContext | undefined {
     doses: (Array.isArray(raw.doses) ? raw.doses.slice(0, 20) : []).map((d) => {
       const r = obj(d);
       return {
+        ...(str(r.doseId, 80) ? { doseId: str(r.doseId, 80) } : {}),
         medicine: safeStr(r.medicine, 60),
         slot: str(r.slot, 10),
         status: str(r.status, 20),
@@ -972,7 +990,7 @@ export const MAX_PROMPT_CHARS = 20_000;
 /** Optional background, least useful first: dropped in this order when a long history would overflow the prompt. */
 const DROPPABLE = ['Recent daily summaries:', 'Recent important episodes', 'Medicine name beliefs:'];
 
-function withinLimit(lines: string[]): string {
+function withinLimit(lines: string[], language: AgentRequest['language']): string {
   const kept = [...lines];
   for (const start of DROPPABLE) {
     if (kept.join('\n').length <= MAX_PROMPT_CHARS) break;
@@ -982,7 +1000,7 @@ function withinLimit(lines: string[]): string {
   const whole = kept.join('\n');
   if (whole.length <= MAX_PROMPT_CHARS) return whole;
   // Still too long: cut the background in the middle, never the rules at the start or the end.
-  const tail = lengthBlock.join('\n');
+  const tail = lengthBlock(language).join('\n');
   return `${whole.slice(0, MAX_PROMPT_CHARS - tail.length - 2)}\n\n${tail}`;
 }
 
@@ -999,18 +1017,22 @@ const emergencyTalkLines = [
 ];
 
 /** Last in the prompt on purpose: the instruction read most recently is followed most closely. */
-const lengthBlock = [
-  'HOW LONG TO SPEAK (this matters most):',
-  '- COMPLETE, NEVER HALF: in one reply say everything she needs: that you understood, what you are doing about it, and what she should (or should not) do. Never stop mid-thought and never drop the safety part to be brief.',
-  '- Keep each sentence short and spoken. Usually 1 to 3 sentences (about 15 to 45 words). React to what she said first, then at most one question, at the end.',
-  '- Do not repeat her answer back to her like a form. Do not start every line the same way.',
-  'Example. She says "aaj neend nahi aayi". Good: "अरे, रात लंबी लगी होगी। अब थोड़ा आराम मिल रहा है?"',
-  'Example. She says "my grandson came today". Good: "How lovely, that must have cheered you up. What did you two talk about?"',
-];
+export function lengthBlock(language: AgentRequest['language']): string[] {
+  const english = language === 'en-IN';
+  return [
+    'HOW LONG TO SPEAK (this matters most):',
+    '- COMPLETE, NEVER HALF: in one reply say everything she needs: that you understood, what you are doing about it, and what she should (or should not) do. Never stop mid-thought and never drop the safety part to be brief.',
+    '- Keep each sentence short and spoken. Usually 1 to 3 sentences (about 15 to 45 words). React to what she said first, then at most one question, at the end.',
+    '- Do not repeat her answer back to her like a form. Do not start every line the same way.',
+    ...(english ? [] : ['Example. She says "aaj neend nahi aayi". Good: "अरे, रात लंबी लगी होगी। अब थोड़ा आराम मिल रहा है?"']),
+    'Example. She says "my grandson came today". Good: "How lovely, that must have cheered you up. What did you two talk about?"',
+    ...(english ? ['LANGUAGE: English words only. No Hindi, no Hinglish.'] : []),
+  ];
+}
 
 export function buildAgentSystemPrompt(req: AgentRequest): string {
   const langLine = req.language === 'en-IN'
-    ? 'Reply in simple, warm spoken Indian English, in short spoken sentences. Reply only in English this turn, in English letters, even if she spoke Hindi or the earlier conversation was in Hindi.'
+    ? 'Reply in simple, warm spoken Indian English, in short spoken sentences. Use English words only, in English letters. Never use Hindi or Hinglish words such as "theek hai", "koi baat nahi", "dawai", "goli", "subah", "aapko" or "main", even if she spoke Hindi or the earlier conversation was in Hindi. The only exceptions are "Namaste", the name she is called, and medicine names exactly as her family wrote them.'
     : req.language === 'kn-IN'
       ? 'Reply in casual, warm Bengaluru Kannada written in Kannada script, in short spoken sentences. Kannada typed in English letters is Kannada. Reply only in Kannada this turn.'
       : 'Reply in simple, warm spoken Hindi written in Devanagari script (e.g., "ठीक है अम्मा, मैं यहीं हूँ।"), in short spoken sentences. Hindi typed in English letters is Hindi. Reply only in Hindi this turn.';
@@ -1041,7 +1063,8 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     'Conversation rules:',
     '- Understand what she actually said and respond to that first. A statement, greeting, thanks or small talk is NOT a question.',
     '- Never repeat a sentence or question from Recent turns. If she already answered something, accept it and do not ask again.',
-    '- Do not add questions of your own. Ask only what is needed to confirm a pending medicine, or about discomfort she has just mentioned.',
+    '- Keep the conversation alive like a companion, not a form. When she shares something about her day, her family or how she feels, end with ONE short, caring question about exactly that. Never ask about her health readings, and never ask a second question.',
+    '- Be one step ahead with facts you can see: when it fits, tell her what comes next from "Today\'s record" or the Medicines list (for example, the time of her next medicine), or remind her of a promise that is still open. Only say what is written there.',
     '- While a dose is still pending, chat naturally, then bring her back to that medicine gently in new words. After it is recorded, stop asking.',
   ];
 
@@ -1074,7 +1097,7 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
       'If the action is consult_family, NEVER answer her medical/health question; warmly tell her you will ask the family member named above.',
       ...memoryLines,
       ...(req.phrase.action === 'emergency_talk' ? emergencyTalkLines : []),
-      ...lengthBlock,
+      ...lengthBlock(req.language),
     ].join('\n');
   }
 
@@ -1082,7 +1105,9 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     ...baseLines,
     'YOU DECIDE WHAT HAPPENS NEXT. Everything she says comes to you first (only emergencies are handled before you). Understand ALL of what she said, decide, act with the tools, then answer every part of it. Code checks what you decide and enforces the safety rules.',
     'Decisions for common situations (follow these exactly):',
-    `- She does NOT REMEMBER whether she took a medicine ("yaad nahi li ya nahi", "pata nahi", "I don't remember if I took it"): call \`propose_dose_status\` with status "unsure" for that dose. In ONE reply: reassure her, tell her clearly NOT to take another one now because taking it twice can be dangerous, and that you are telling ${familyLabel}, who will tell her what to do. Example: "कोई बात नहीं अम्मा। अभी दूसरी गोली मत लीजिए, दो बार लेना खतरनाक हो सकता है। मैं ${req.familyName} को बता रही हूँ, वे बताएंगे क्या करना है।"`,
+    `- She does NOT REMEMBER whether she took a medicine ("yaad nahi li ya nahi", "pata nahi", "I don't remember if I took it"): call \`propose_dose_status\` with status "unsure" for that dose. In ONE reply: reassure her, tell her clearly NOT to take another one now because taking it twice can be dangerous, and that you are telling ${familyLabel}, who will tell her what to do. Example: ${req.language === 'en-IN'
+      ? `"That is all right, Amma. Please do not take another tablet now, taking it twice can be dangerous. I am telling ${req.familyName}, and they will tell you what to do."`
+      : `"कोई बात नहीं अम्मा। अभी दूसरी गोली मत लीजिए, दो बार लेना खतरनाक हो सकता है। मैं ${req.familyName} को बता रही हूँ, वे बताएंगे क्या करना है।"`}`,
     "- She is sure she FORGOT to take it, or has not taken it: call `propose_dose_status` with \"forgot\" or \"not_taken\". Code decides whether it is still safe to take now; say what the tool's spokenPrompt says, in your words.",
     `- She took an EXTRA or DOUBLE dose by mistake: call \`alert_family\` (severity "urgent"). Tell her not to take any more now, that you are telling ${req.familyName} right now, and that if she feels unwell she should call 108.`,
     `- A question about her health, a symptom, whether to take, skip, stop, double or mix a medicine, or a food with a medicine: call \`ask_family\` and tell her warmly that you will ask ${req.familyName} and tell her. Never answer it yourself.`,
@@ -1092,15 +1117,19 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     'Agentic planning (within step and time limits):',
     '- Use the provided tools to inspect schedule, memory, and multi-day history/patterns (`read_history_patterns`) to notice late/missed doses or repeated symptoms.',
     '- Whenever she says anything about whether, when or why she has or has not taken the pending medicine, call `propose_dose_status` (or `schedule_callback`); words alone record nothing.',
+    '- Use the doseId exactly as written in "Today\'s record" or "Active dose call". Never invent a doseId. If she does not say which medicine, use the dose that is due now or was due most recently today.',
     '- When helpful, schedule a check-in (`schedule_checkin`), record an observation (`record_observation`), or tell the family (`alert_family`).',
     '- Whenever she tells you a daily time (prayer, waking, meals, bath, sleep), call `record_routine_time`. Whenever she tells you something lasting about her life (a habit, a person, a place, a preference), call `remember_fact`, so Saathi learns it.',
     '- When a tool returns `spokenPrompt` / `requiredFacts`, write ONE warm, nurse-like line in her language that keeps ALL required facts accurately (medicine in her words, confirm question, exact minutes, family name, or comfort-plan steps verbatim), or return "" to speak the code-owned prompt.',
     '- Call `ask_family` only when she actually asks a medical, food or medicine question, or asks for her family. If you simply did not understand, say so briefly and warmly.',
     '- For chest pain, trouble breathing, a fall, fainting, bleeding, or a cry for help, call `raise_emergency`.',
     '- For ANY other pain, discomfort or worry about her body or safety, in any words, call `alert_family`, then tell her to sit and rest and that her family is being told. Never suggest a medicine or remedy.',
+    'SPEAK IN THE SAME STEP: when you call an action tool (`propose_dose_status`, `schedule_callback`, `ask_family`, `alert_family`, `record_observation`, `record_routine_time`, `remember_fact`, `schedule_checkin`), write your complete spoken reply in the SAME message as the tool call. Do not wait for the tool result before speaking. Assume the tool will succeed and say exactly what you are doing.',
+    'With `propose_dose_status` status "needs_confirm", your reply must name the medicine and ask her to confirm, for example "So you have taken your <medicine>, is that right?".',
+    "Medicines, routine and today's record are already written above. Do not call `read_schedule` or `read_approved_memory` to look them up again.",
     ...memoryLines,
-    ...lengthBlock,
-  ]);
+    ...lengthBlock(req.language),
+  ], req.language);
 }
 
 export function buildAgentProviderRequest(config: LlmConfig, req: AgentRequest): { url: string; headers: Record<string, string>; body: object } {
@@ -1177,7 +1206,7 @@ export function parseAgentResponse(provider: LlmConfig['provider'], data: unknow
     const msg = choices[0].message;
     if (!isPlainObj(msg)) return null;
     const { reply, risk } = takeRiskTag(typeof msg.content === 'string' ? msg.content.trim() : '');
-    if (reply.length > 260) return null;
+    if (reply.length > 600) return null;
     const toolCalls: AgentToolCall[] = [];
     if (msg.tool_calls !== undefined) {
       if (!Array.isArray(msg.tool_calls) || msg.tool_calls.length > 6) return null;
@@ -1214,7 +1243,7 @@ export function parseAgentResponse(provider: LlmConfig['provider'], data: unknow
   }
   if (toolCalls.length > 6) return null;
   const { reply, risk } = takeRiskTag(textParts.join(' ').trim());
-  if (reply.length > 260) return null;
+  if (reply.length > 600) return null;
   if (!reply && !toolCalls.length) return null;
   return { reply, toolCalls, ...(risk ? { risk } : {}) };
 }
@@ -1227,12 +1256,7 @@ export async function callAgentLlm(config: LlmConfig, req: AgentRequest, fetchIm
   const timeoutMs = req.phrase ? PROACTIVE_TIMEOUT_MS : TURN_ATTEMPT_MS;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const res = await fetchImpl(providerReq.url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...providerReq.headers },
-        body: JSON.stringify(providerReq.body),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      const res = await postProvider(providerReq, timeoutMs, fetchImpl);
       if (!res.ok) {
         console.warn(`LLM call failed with status ${res.status}${await providerError(res)}`);
         // Only a fault on their side is worth a second try; a bad key or a limit is not.

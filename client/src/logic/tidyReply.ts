@@ -25,7 +25,9 @@ export function wrongScript(text: string, language: Elder['language']): boolean 
     if (DEVANAGARI.test(text) || BENGALI_TO_TAMIL_TELUGU_MALAYALAM.test(text)) return true;
     return share(/[ಀ-೿]/) === 0 && detectLanguage(text) === 'en-IN';
   }
-  return share(/[a-z]/i) < 0.5;
+  // English on screen and aloud: one word in Hindi or Kannada script is already too many, and Hindi
+  // typed in English letters ("theek hai Amma, koi baat nahi") is still Hindi.
+  return DEVANAGARI.test(text) || OTHER_INDIC.test(text) || share(/[a-z]/i) < 0.5 || detectLanguage(text) === 'hi-IN';
 }
 
 /** The spoken form of a model reply; '' when nothing in it should be said. */

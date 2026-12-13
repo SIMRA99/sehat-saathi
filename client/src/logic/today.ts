@@ -7,7 +7,7 @@ import type { Anchor, Consult, Dose, Episode, ProtectedItem, Task } from '../sto
 export interface TodayContext {
   date: string;
   time: string;
-  doses: Array<{ medicine: string; slot: string; status: string; confirmedAt?: string; note?: string }>;
+  doses: Array<{ doseId?: string; medicine: string; slot: string; status: string; confirmedAt?: string; note?: string }>;
   promises: Array<{
     medicine: string;
     kind: 'callback' | 'follow_up';
@@ -63,6 +63,7 @@ export function buildTodayContext(p: ProtectedItem, snap: TodaySnapshot, now: nu
     .filter((d) => d.date === today)
     .sort((a, b) => a.scheduled - b.scheduled)
     .map((d) => ({
+      doseId: d.id,
       medicine: medNameOf(p, d.medicineId),
       slot: d.slot,
       status: d.status,

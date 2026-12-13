@@ -42,6 +42,8 @@ const CALLING_WORDS = new Set(['ji', 'haan', 'han', 'ha', 'haanji', 'yes', 'hell
 const HEARD_LANGUAGE_MS = 5 * MINUTE;
 /** Reply rules about conversation, not about her health. */
 const MANNERS_RULES = new Set(['One question at a time', 'No offering food or drink']);
+/** Part of the day in Hindi, English and Kannada, as spoken beside a time. */
+const DAY_PART = { subah: ['सुबह', 'in the morning', 'ಬೆಳಿಗ್ಗೆ'], dopahar: ['दोपहर', 'in the afternoon', 'ಮಧ್ಯಾಹ್ನ'], shaam: ['शाम', 'in the evening', 'ಸಂಜೆ'], raat: ['रात', 'at night', 'ರಾತ್ರಿ'] } as const;
 export const FALLBACK_LINE = 'माफ़ कीजिए, ठीक से सुन नहीं पाई। एक बार फिर बोलिए?';
 export const FALLBACK_LINE_EN = "I didn't quite catch that. Are you asking about your medicine?";
 export const FALLBACK_LINE_KN = 'ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ. ನೀವು ಮಾತ್ರೆಯ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಾ?';
@@ -362,7 +364,7 @@ export class Saathi {
    * High risk waits for the second AI; anything but its "approve" holds the line back.
    * `done(null)` means no check was needed. `stale` runs if something newer happened while waiting.
    */
-  private screen(draft: string, extra: Partial<RiskInput>, done: (verdict: PoliceOutcome | null) => void, stale: () => void = () => {}): void {
+  private screen(draft: string, extra: Partial<RiskInput>, done: (verdict: PoliceOutcome | null) => void, stale: () => void = () => {}, facts: string[] = []): void {
     const input = this.riskInput(draft, { ...extra, aiWorded: true });
     const risk = assessRisk(input);
     const settle = (verdict: PoliceOutcome) => {
@@ -377,7 +379,8 @@ export class Saathi {
     if (!police) return settle({ verdict: 'unavailable', reason: 'The safety checker is not set up' });
     const turn = this.turn;
     this.thinking = true;
-    const request = buildPoliceRequest(this.pNow, input.heard, draft, risk.reasons, input.medicineId);
+    const built = buildPoliceRequest(this.pNow, input.heard, draft, risk.reasons, input.medicineId);
+    const request = facts.length ? { ...built, verifiedFacts: facts.slice(0, 5) } : built;
     void askPolice(police, request, this.agentOpts.policeTimeoutMs).then((verdict) => this.afterHer(() => {
       if (this.turn !== turn || this.alertLevel === 'emergency') {
         if (this.turn === turn) this.thinking = false;
@@ -654,10 +657,26 @@ export class Saathi {
     if (this.call || this.care.phase) return;
     this.newTurn();
     this.context = 'chat';
-    // A fixed line, not AI, and short: just a greeting. The conversation is open, so she can simply talk.
+    // A fixed line, not AI, and short: a greeting, and what comes next today if anything does.
+    // The conversation is open, so she can simply talk.
     this.openConversation();
-    this.say(this.kn ? `ನಮಸ್ಕಾರ ${this.elderSpoken}.` : this.en ? `Hello ${this.elderSpoken}.` : `नमस्ते ${this.elderSpoken}।`);
+    const next = this.nextDoseLine();
+    this.say(`${this.kn ? `ನಮಸ್ಕಾರ ${this.elderSpoken}.` : this.en ? `Hello ${this.elderSpoken}.` : `नमस्ते ${this.elderSpoken}।`}${next ? ` ${next}` : ''}`);
     this.emit();
+  }
+
+  /** The next medicine still to come today, read from the schedule the family entered. */
+  private nextDoseLine(): string {
+    if (this.kn) return '';
+    const now = this.now();
+    const next = this.db.get('dose')
+      .filter((d) => d.date === dateKey(now) && d.status === 'pending' && d.scheduled > now)
+      .sort((a, b) => a.scheduled - b.scheduled)[0];
+    if (!next) return '';
+    const part = DAY_PART[partOfDay(next.slot)];
+    return this.en
+      ? `Your next medicine is at ${spokenTime(next.slot, 'en-IN')} ${part[1]}.`
+      : `आपकी अगली दवाई ${part[0]} ${spokenTime(next.slot, 'hi-IN')} है।`;
   }
 
   private isDoseLowConfidence(u: Utterance, text: string): boolean {
@@ -2242,7 +2261,7 @@ export class Saathi {
   private tellMedicineTimes(text: string, purpose: string): void {
     const meds = this.p.medicines.filter((m) => !purpose || m.purpose === purpose);
     if (!meds.length) return this.consultQuestion(text);
-    const PART = { subah: ['सुबह', 'in the morning', 'ಬೆಳಿಗ್ಗೆ'], dopahar: ['दोपहर', 'in the afternoon', 'ಮಧ್ಯಾಹ್ನ'], shaam: ['शाम', 'in the evening', 'ಸಂಜೆ'], raat: ['रात', 'at night', 'ರಾತ್ರಿ'] } as const;
+    const PART = DAY_PART;
     const i = this.kn ? 2 : this.en ? 1 : 0;
     const when = (t: string) => (this.en ? `${spokenTime(t, this.lang)} ${PART[partOfDay(t)][1]}` : `${PART[partOfDay(t)][i]} ${spokenTime(t, this.lang)}`);
     const lines = meds.map((m) => {
@@ -2567,7 +2586,24 @@ export class Saathi {
       if (verdict.verdict === 'approve') return commit();
       // Her words are still acted on by the rules; only the model's wording is dropped.
       this.commitAiResult(mode, u, text, { ...res, reply: '' }, { draft: res.reply, verdict });
-    }, () => this.keepFamilyActions(text, res.staged));
+    }, () => this.keepFamilyActions(text, res.staged), this.factsForPolice(res.staged));
+  }
+
+  /**
+   * What the second AI may take as true about this turn: what the code is about to do for the family,
+   * and the medicine times the family entered. Without these it calls "I will ask Rahul" and
+   * "your morning tablet is at 8" made up, and a correct reply is held back.
+   */
+  private factsForPolice(staged: Extract<AgentLoopOutcome, { outcome: 'ok' }>['staged']): string[] {
+    const family = this.p.contacts.family.name;
+    const facts: string[] = [];
+    if (staged.some((a) => a.type === 'ask_family')) facts.push(`Her question is being passed to ${family} now; ${family} will answer her`);
+    if (staged.some((a) => a.type === 'alert_family' || a.type === 'dose_statement')) facts.push(`${family} is being told about this now`);
+    for (const m of this.p.medicines) {
+      if (facts.length >= 5) break;
+      facts.push(`${m.name} is taken at ${m.schedule.map((s) => s.time).join(' and ')}`.slice(0, 140));
+    }
+    return facts;
   }
 
   /** Something newer arrived during the safety check: what was meant for the family still reaches them. */
