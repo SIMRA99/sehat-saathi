@@ -9,7 +9,7 @@ import { escapeXml } from './callTalk';
 import { detectDistress } from '../client/src/logic/distress';
 import { DEFAULT_CALLBACK_MIN, MAX_CALLBACKS, PURPOSE_LABEL_EN, PURPOSE_LABEL_HI } from '../client/src/logic/doseCall';
 import { FOLLOW_UP_MIN, holdDoseLine, isMedicalQuestion, mentionsExtraDose } from '../client/src/logic/dosePolicy';
-import { callingFamily, callNow, safeNow } from '../client/src/logic/escalation';
+import { callNow, phonePlaced, safeNow } from '../client/src/logic/escalation';
 import { matchIntent, parseYesNo } from '../client/src/logic/intents';
 import { toDevanagari } from '../client/src/logic/normalize';
 
@@ -284,7 +284,7 @@ export async function doseTurn(
       push(current(), 'distress', { symptom: d.symptom, familyRung: rung });
       return end([
         ...callNow(d.symptom, w.elder, w.L), safeNow(d.symptom, w.L),
-        ...(rung ? [callingFamily('a fall', w.elder, w.family || w.yourFamily, false, w.L)[0]] : [w.noted]),
+        ...(rung ? [phonePlaced(w.family || w.yourFamily, w.L)] : [w.noted]),
         ...callNow(d.symptom, w.elder, w.L), w.ending,
       ]);
     }
