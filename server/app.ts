@@ -20,6 +20,7 @@ import { registerPolice } from './police';
 import { registerCalls } from './calls';
 import { registerFastTrack } from './fastTrack';
 import { registerDailyCalls } from './dailyCalls';
+import { registerProgressCalls } from './progressCalls';
 import { createDailyCap, createDemoPasscodeGate, createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 export interface CreateAppOptions {
@@ -102,6 +103,7 @@ export function createApp(opts: CreateAppOptions = {}) {
       callProvider: calls.provider,
       fastTrack: fastTrack.available,
       dailyCalls: dailyCalls.available,
+      progressCalls: progress.available,
       cloud: vault.available,
     });
   });
@@ -160,6 +162,7 @@ export function createApp(opts: CreateAppOptions = {}) {
   const calls = registerCalls(app, { env, fetchImpl, now });
   const fastTrack = registerFastTrack(app, { env, fetchImpl, now });
   const dailyCalls = registerDailyCalls(app, { env, fetchImpl, now, db: opts.db ?? undefined });
+  const progress = registerProgressCalls(app, { env, fetchImpl, now });
 
   app.use('/api', (_req, res) => res.status(404).json({ status: 'not_found' }));
   // The service worker and manifest must always be fetched fresh, or a phone keeps an old version.
