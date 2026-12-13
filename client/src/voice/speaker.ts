@@ -105,6 +105,11 @@ export class Speaker {
     this.voice = voice === 'male' ? 'male' : 'female';
   }
 
+  /** The man's voice speaks English only; every other language is requested, and cached, with the woman's voice. */
+  private voiceFor(lang: VoiceLang | undefined): 'female' | 'male' {
+    return this.voice === 'male' && lang === 'en-IN' ? 'male' : 'female';
+  }
+
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
@@ -130,7 +135,7 @@ export class Speaker {
       this.browserTurn = false;
     }
     this.turnText += ` ${text}`;
-    const items = splitSentences(text).map((sentence) => ({ ...opts, text: sentence, voice: this.voice }));
+    const items = splitSentences(text).map((sentence) => ({ ...opts, text: sentence, voice: this.voiceFor(opts.lang) }));
     this.queue.push(...items);
     // Fetch every sentence's audio now, in parallel, so there is no gap between sentences.
     if (this.serverTts && this.fetchImpl && !this.browserTurn) for (const it of items) void this.fetchTts(it);
@@ -149,7 +154,7 @@ export class Speaker {
     if (!this.serverTts || !this.fetchImpl) return;
     for (const { text, ...opts } of lines) {
       for (const sentence of splitSentences(text)) {
-        const item = { ...opts, text: sentence, voice: this.voice };
+        const item = { ...opts, text: sentence, voice: this.voiceFor(opts.lang) };
         this.pinned.add(this.ttsKeyOf(item));
         void this.fetchTts(item);
       }

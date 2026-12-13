@@ -52,9 +52,9 @@ const policeAi: PoliceCall = async (request, opts) => {
  * Asks the server to ring someone. It holds the numbers; the browser sends the role, her name and,
  * in an emergency, the details Saathi tells them on the call.
  */
-const phone: PhoneCall = async (role, name, brief) => {
+const phoneVia = (voice: () => 'female' | 'male' | undefined): PhoneCall => async (role, name, brief) => {
   const res = await fetch('/api/call', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role, name, ...(brief ? { brief } : {}) }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role, name, voice: voice() === 'male' ? 'male' : 'female', ...(brief ? { brief } : {}) }),
   });
   return res.ok ? ((await res.json()) as { status: PhoneResult }).status : 'error';
 };
@@ -63,6 +63,7 @@ function create(onChange: () => void) {
   // A first visit starts with nothing registered; the demo loads the sample data on request.
   const db = new Db(window.localStorage, blankTables);
   const speaker = new Speaker({ onSpoken: (chars) => meter.record({ spokenChars: chars }) });
+  const phone = phoneVia(() => saathi.p.settings.voice);
   const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi, { police: policeAi, phone, fastClearAnswers: true });
   const loop = new ListeningLoop(speaker, saathi, onChange);
   // The family's encrypted copy on the server (only when the server has a database).
@@ -151,7 +152,7 @@ export function useSaathi() {
   }), []);
   useEffect(() => {
     if (!app.saathi.callsReady) return;
-    briefSender.offer(familyBrief(app.saathi.p, app.db.get('dose'), app.saathi.now()), Date.now());
+    briefSender.offer({ ...familyBrief(app.saathi.p, app.db.get('dose'), app.saathi.now()), voice: app.saathi.p.settings.voice === 'male' ? 'male' : 'female' }, Date.now());
   }, [app, version, briefSender]);
 
   // After every render the mic and the silence timer follow the brain's state.

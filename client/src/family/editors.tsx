@@ -276,6 +276,7 @@ export function VoiceFields({ draft, edit }: Omit<Props, 'app' | 'showErrors'>) 
           ))}
         </div>
       </div>
+      <p className="muted">The man's voice speaks English only for now. Hindi and Kannada lines use the woman's voice. Phone calls use the same choice.</p>
       <div className="grid">
         <Text label="Wake words (comma-separated)" value={s.wakeWord} onChange={(v) => edit((d) => { d.settings.wakeWord = v; })} />
         <Text label="Low-confidence threshold (0–1)" type="number" value={s.confidenceThreshold} onChange={(v) => edit((d) => { d.settings.confidenceThreshold = Math.min(1, Math.max(0, Number(v))); })} />

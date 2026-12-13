@@ -16,6 +16,7 @@ import { escapeXml } from './callTalk';
 import { fetchProviderText, providerRequest, readConfig, type LlmConfig } from './llm';
 import { createDailyCap, createRateLimiter, readLimit, sameOriginOnly } from './security';
 import { publicUrl } from './calls';
+import { PLAIN_VOICE, type CallVoice } from './callVoice';
 
 export type FtLang = 'hi' | 'en';
 type QKey = 'caller' | 'elder' | 'callAs' | 'age' | 'address' | 'medicine' | 'more' | 'health';
@@ -299,7 +300,8 @@ export function readPlivo(env: Record<string, string | undefined>): { authId: st
   return authId && authToken && /^\+\d{8,15}$/.test(from) && base ? { authId, authToken, from, base } : null;
 }
 
-export function registerFastTrack(app: Express, opts: { env: Record<string, string | undefined>; fetchImpl: typeof fetch; now: () => number }): { available: boolean } {
+export function registerFastTrack(app: Express, opts: { env: Record<string, string | undefined>; fetchImpl: typeof fetch; now: () => number; voice?: CallVoice }): { available: boolean } {
+  const voice = opts.voice ?? PLAIN_VOICE;
   const plivo = readPlivo(opts.env);
   const llm = readConfig(opts.env);
   const store = new FtStore(opts.now);
@@ -315,13 +317,13 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
     void extractProfile(s, llm, opts.fetchImpl);
   };
 
-  app.all(`${FT_PATH}/answer/:token`, voiceLimit, (req, res) => {
+  app.all(`${FT_PATH}/answer/:token`, voiceLimit, async (req, res) => {
     const s = store.get(String(req.params.token));
     console.log(`Registration call answered (${s ? 'session found' : 'unknown or expired'}, ${s?.lang ?? '?'})`);
-    res.type('application/xml').send(s && s.step < 0 ? ftOpeningXml(s, String(req.params.token), base) : xml('<Hangup/>'));
+    res.type('application/xml').send(s && s.step < 0 ? await voice.voiced(ftOpeningXml(s, String(req.params.token), base)) : xml('<Hangup/>'));
   });
 
-  app.all(`${FT_PATH}/turn/:token`, voiceLimit, express.urlencoded({ extended: false, limit: '16kb' }), express.json({ limit: '16kb' }), (req, res) => {
+  app.all(`${FT_PATH}/turn/:token`, voiceLimit, express.urlencoded({ extended: false, limit: '16kb' }), express.json({ limit: '16kb' }), async (req, res) => {
     const token = String(req.params.token);
     const s = store.get(token);
     if (!s || s.status !== 'in_call') return void res.type('application/xml').send(xml('<Hangup/>'));
@@ -329,7 +331,7 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
     console.log(`Registration call: answer ${s.step + 1} ${heard ? 'heard' : 'empty'}`);
     const out = ftTurn(s, token, base, heard);
     if (out.done) finish(s);
-    res.type('application/xml').send(out.xml);
+    res.type('application/xml').send(await voice.voiced(out.xml));
   });
 
   // When the call ends for any reason. Hung up half way: use what was said so far.

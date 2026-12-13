@@ -18,6 +18,7 @@ import { EMPTY_XML, incomingOpeningXml, INTERIM_PATH, listenXml, openingXml, san
 import { detectDistress } from '../client/src/logic/distress';
 import { readConfig } from './llm';
 import { indianMobile } from './fastTrack';
+import { PLAIN_VOICE, type CallVoice } from './callVoice';
 
 export const CALL_ROLES = ['family', 'guardian', 'helpline'] as const;
 export type CallRole = (typeof CALL_ROLES)[number];
@@ -208,7 +209,9 @@ export function registerCalls(app: Express, opts: {
   env: Record<string, string | undefined>; fetchImpl: typeof fetch; now: () => number;
   /** Looks up the saved medicine-call entry for a phone number, so a caller is greeted by name. */
   knownCaller?: (phone: string) => KnownCaller | null;
+  voice?: CallVoice;
 }): { available: boolean; provider: CallConfig['provider'] | null } {
+  const voice = opts.voice ?? PLAIN_VOICE;
   const config = readCallConfig(opts.env);
   const llm = readConfig(opts.env);
   const answers = new AnswerStore(opts.now);
@@ -230,14 +233,14 @@ export function registerCalls(app: Express, opts: {
 
   // Plivo fetches the words here. Outside /api, so the demo passcode does not lock Plivo out.
   // An unknown address gets no words at all: it cannot be used to make the line say anything.
-  app.all(`${ANSWER_PATH}/:token`, answerLimit, (req, res) => {
+  app.all(`${ANSWER_PATH}/:token`, answerLimit, async (req, res) => {
     const token = String(req.params.token);
     const talk = talks.get(token);
     const name = talk ? undefined : answers.get(token);
     // Shows in the server log whether the phone service reached us, and what it was given.
     console.log(`Emergency call answered: ${talk ? `conversation (${talk.role})` : name ? 'short alert' : 'unknown or expired, hung up'}`);
-    if (talk) return void res.type('application/xml').send(openingXml(talk, token, plivoUrl));
-    res.type('application/xml').send(name ? plivoXml(name) : EMPTY_XML);
+    if (talk) return void res.type('application/xml').send(await voice.voiced(openingXml(talk, token, plivoUrl)));
+    res.type('application/xml').send(name ? await voice.voiced(plivoXml(name)) : EMPTY_XML);
   });
 
   // Each thing the person says on the call comes back here as text; Saathi answers and listens again.
@@ -269,9 +272,14 @@ export function registerCalls(app: Express, opts: {
         ? ['यह गंभीर लग रहा है। कृपया अभी 112 पर फ़ोन कीजिए।', rung ? 'मैंने आपके परिवार को फ़ोन लगाया है।' : 'कृपया अपने परिवार को भी बताइए।', 'क्या आपके पास कोई है?']
         : ['This sounds serious. Please call 112 now.', rung ? 'I have placed a phone call to your family.' : 'Please tell your family as well.', 'Is someone with you?'];
       talk.history.push({ who: 'caller', text: heard.slice(0, 500) }, { who: 'saathi', text: lines.join(' ') });
-      return void res.type('application/xml').send(listenXml(talk, token, plivoUrl, lines.slice(-1), lines.slice(0, -1)));
+      return void res.type('application/xml').send(await voice.voiced(listenXml(talk, token, plivoUrl, lines.slice(-1), lines.slice(0, -1))));
     }
-    res.type('application/xml').send(await talkTurn(talk, token, heard, plivoUrl, llm, opts.fetchImpl, heard ? allowTurn() : false));
+    const answerStart = Date.now();
+    const xml = await talkTurn(talk, token, heard, plivoUrl, llm, opts.fetchImpl, heard ? allowTurn() : false);
+    const voiceStart = Date.now();
+    const voiced = await voice.voiced(xml);
+    console.log(`Call turn: answer ${voiceStart - answerStart} ms, voice ${Date.now() - voiceStart} ms`);
+    res.type('application/xml').send(voiced);
   });
 
   // The running transcript of the current turn. Kept in memory on the call's own session, never logged.
@@ -297,6 +305,7 @@ export function registerCalls(app: Express, opts: {
   app.post('/api/family-brief', sameOriginOnly, createRateLimiter({ max: 30, now: opts.now }), express.json({ limit: '8kb' }), (req, res) => {
     const today = plain(req.body?.today, 1500);
     if (!today) return void res.status(400).json({ status: 'error' });
+    voice.setChoice(req.body?.voice);
     todayRecord = { elder: plain(req.body?.elder, 40), family: plain(req.body?.family, 40), today, at: opts.now() };
     res.json({ status: 'ok' });
   });
@@ -304,7 +313,7 @@ export function registerCalls(app: Express, opts: {
   // Someone phones Saathi's number: a conversation, when the AI and the public address are set; else the fixed message.
   const incomingLang: 'hi' | 'en' = opts.env.INCOMING_CALL_LANG?.trim() === 'hi' ? 'hi' : 'en';
   const incomingCap = { used: 0, day: '', max: readLimit(opts.env.DAILY_LIMIT_INCOMING_CALLS, 40) };
-  app.all(INCOMING_PATH, answerLimit, express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
+  app.all(INCOMING_PATH, answerLimit, express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
     const day = new Date(opts.now()).toISOString().slice(0, 10);
     if (incomingCap.day !== day) { incomingCap.day = day; incomingCap.used = 0; incomingRings.used = 0; }
     if (!plivoUrl || !llm || incomingCap.used >= incomingCap.max) {
@@ -319,18 +328,19 @@ export function registerCalls(app: Express, opts: {
       const token = talks.add('incoming', guardianBrief(todayRecord, opts.now()));
       talks.get(token)!.guardian = true;
       console.log(`Incoming call answered: ${asks} asking about today (${todayRecord ? 'record on hand' : 'no record yet'})`);
-      return void res.type('application/xml').send(incomingOpeningXml(talks.get(token)!, token, plivoUrl));
+      return void res.type('application/xml').send(await voice.voiced(incomingOpeningXml(talks.get(token)!, token, plivoUrl)));
     }
     const known = from ? opts.knownCaller?.(from) ?? null : null;
     const token = talks.add('incoming', incomingBrief(known, incomingLang));
     console.log(`Incoming call answered: conversation (${known ? 'saved caller' : 'unknown caller'})`);
-    res.type('application/xml').send(incomingOpeningXml(talks.get(token)!, token, plivoUrl));
+    res.type('application/xml').send(await voice.voiced(incomingOpeningXml(talks.get(token)!, token, plivoUrl)));
   });
 
   app.post('/api/call', sameOriginOnly, limit, express.json({ limit: '8kb' }), (req, res, next) => {
     // Checked before the daily cap, so a request that would ring nobody does not use it up.
     const role = req.body?.role as CallRole;
     if (!CALL_ROLES.includes(role)) return void res.status(400).json({ status: 'error' });
+    voice.setChoice(req.body?.voice);
     if (!config?.numbers[role]) return void res.json({ status: 'not_set' });
     const at = lastCall.get(role);
     if (at !== undefined && opts.now() - at < CALL_COOLDOWN_MS) return void res.json({ status: 'already_calling' });

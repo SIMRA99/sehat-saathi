@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { CALL_COOLDOWN_MS, phoneNumber, plivoXml, publicUrl, readCallConfig, spokenName } from './calls';
 import { EMPTY_XML } from './callTalk';
+import { PLAIN_VOICE, type CallVoice } from './callVoice';
 import type { Queryable } from './database';
 import {
   doseHangup, doseOpening, doseTurn, DOSE_PATH, FeedStore, itemsAt, listenLanguage, readHindiListen, sanitizeTalk, SessionStore, talkTimes,
@@ -134,9 +135,10 @@ async function ring(config: DailyCallConfig, to: string, answerUrl: string, fetc
   }
 }
 
-type DailyOpts = { env: Env; fetchImpl: typeof fetch; now: () => number; start?: boolean; db?: Queryable };
+type DailyOpts = { env: Env; fetchImpl: typeof fetch; now: () => number; start?: boolean; db?: Queryable; voice?: CallVoice };
 
 export function registerDailyCalls(app: Express, opts: DailyOpts): { available: boolean; check: () => Promise<void>; talkFor: (phone: string) => TalkSettings | null } {
+  const voice = opts.voice ?? PLAIN_VOICE;
   const config = readDailyCalls(opts.env);
   const guard = [sameOriginOnly, createRateLimiter({ max: 10, now: opts.now }), express.json({ limit: '8kb' })];
   const post = (path: string, handler: (body: Record<string, unknown>) => Promise<{ status: string; [k: string]: unknown }>) =>
@@ -255,11 +257,11 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
     };
   };
 
-  app.all(`${DAILY_PATH}/:secret/:minute`, limit, (req, res) => {
+  app.all(`${DAILY_PATH}/:secret/:minute`, limit, async (req, res) => {
     const minute = Number(req.params.minute);
     const ok = req.params.secret === secret && Number.isInteger(minute) && minute >= 0 && minute < 24 * 60;
     console.log(`Daily call answered: ${ok ? clock(minute) : 'unknown address, hung up'}`);
-    res.type('application/xml').send(ok ? dailyXml(minute) : EMPTY_XML);
+    res.type('application/xml').send(ok ? await voice.voiced(dailyXml(minute)) : EMPTY_XML);
   });
 
   post('/api/daily-calls/status', async (body) => {
@@ -368,11 +370,11 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
 
   const xml = (res: Response, body: string) => void res.type('application/xml').send(body);
 
-  app.all(`${DOSE_PATH}/:token/answer`, limit, (req, res) => {
+  app.all(`${DOSE_PATH}/:token/answer`, limit, async (req, res) => {
     const token = String(req.params.token);
     const s = sessions.get(token);
     console.log(`Medicine call answered: ${s?.state === 'ringing' ? 'conversation' : 'unknown or expired, hung up'}`);
-    xml(res, s?.state === 'ringing' ? doseOpening(s, token, config.publicUrl) : EMPTY_XML);
+    xml(res, s?.state === 'ringing' ? await voice.voiced(doseOpening(s, token, config.publicUrl)) : EMPTY_XML);
   });
 
   app.all(`${DOSE_PATH}/:token/turn`, limit, express.urlencoded({ extended: false, limit: '16kb' }), express.json({ limit: '16kb' }), (req, res, next) => {
@@ -383,10 +385,10 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
     const digits = typeof req.body?.Digits === 'string' ? req.body.Digits : '';
     console.log(digits ? 'Medicine call: a key was pressed' : speech ? 'Medicine call: she said something' : 'Medicine call: nothing was heard');
     doseTurn(s, token, config.publicUrl, { speech, digits }, opts.now(), ringFamilyFor(s, token))
-      .then((out) => {
+      .then(async (out) => {
         handOver(s);
-        xml(res, out.xml);
-      }, next);
+        xml(res, await voice.voiced(out.xml));
+      }).catch(next);
   });
 
   app.all(`${DOSE_PATH}/:token/hangup`, limit, express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
@@ -402,9 +404,9 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
   });
 
   // The short fixed alert the emergency calls already use. Only if the family ring really went out.
-  app.all(`${DOSE_PATH}/:token/family`, limit, (req, res) => {
+  app.all(`${DOSE_PATH}/:token/family`, limit, async (req, res) => {
     const s = sessions.get(String(req.params.token));
-    xml(res, s?.familyRung ? plivoXml(spokenName(s.elder)) : EMPTY_XML);
+    xml(res, s?.familyRung ? await voice.voiced(plivoXml(spokenName(s.elder))) : EMPTY_XML);
   });
 
   const check = async () => {

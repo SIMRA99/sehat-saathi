@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { callSarvamTts, sanitizeTtsRequest, type TtsRequest } from '../../../server/sarvam';
+import { Speaker } from '../voice/speaker';
 
 const wav = Buffer.from('RIFFdemoWAVE');
 const ok = () => new Response(JSON.stringify({ audios: [wav.toString('base64')] }), { status: 200 });
@@ -32,6 +33,21 @@ describe("Saathi's voice choice", () => {
     await callSarvamTts('k', { ...base, voice: 'male' }, fetchImpl, { SARVAM_TTS_SPEAKER_MALE: 'Bad Name!' });
     await callSarvamTts('k', base, fetchImpl, { SARVAM_TTS_SPEAKER_FEMALE: 'x'.repeat(40) });
     expect(seen.map(speakerOf)).toEqual(['aditya', 'shubh', 'ritu']);
+  });
+
+  it('the app asks for the man only for English lines', () => {
+    const asked: Array<{ lang: string; voice: string }> = [];
+    const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      asked.push(JSON.parse(String(init?.body)));
+      return new Response(new Blob(['x']), { status: 200 });
+    }) as unknown as typeof fetch;
+    const speaker = new Speaker({ fetch: fetchImpl, serverTts: true, playAudio: async () => {} });
+    speaker.setVoice('male');
+    speaker.say('Hello there.', { lang: 'en-IN' });
+    speaker.say('नमस्ते।', { lang: 'hi-IN' });
+    speaker.say('ಹೌದು.', { lang: 'kn-IN' });
+    expect(asked.map((a) => [a.lang, a.voice])).toEqual([['en-IN', 'male'], ['hi-IN', 'female'], ['kn-IN', 'female']]);
+    speaker.cancel(true);
   });
 
   it('retries once with ritu when Sarvam refuses the male speaker', async () => {

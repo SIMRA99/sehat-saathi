@@ -18,7 +18,8 @@ import {
 import { registerPhotoRoutes } from './photoRoutes';
 import { registerRealtimeStt, type StreamLimits, type UpstreamCtor } from './realtime';
 import { registerPolice } from './police';
-import { registerCalls } from './calls';
+import { registerCalls, publicUrl } from './calls';
+import { createCallVoice } from './callVoice';
 import { registerFastTrack } from './fastTrack';
 import { registerDailyCalls } from './dailyCalls';
 import { registerProgressCalls } from './progressCalls';
@@ -167,11 +168,12 @@ export function createApp(opts: CreateAppOptions = {}) {
   registerPolice(app, { env, fetchImpl, now });
   // Filled in once the medicine calls are set up, so someone who phones Saathi is known by their saved list.
   const callers: { find: (phone: string) => ReturnType<ReturnType<typeof registerDailyCalls>['talkFor']> } = { find: () => null };
-  const calls = registerCalls(app, { env, fetchImpl, now, knownCaller: (phone) => callers.find(phone) });
-  const fastTrack = registerFastTrack(app, { env, fetchImpl, now });
-  const dailyCalls = registerDailyCalls(app, { env, fetchImpl, now, db: opts.db ?? undefined });
+  const callVoice = createCallVoice(app, { env, sarvamKey, fetchImpl, now, publicUrl: publicUrl(env) });
+  const calls = registerCalls(app, { env, fetchImpl, now, knownCaller: (phone) => callers.find(phone), voice: callVoice });
+  const fastTrack = registerFastTrack(app, { env, fetchImpl, now, voice: callVoice });
+  const dailyCalls = registerDailyCalls(app, { env, fetchImpl, now, db: opts.db ?? undefined, voice: callVoice });
   callers.find = dailyCalls.talkFor;
-  const progress = registerProgressCalls(app, { env, fetchImpl, now });
+  const progress = registerProgressCalls(app, { env, fetchImpl, now, voice: callVoice });
 
   app.use('/api', (_req, res) => res.status(404).json({ status: 'not_found' }));
   // The service worker and manifest must always be fetched fresh, or a phone keeps an old version.

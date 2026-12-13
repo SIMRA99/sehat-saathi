@@ -46,6 +46,16 @@ describe("today's record in words", () => {
     expect(post).toHaveBeenCalledTimes(3);
   });
 
+  it('sends again when only the voice changes', () => {
+    const post = vi.fn();
+    const s = new FamilyBriefSender(post);
+    const b = { elder: 'Amma', family: 'Rahul', today: 'No doses are scheduled today.', voice: 'female' as const };
+    expect(s.offer(b, 0)).toBe(true);
+    expect(s.offer({ ...b }, 1000)).toBe(false);
+    expect(s.offer({ ...b, voice: 'male' }, 2000)).toBe(true);
+    expect(post).toHaveBeenLastCalledWith({ ...b, voice: 'male' });
+  });
+
   it('says plainly when there is no record, or only an old one', () => {
     expect(guardianBrief(null, 0).details).toContain("has not sent today's record");
     const old = guardianBrief({ elder: 'Amma', family: 'Rahul', today: 'x', at: 0 }, 13 * 60 * 60_000);

@@ -27,12 +27,15 @@ export function familyBrief(p: ProtectedItem, doses: Dose[], now: number): Famil
   return { elder: p.elder.addressAs || p.elder.name, family: p.contacts.family.name, today: text };
 }
 
-/** Sends the record when it has changed, or every five minutes so the server knows it is fresh. */
+/** What the app sends: the record, and the voice she chose, which phone calls also use. */
+export interface FamilyBriefPost extends FamilyBrief { voice?: 'female' | 'male' }
+
+/** Sends the record when it has changed, or every five minutes so the server knows it is fresh. A change of voice alone counts as a change. */
 export class FamilyBriefSender {
   private last = '';
   private at = 0;
-  constructor(private post: (b: FamilyBrief) => void, private everyMs = 5 * 60_000) {}
-  offer(b: FamilyBrief, now: number): boolean {
+  constructor(private post: (b: FamilyBriefPost) => void, private everyMs = 5 * 60_000) {}
+  offer(b: FamilyBriefPost, now: number): boolean {
     const key = JSON.stringify(b);
     if (key === this.last && now - this.at < this.everyMs) return false;
     this.last = key;

@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import express, { type Express } from 'express';
 import { phoneNumber, publicUrl } from './calls';
 import { EMPTY_XML, escapeXml } from './callTalk';
+import { PLAIN_VOICE, type CallVoice } from './callVoice';
 import { indianTime } from './dailyCalls';
 import { createRateLimiter, readLimit } from './security';
 
@@ -96,10 +97,11 @@ export function heardXml(text: string): string {
   return `${HEAD}${speak(text ? `Got it. I heard: ${text}. Goodbye.` : 'I did not catch that. Goodbye.')}<Hangup/></Response>`;
 }
 
-type ProgressOpts = { env: Env; fetchImpl: typeof fetch; now: () => number; start?: boolean };
+type ProgressOpts = { env: Env; fetchImpl: typeof fetch; now: () => number; start?: boolean; voice?: CallVoice };
 type Heard = { id: string; at: number; text: string };
 
 export function registerProgressCalls(app: Express, opts: ProgressOpts): { available: boolean; check: () => Promise<void>; heard: () => Heard[] } {
+  const voice = opts.voice ?? PLAIN_VOICE;
   const config = readProgressCalls(opts.env);
   if (!config) return { available: false, check: async () => {}, heard: () => [] };
 
@@ -196,24 +198,24 @@ export function registerProgressCalls(app: Express, opts: ProgressOpts): { avail
 
   const send = (res: express.Response, xml: string) => void res.type('application/xml').send(xml);
 
-  app.all('/voice/progress/:secret/answer', limit, (req, res) => {
+  app.all('/voice/progress/:secret/answer', limit, async (req, res) => {
     if (req.params.secret !== secret || !speaking) return send(res, EMPTY_XML);
     console.log(`Progress call answered: ${speaking.id} (${speaking.listen ? `listening ${speaking.listen}` : 'not listening'})`);
-    send(res, noteXml(speaking, base));
+    send(res, await voice.voiced(noteXml(speaking, base)));
   });
 
-  app.all('/voice/progress/:secret/heard', limit, express.urlencoded({ extended: false, limit: '16kb' }), express.json({ limit: '16kb' }), (req, res) => {
+  app.all('/voice/progress/:secret/heard', limit, express.urlencoded({ extended: false, limit: '16kb' }), express.json({ limit: '16kb' }), async (req, res) => {
     if (req.params.secret !== secret) return send(res, EMPTY_XML);
     const text = clean(req.body?.Speech, MAX_HEARD_CHARS);
     const id = speaking?.id ?? 'unknown';
     if (!text) {
       console.log(`Progress call heard nothing (${id})`);
-      return send(res, heardXml(''));
+      return send(res, await voice.voiced(heardXml('')));
     }
     kept.push({ id, at: opts.now(), text });
     if (kept.length > MAX_KEPT) kept.splice(0, kept.length - MAX_KEPT);
     console.log(`Progress call heard (${id}): "${text}"`);
-    send(res, heardXml(text));
+    send(res, await voice.voiced(heardXml(text)));
   });
 
   app.all('/voice/progress/:secret/hangup', limit, express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {

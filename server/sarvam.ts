@@ -80,6 +80,7 @@ export async function callSarvamTts(
   req: TtsRequest,
   fetchImpl: typeof fetch = fetch,
   env: Record<string, string | undefined> = process.env,
+  opts?: { sampleRate?: number; timeoutMs?: number },
 ): Promise<Buffer | null> {
   try {
     const send = (speaker: string) => fetchImpl(SARVAM_TTS_URL, {
@@ -96,8 +97,9 @@ export async function callSarvamTts(
         pace: req.slow ? 0.95 : 1.05,
         temperature: 0.8,
         output_audio_codec: 'wav',
+        ...(opts?.sampleRate ? { speech_sample_rate: opts.sampleRate } : {}),
       }),
-      signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
+      signal: AbortSignal.timeout(opts?.timeoutMs ?? TTS_TIMEOUT_MS),
     });
     const speaker = ttsSpeakerFor(req.voice, env);
     let res = await send(speaker);
