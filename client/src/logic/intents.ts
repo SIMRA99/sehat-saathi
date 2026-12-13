@@ -17,7 +17,7 @@ const STOCK_OUT = [
   'khali agide', 'khali', 'mugidide', 'mugidu hogide', 'ondu illa', 'ulidilla',
 ];
 const UNSURE = [
-  'yaad nahi', 'yaad hi nahi', 'pata nahi', 'shayad', 'dhyan nahi', 'confuse', 'not sure', 'dont remember', 'dont know', 'maybe',
+  'yaad nahi', 'yaad hi nahi', 'pata nahi', 'shayad', 'dhyan nahi', 'confuse', 'not sure', 'dont remember', 'do not remember', 'cant remember', 'cannot remember', 'dont know', 'do not know', 'maybe',
   'ನೆನಪಿಲ್ಲ', 'ನೆನಪು ಇಲ್ಲ', 'ನೆನಪಾಗುತ್ತಿಲ್ಲ', 'ಗೊತ್ತಿಲ್ಲ', 'ತಿಳಿಯದು', 'ಬಹುಶಃ', 'ಸಂಶಯ', 'ಅನುಮಾನ', 'ಗೊಂದಲ', 'ಗೊತ್ತಾಗುತ್ತಿಲ್ಲ',
   'nenapilla', 'nenapu illa', 'gottilla', 'gothilla', 'bahusha',
 ];

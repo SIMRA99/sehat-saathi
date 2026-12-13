@@ -82,6 +82,9 @@ function doseDoubt(input: RiskInput): { extra: boolean; unsure: boolean } {
   };
 }
 
+/** "I don't remember if I took it": a doubt, and about a dose (not "I don't know what to cook"). */
+export const unsureAboutDose = (heard: string, p: ProtectedItem): boolean => doseDoubt({ heard, reply: '', p }).unsure;
+
 /** Whatever any model says, a doubt about a dose never ends in "take it". */
 export function unsafeTakeNow(input: RiskInput): boolean {
   const doubt = doseDoubt(input);

@@ -20,7 +20,7 @@ export function medicineTimeAsk(text: string): { purpose: string } | null {
   return { purpose };
 }
 
-const NAME_ASK = ['naam kya', 'nam kya', 'nam batao', 'nam bataiye', 'nam bata do', 'kya nam', 'naam bataiye', 'naam batao', 'naam bataiye', 'naam bata do', 'kya naam', 'name kya', 'what is the name', 'whats the name', 'name of my', 'what is my medicine called', 'what are my medicines', 'kaun kaun si dawai', 'kaun si dawai leti', 'kaunsi dawai leti', 'kaun si dawaiyan', 'kaunsi dawaiyan', 'kaun kaun si goli', 'नाम क्या', 'ಹೆಸರು ಏನು', 'ಹೆಸರೇನು'];
+const NAME_ASK = ['naam kya', 'nam kya', 'nam batao', 'nam bataiye', 'nam bata do', 'kya nam', 'naam bataiye', 'naam batao', 'naam bataiye', 'naam bata do', 'kya naam', 'name kya', 'what is the name', 'whats the name', 'name of my', 'what is my medicine called', 'tablet called', 'tablets called', 'medicine called', 'medicines called', 'pill called', 'what are my medicines', 'kaun kaun si dawai', 'kaun si dawai leti', 'kaunsi dawai leti', 'kaun si dawaiyan', 'kaunsi dawaiyan', 'kaun kaun si goli', 'नाम क्या', 'ಹೆಸರು ಏನು', 'ಹೆಸರೇನು'];
 /** "Beta, meri dawai ka naam kya hai?": the purpose named, or '' for all medicines; null if it is not such a question. */
 export function medicineNameAsk(text: string): { purpose: string } | null {
   const norm = normalize(text);

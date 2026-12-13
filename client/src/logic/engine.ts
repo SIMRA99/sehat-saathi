@@ -26,7 +26,7 @@ import { findPhrase, hasPhrase, normalize, parseNumber, toDevanagari, tokens } f
 import { newId, Records } from './records';
 import { askPolice, buildPoliceRequest, type PoliceCall, type PoliceOutcome } from './police';
 import type { CallBrief, PhoneCall, PhoneResult } from './phone';
-import { assessRisk, unsafeTakeNow, type RiskAssessment, type RiskInput } from './risk';
+import { assessRisk, unsafeTakeNow, unsureAboutDose, type RiskAssessment, type RiskInput } from './risk';
 import { ANCHORS, parseRoutine, planRoutineShift, withReminder } from './routine';
 import { dailySummary } from './summary';
 import { dueDoses, dueTasks, expiredDoses, RING_AGAIN_MIN, stockLeft, syncDoses } from './scheduler';
@@ -2343,7 +2343,20 @@ export class Saathi {
   }
 
   /** AI-first agent turn: calls the model with tools and falls back to scripted rules on failure/rejection. */
+  /**
+   * What code understands on its own and answers with its own words in any case: an extra dose, a
+   * doubt about a dose, a health question (always the family's to answer), and the facts the family
+   * entered (medicine names and times). With the fast path these are answered at once instead of
+   * waiting for the AI, whose wording for the first three is held back half the time anyway.
+   */
+  private rulesAnswerAtOnce(mode: 'dose' | 'question' | 'chat', text: string): boolean {
+    if (!this.fastPath || mode !== 'chat') return false;
+    return isExtraDose(text) || unsureAboutDose(text, this.p) || isMedicalQuestion(text)
+      || Boolean(medicineTimeAsk(text)) || Boolean(medicineNameAsk(text));
+  }
+
   private runAiTurn(mode: 'dose' | 'question' | 'chat', u: Utterance, text: string): void {
+    if (this.rulesAnswerAtOnce(mode, text)) return this.runScriptedFallback(mode, u, text, 'Understood by the rules; answered at once');
     if (mode === 'dose') {
       this.newTurn();
       this.rec.transcript('amma', u.text, 'dose');

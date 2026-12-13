@@ -149,3 +149,58 @@ describe('the greeting says what comes next', () => {
     expect(t.said()).toMatch(/^Hello /);
   });
 });
+
+describe('what the rules understand is answered at once, with no AI call', () => {
+  const app = () => {
+    let calls = 0;
+    let real = atTime('2026-11-27', '12:00');
+    const spoken: string[] = [];
+    const db = new Db(memoryStorage(), () => seedTables(real));
+    const saathi = new Saathi(db, { say: (t) => spoken.push(t), stop() {} }, () => real, async (req) => {
+      if (!req.phrase) calls += 1;
+      return { status: 'ok', reply: req.phrase ? '' : 'I am here, Amma.' };
+    }, { fastClearAnswers: true });
+    saathi.setLanguage('en-IN');
+    saathi.greetOnVoiceEnable(); real += 5000; spoken.length = 0;
+    const hear = (text: string) => { real += 1000; saathi.hear({ text, confidence: 1, alternatives: [text], source: 'typed' }); };
+    return { db, hear, said: () => spoken.join(' | '), calls: () => calls };
+  };
+
+  it.each([
+    ['I do not remember if I took my morning tablet', /do not take another|don't take another/i],
+    ['can I eat a mango after my tablet', /Rahul/],
+    ['when is my next medicine', /o'clock|:\d\d/],
+    ['what is my BP tablet called', /Your BP medicine is/],
+    ['I took two tablets by mistake', /Rahul/],
+  ])('"%s" is answered by code', async (line, expected) => {
+    const t = app();
+    t.hear(line);
+    await flush();
+    expect(t.calls()).toBe(0);
+    expect(t.said()).toMatch(expected);
+    expect(t.said()).not.toMatch(/[\u0900-\u097F]/);
+  });
+
+  it.each([
+    ['my grandson visited me today'],
+    ['I do not know what to cook today'],
+    ['tell Rahul I have a doctor appointment tomorrow'],
+  ])('"%s" still goes to the AI', async (line) => {
+    const t = app();
+    t.hear(line);
+    await flush();
+    expect(t.calls()).toBe(1);
+  });
+});
+
+describe('comfort is not a suggestion', () => {
+  it('lets "do not worry" through in Hindi and still stops things to do or take', async () => {
+    const { checkReply } = await import('../logic/guardrails');
+    const elder = { allergies: [], avoid: [] } as never;
+    const rule = (text: string) => checkReply(text, [], elder).find((c) => c.rule === 'Only comfort-plan suggestions')!.passed;
+    expect(rule('आप चिंता मत कीजिए, बात उन तक पहुँचा दी है।')).toBe(true);
+    expect(rule('Aap chinta mat kijiye, main Rahul ko bata rahi hoon.')).toBe(true);
+    expect(rule('गरम पानी पी लीजिए।')).toBe(false);
+    expect(rule('चिंता मत कीजिए, एक गोली और ले लीजिए।')).toBe(false);
+  });
+});

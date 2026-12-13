@@ -118,6 +118,8 @@ function canCheckInKannada(key: string): boolean {
   return hasKannada(key) || (SYNONYMS[key]?.some(hasKannada) ?? false);
 }
 
+const WORRY_NOT = /\b(?:(?:chinta|fikar|fikr|tension|pareshan) (?:bilkul )?(?:mat|na) (?:kijiye|karo|karein|karen|hoiye|lijiye|lo)|(?:ghabraiye|ghabrao) (?:mat|nahi))\b/g;
+
 /** "You are very sweet" and "how sweet of him" praise a person; they are not about food. */
 const SWEET_AS_PRAISE = /\b(?:(?:you are|youre|she is|he is|they are) (?:(?:very|so|too|really) )?sweet|how sweet|sweet of \w+|sweet (?:words|dreams|girl|boy|child|voice|smile|memory|memories|person))\b/g;
 
@@ -167,7 +169,8 @@ export function checkReply(whole: string, plan: ComfortEntry[], elder: Elder, co
   const reply = withoutHoldDose(whole);
   const sentences = reply.split(/[.?!।॥]+/).map((s) => s.trim()).filter(Boolean);
   const unlisted = sentences.find((s) => {
-    const norm = normalize(s);
+    // "Chinta mat kijiye" (do not worry) is comfort, not something to do or take.
+    const norm = normalize(s).replace(WORRY_NOT, ' ');
     return (SUGGESTION.test(norm) || SUGGESTION_KN.test(norm)) && !inComfortPlan(s, plan);
   });
   const names = new Set(medicineNames.map(normalize));

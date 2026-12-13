@@ -102,7 +102,7 @@ function build(lang: Lang) {
   const realNow = () => base + skipped + (Date.now() - t0);
   const spoken: Array<{ at: number; text: string }> = [];
   const db = new Db(memoryStorage(), () => demoTables(base));
-  const saathi = new Saathi(db, { say: (t) => { spoken.push({ at: Date.now(), text: t }); }, stop() {} }, realNow, llm, { police });
+  const saathi = new Saathi(db, { say: (t) => { spoken.push({ at: Date.now(), text: t }); }, stop() {} }, realNow, llm, { police, fastClearAnswers: true });
   saathi.aiStatus = config || REMOTE ? 'key_set' : 'key_not_set';
   saathi.setLanguage(lang);
   return { saathi, db, spoken, calls, config };
