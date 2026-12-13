@@ -165,9 +165,12 @@ export function createApp(opts: CreateAppOptions = {}) {
   registerPhotoRoutes(app, { env, llm, fetchImpl, now, aiCap: photoCap, db: opts.db ?? null });
   const vault = registerVault(app, { store: opts.vaultStore ?? (opts.db ? new PgVaultStore(opts.db) : null), env, now });
   registerPolice(app, { env, fetchImpl, now });
-  const calls = registerCalls(app, { env, fetchImpl, now });
+  // Filled in once the medicine calls are set up, so someone who phones Saathi is known by their saved list.
+  const callers: { find: (phone: string) => ReturnType<ReturnType<typeof registerDailyCalls>['talkFor']> } = { find: () => null };
+  const calls = registerCalls(app, { env, fetchImpl, now, knownCaller: (phone) => callers.find(phone) });
   const fastTrack = registerFastTrack(app, { env, fetchImpl, now });
   const dailyCalls = registerDailyCalls(app, { env, fetchImpl, now, db: opts.db ?? undefined });
+  callers.find = dailyCalls.talkFor;
   const progress = registerProgressCalls(app, { env, fetchImpl, now });
 
   app.use('/api', (_req, res) => res.status(404).json({ status: 'not_found' }));

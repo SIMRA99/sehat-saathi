@@ -14,8 +14,10 @@
 import { randomUUID } from 'node:crypto';
 import express, { type Express } from 'express';
 import { createDailyCap, createRateLimiter, readLimit, sameOriginOnly } from './security';
-import { EMPTY_XML, openingXml, sanitizeBrief, TalkStore, talkTurn, TURN_PATH } from './callTalk';
+import { EMPTY_XML, incomingOpeningXml, listenXml, openingXml, sanitizeBrief, TalkStore, talkTurn, TURN_PATH, type CallBrief } from './callTalk';
+import { detectDistress } from '../client/src/logic/distress';
 import { readConfig } from './llm';
+import { indianMobile } from './fastTrack';
 
 export const CALL_ROLES = ['family', 'guardian', 'helpline'] as const;
 export type CallRole = (typeof CALL_ROLES)[number];
@@ -172,7 +174,24 @@ export function placeCall(config: CallConfig, to: string, name: string, answers:
   return config.provider === 'plivo' ? placePlivoCall(config, to, name, answers, fetchImpl, talkToken) : placeTwilioCall(config, to, name, fetchImpl);
 }
 
-export function registerCalls(app: Express, opts: { env: Record<string, string | undefined>; fetchImpl: typeof fetch; now: () => number }): { available: boolean; provider: CallConfig['provider'] | null } {
+/** What a saved medicine-call entry tells Saathi about a caller, as plain facts for the conversation. */
+export interface KnownCaller { lang: 'hi' | 'en'; elder: string; family: string; medicines: Array<{ name: string; purpose: string; times: number[] }> }
+const clockWords = (minute: number): string => `${Math.floor(minute / 60) % 12 || 12}:${String(minute % 60).padStart(2, '0')} ${minute < 720 ? 'am' : 'pm'}`;
+export function incomingBrief(known: KnownCaller | null, lang: 'hi' | 'en'): CallBrief {
+  const meds = known?.medicines.map((m) => `${m.name}${m.purpose ? ` (${m.purpose})` : ''} at ${m.times.map(clockWords).join(' and ')}`) ?? [];
+  return {
+    recipient: known?.family ?? '', relation: 'family', elder: known?.elder ?? '', summary: '', lang,
+    details: known
+      ? `Name: ${known.elder}. Family contact: ${known.family}. Medicines on their daily list: ${meds.join('; ') || 'none saved'}. This list says when each is scheduled, not whether today's dose was taken.`
+      : 'Nothing is saved for this phone number: no name and no medicine list. They can set up Saathi in the app, or a family member can do it for them.',
+  };
+}
+
+export function registerCalls(app: Express, opts: {
+  env: Record<string, string | undefined>; fetchImpl: typeof fetch; now: () => number;
+  /** Looks up the saved medicine-call entry for a phone number, so a caller is greeted by name. */
+  knownCaller?: (phone: string) => KnownCaller | null;
+}): { available: boolean; provider: CallConfig['provider'] | null } {
   const config = readCallConfig(opts.env);
   const llm = readConfig(opts.env);
   const answers = new AnswerStore(opts.now);
@@ -188,6 +207,8 @@ export function registerCalls(app: Express, opts: { env: Record<string, string |
     return turnCap.used++ < turnCap.max;
   };
   const lastCall = new Map<CallRole, number>();
+  /** Family calls set off by emergency words on an incoming call: a small number a day. */
+  const incomingRings = { used: 0, max: 3 };
   const plivoUrl = config?.provider === 'plivo' ? config.publicUrl : '';
 
   // Plivo fetches the words here. Outside /api, so the demo passcode does not lock Plivo out.
@@ -208,7 +229,26 @@ export function registerCalls(app: Express, opts: { env: Record<string, string |
     const talk = talks.get(token);
     if (!talk) return void res.type('application/xml').send(EMPTY_XML);
     const heard = typeof req.body?.Speech === 'string' ? req.body.Speech : '';
-    console.log(`Emergency call: they ${heard ? 'said something' : 'said nothing that was heard'}`);
+    console.log(`${talk.role === 'incoming' ? 'Incoming call' : 'Emergency call'}: they ${heard ? 'said something' : 'said nothing that was heard'}`);
+    // Someone who phoned and describes an emergency is told to call 112 at once, and the family number is rung.
+    if (talk.role === 'incoming' && heard && detectDistress(heard)) {
+      const to = config?.numbers.family;
+      const at = lastCall.get('family');
+      let rung = false;
+      if (to && (at === undefined || opts.now() - at >= CALL_COOLDOWN_MS) && incomingRings.used < incomingRings.max) {
+        lastCall.set('family', opts.now());
+        incomingRings.used++;
+        rung = await placeCall(config!, to, spokenName(talk.brief.elder), answers, opts.fetchImpl);
+        if (!rung) lastCall.delete('family');
+      }
+      console.log(`Incoming call: emergency words heard, family ${rung ? 'call placed' : 'not rung'}`);
+      const hi = talk.brief.lang === 'hi';
+      const lines = hi
+        ? ['यह गंभीर लग रहा है। कृपया अभी 112 पर फ़ोन कीजिए।', rung ? 'मैंने आपके परिवार को फ़ोन लगाया है।' : 'कृपया अपने परिवार को भी बताइए।', 'क्या आपके पास कोई है?']
+        : ['This sounds serious. Please call 112 now.', rung ? 'I have placed a phone call to your family.' : 'Please tell your family as well.', 'Is someone with you?'];
+      talk.history.push({ who: 'caller', text: heard.slice(0, 500) }, { who: 'saathi', text: lines.join(' ') });
+      return void res.type('application/xml').send(listenXml(talk, token, plivoUrl, lines.slice(-1), lines.slice(0, -1)));
+    }
     res.type('application/xml').send(await talkTurn(talk, token, heard, plivoUrl, llm, opts.fetchImpl, heard ? allowTurn() : false));
   });
 
@@ -220,7 +260,23 @@ export function registerCalls(app: Express, opts: { env: Record<string, string |
     res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
   });
 
-  app.all(INCOMING_PATH, answerLimit, (_req, res) => { res.type('application/xml').send(INCOMING_XML); });
+  // Someone phones Saathi's number: a conversation, when the AI and the public address are set; else the fixed message.
+  const incomingLang: 'hi' | 'en' = opts.env.INCOMING_CALL_LANG?.trim() === 'hi' ? 'hi' : 'en';
+  const incomingCap = { used: 0, day: '', max: readLimit(opts.env.DAILY_LIMIT_INCOMING_CALLS, 40) };
+  app.all(INCOMING_PATH, answerLimit, express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
+    const day = new Date(opts.now()).toISOString().slice(0, 10);
+    if (incomingCap.day !== day) { incomingCap.day = day; incomingCap.used = 0; incomingRings.used = 0; }
+    if (!plivoUrl || !llm || incomingCap.used >= incomingCap.max) {
+      console.log('Incoming call answered: fixed message');
+      return void res.type('application/xml').send(INCOMING_XML);
+    }
+    incomingCap.used++;
+    const from = indianMobile(typeof req.body?.From === 'string' ? req.body.From : typeof req.query.From === 'string' ? req.query.From : '');
+    const known = from ? opts.knownCaller?.(from) ?? null : null;
+    const token = talks.add('incoming', incomingBrief(known, incomingLang));
+    console.log(`Incoming call answered: conversation (${known ? 'saved caller' : 'unknown caller'})`);
+    res.type('application/xml').send(incomingOpeningXml(talks.get(token)!, token, plivoUrl));
+  });
 
   app.post('/api/call', sameOriginOnly, limit, express.json({ limit: '8kb' }), (req, res, next) => {
     // Checked before the daily cap, so a request that would ring nobody does not use it up.

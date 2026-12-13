@@ -136,7 +136,7 @@ async function ring(config: DailyCallConfig, to: string, answerUrl: string, fetc
 
 type DailyOpts = { env: Env; fetchImpl: typeof fetch; now: () => number; start?: boolean; db?: Queryable };
 
-export function registerDailyCalls(app: Express, opts: DailyOpts): { available: boolean; check: () => Promise<void> } {
+export function registerDailyCalls(app: Express, opts: DailyOpts): { available: boolean; check: () => Promise<void>; talkFor: (phone: string) => TalkSettings | null } {
   const config = readDailyCalls(opts.env);
   const guard = [sameOriginOnly, createRateLimiter({ max: 10, now: opts.now }), express.json({ limit: '8kb' })];
   const post = (path: string, handler: (body: Record<string, unknown>) => Promise<{ status: string; [k: string]: unknown }>) =>
@@ -148,7 +148,7 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
   if (!config) {
     for (const path of ['', '/status', '/remove', '/test']) post(`/api/daily-calls${path}`, async () => ({ status: 'not_available' }));
     app.get('/api/daily-calls/results/:feed', sameOriginOnly, (_req, res) => void res.json({ status: 'not_available' }));
-    return { available: false, check: async () => {} };
+    return { available: false, check: async () => {}, talkFor: () => null };
   }
 
   // Only an address with this server's own secret gets the words; it changes on every restart.
@@ -453,5 +453,5 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
     }
   };
   if (opts.start !== false) setInterval(() => void check(), CHECK_EVERY_MS).unref?.();
-  return { available: true, check };
+  return { available: true, check, talkFor: (phone: string) => schedules.get(phone)?.talk ?? null };
 }

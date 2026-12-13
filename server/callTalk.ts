@@ -10,7 +10,8 @@
 import { randomUUID } from 'node:crypto';
 import { anthropicQuick, fetchProviderText, providerRequest, type LlmConfig } from './llm';
 
-export type TalkRole = 'family' | 'guardian' | 'helpline';
+/** 'incoming': someone phoned Saathi's number; the rest are calls Saathi placed in an emergency. */
+export type TalkRole = 'family' | 'guardian' | 'helpline' | 'incoming';
 export interface CallBrief {
   /** who is being rung: "Rahul" or "the emergency service" */
   recipient: string;
@@ -29,6 +30,8 @@ export interface TalkSession { role: TalkRole; brief: CallBrief; history: Turn[]
 export const TURN_PATH = '/voice/turn';
 const SESSION_TTL_MS = 30 * 60 * 1000;
 export const MAX_TURNS = 10;
+/** Someone who phoned Saathi may talk for longer than an emergency call lasts. */
+export const MAX_INCOMING_TURNS = 30;
 const LLM_TIMEOUT_MS = 7000;
 
 const clean = (raw: unknown, max: number): string =>
@@ -80,13 +83,15 @@ const speak = (s: TalkSession, text: string) => {
  * `first` is spoken before listening starts, outside GetInput, so it is heard even if the phone
  * service cannot listen in this language (its docs do not confirm Hindi speech recognition).
  */
-function listenXml(s: TalkSession, token: string, publicUrl: string, said: string[], first: string[] = []): string {
+export function listenXml(s: TalkSession, token: string, publicUrl: string, said: string[], first: string[] = []): string {
   const v = voiceOf(s);
-  const bye = hindi(s) ? 'ठीक है, मैं फ़ोन रख रही हूँ। ऐप पर सारी जानकारी है। धन्यवाद।' : 'All right, I will hang up now. All the details are in the app. Thank you.';
+  const bye = s.role === 'incoming'
+    ? (hindi(s) ? 'मुझे आपकी आवाज़ नहीं आ रही। आप कभी भी दोबारा फ़ोन कर सकते हैं। नमस्ते।' : 'I cannot hear you now. You can call me again any time. Goodbye.')
+    : hindi(s) ? 'ठीक है, मैं फ़ोन रख रही हूँ। ऐप पर सारी जानकारी है। धन्यवाद।' : 'All right, I will hang up now. All the details are in the app. Thank you.';
   return '<?xml version="1.0" encoding="UTF-8"?><Response>'
     + first.map((t) => speak(s, t)).join('')
     + `<GetInput action="${escapeXml(`${publicUrl}${TURN_PATH}/${token}`)}" method="POST" inputType="speech" language="${v.listen}" `
-    + 'executionTimeout="12" speechEndTimeout="auto" retries="1" redirect="true" log="false">'
+    + `executionTimeout="${s.role === 'incoming' ? 20 : 12}" speechEndTimeout="auto" retries="1" redirect="true" log="false">`
     + said.map((t) => speak(s, t)).join('')
     + '</GetInput>'
     + speak(s, bye) + '<Hangup/></Response>';
@@ -120,7 +125,45 @@ export function openingXml(s: TalkSession, token: string, publicUrl: string): st
   return listenXml(s, token, publicUrl, lines.slice(-1), lines.slice(0, -1));
 }
 
+/** The first words when someone phones Saathi: short, then it listens at once. */
+export function incomingOpeningXml(s: TalkSession, token: string, publicUrl: string): string {
+  const name = s.brief.elder;
+  const lines = hindi(s)
+    ? [`नमस्ते${name ? ` ${name}` : ''}, मैं साथी बोल रही हूँ।`, 'आप दवाइयों के बारे में पूछ सकते हैं, या बस बात कर सकते हैं। आज आप कैसे हैं?']
+    : [`Hello${name ? ` ${name}` : ''}, this is Saathi.`, 'You can ask me about your medicines, or just talk. How are you today?'];
+  s.history.push({ who: 'saathi', text: lines.join(' ') });
+  return listenXml(s, token, publicUrl, lines);
+}
+
+/** The time in India, in words the AI can read out: "Sunday, 12:20 pm". */
+export const indiaNow = (at: number): string =>
+  new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(at));
+
+/** Saathi was phoned: it handles the talk itself, and leaves to the family only what an AI must not decide. */
+export function incomingSystemPrompt(s: TalkSession, at: number = Date.now()): string {
+  const b = s.brief;
+  const family = b.recipient || 'your family';
+  return [
+    'You are Saathi (Sehat Saathi), a warm voice companion that helps an elderly person in India with their medicines.',
+    `${b.elder || 'Someone'} phoned you, and you are talking with them on an ordinary phone call.`,
+    'What you know about the caller (true, and the only facts you have about them):',
+    b.details,
+    `The time in India now: ${indiaNow(at)}.`,
+    'Rules:',
+    '- This is a phone call: reply in 1 or 2 short spoken sentences, plain words, no lists, no markdown.',
+    '- Keep the talk going: most replies end with one short, friendly question.',
+    '- Answer everything you can yourself: how they are, their day, food, family, festivals, the time and day, everyday questions, which medicine is scheduled when (only from the facts above), and how to use Saathi. Do not send these to anyone else.',
+    `- Only what an AI must not decide goes to ${family} or the doctor: medical advice, what an illness is, side effects, and whether to take, skip, repeat or change a medicine or dose. For those, say kindly that ${family} or the doctor should answer, and carry on talking.`,
+    '- You cannot record a dose on this call, and you cannot phone or message anyone. Never say that you did. If they say they took a medicine, be glad and say the Saathi app or the medicine-time call keeps the record.',
+    '- If they describe an emergency (chest pain, trouble breathing, a fall, fainting, heavy bleeding), tell them to hang up and call 112 now.',
+    hindi(s) ? '- Reply in the language they use: Hindi in Devanagari script, or English. Hinglish is fine.' : '- Speak simple English. If their words arrive oddly spelt, answer what they most likely meant.',
+    '- If they say goodbye or have nothing more to say, say a short warm goodbye and set "end" to true.',
+    'Return only JSON: {"reply": "...", "end": true|false}',
+  ].join('\n');
+}
+
 export function talkSystemPrompt(s: TalkSession): string {
+  if (s.role === 'incoming') return incomingSystemPrompt(s);
   const b = s.brief;
   const who = s.role === 'helpline' ? 'an emergency service operator' : `${b.recipient}, ${b.elder}'s ${b.relation}`;
   return [
@@ -159,13 +202,18 @@ export async function talkTurn(
   const text = clean(heard, 500);
   if (!text) {
     s.silences++;
-    if (s.silences >= 2) return hangupXml(s, hindi(s) ? 'मैं फ़ोन रख रही हूँ। धन्यवाद।' : 'I will hang up now. Thank you.');
+    const phoned = s.role === 'incoming';
+    if (s.silences >= (phoned ? 3 : 2)) return hangupXml(s, hindi(s) ? 'मैं फ़ोन रख रही हूँ। धन्यवाद।' : phoned ? 'I will hang up now. Call me again any time. Goodbye.' : 'I will hang up now. Thank you.');
+    if (phoned) return listenXml(s, token, publicUrl, [hindi(s) ? 'मैं सुन रही हूँ। आप बोलिए।' : 'I am listening. Please go on.']);
     return listenXml(s, token, publicUrl, [hindi(s) ? 'क्या आप कुछ पूछना चाहते हैं?' : 'Is there anything you would like to ask?']);
   }
   s.silences = 0;
   s.turns++;
   s.history.push({ who: 'caller', text });
-  if (BYE.test(text) || s.turns > MAX_TURNS) {
+  if (s.role === 'incoming' && (BYE.test(text) || s.turns > MAX_INCOMING_TURNS)) {
+    return hangupXml(s, hindi(s) ? 'ठीक है। अपना ध्यान रखिए। नमस्ते।' : 'All right. Take care of yourself. Goodbye.');
+  }
+  if (s.role !== 'incoming' && (BYE.test(text) || s.turns > MAX_TURNS)) {
     return hangupXml(s, hindi(s) ? 'ठीक है। ऐप पर सारी जानकारी है। धन्यवाद, नमस्ते।' : 'All right. All the details are in the app. Thank you, goodbye.');
   }
   let answer: { reply: string; end: boolean } | null = null;
@@ -174,13 +222,19 @@ export async function talkTurn(
     const system = talkSystemPrompt(s);
     const req = providerRequest(config, {
       openaiBody: { model: config.model, response_format: { type: 'json_object' }, max_completion_tokens: 1000, messages: [{ role: 'system', content: system }, ...messages] },
-      anthropicBody: { model: config.model, max_tokens: 600, ...anthropicQuick(config.model), system, messages },
+      // Anthropic wants the person to speak first; on a call Saathi does, so the connection stands in for it.
+      anthropicBody: {
+        model: config.model, max_tokens: 600, ...anthropicQuick(config.model), system,
+        messages: messages[0]?.role === 'assistant' ? [{ role: 'user', content: '(The call has just connected.)' }, ...messages] : messages,
+      },
     });
     const raw = await fetchProviderText(config, req, LLM_TIMEOUT_MS, fetchImpl);
     answer = raw === null ? null : parseTalkReply(raw);
   }
   // No AI, or it failed: repeat the key facts rather than leave silence.
-  const reply = answer?.reply ?? (hindi(s)
+  const reply = answer?.reply ?? (s.role === 'incoming'
+    ? (hindi(s) ? 'माफ़ कीजिए, मैं समझ नहीं पाई। एक बार फिर बोलिए?' : 'Sorry, I did not catch that. Could you say it once more?')
+    : hindi(s)
     ? `माफ़ कीजिए, मैं अभी ठीक से जवाब नहीं दे पा रही। मुख्य बात: ${s.brief.summary || s.brief.details.slice(0, 300)}`
     : `Sorry, I cannot answer that properly right now. The key facts: ${s.brief.summary || s.brief.details.slice(0, 300)}`);
   s.history.push({ who: 'saathi', text: reply });
