@@ -29,7 +29,7 @@ import type { CallBrief, PhoneCall, PhoneResult } from './phone';
 import { assessRisk, unsafeTakeNow, unsureAboutDose, type RiskAssessment, type RiskInput } from './risk';
 import { ANCHORS, parseRoutine, planRoutineShift, withReminder } from './routine';
 import { dailySummary } from './summary';
-import { dueDoses, dueTasks, expiredDoses, RING_AGAIN_MIN, stockLeft, syncDoses } from './scheduler';
+import { dueDoses, dueTasks, expiredDoses, GRACE_MIN, RING_AGAIN_MIN, stockLeft, syncDoses } from './scheduler';
 import { clockText, dateKey, DAY, hhmm, MINUTE, minutesOf, partOfDay } from './time';
 import { buildTodayContext } from './today';
 
@@ -658,6 +658,7 @@ export class Saathi {
 
   greetOnVoiceEnable(): void {
     if (this.call || this.care.phase) return;
+    if (this.greetAboutOpenDose()) return;
     this.newTurn();
     this.context = 'chat';
     // A fixed line, not AI, and short: a greeting, and what comes next today if anything does.
@@ -667,6 +668,44 @@ export class Saathi {
     if (next) this.toldAhead = `${dateKey(this.now())} ${next}`;
     this.say(`${this.kn ? `ನಮಸ್ಕಾರ ${this.elderSpoken}.` : this.en ? `Hello ${this.elderSpoken}.` : `नमस्ते ${this.elderSpoken}।`}${next ? ` ${next}` : ''}`);
     this.emit();
+  }
+
+  /** Doses already asked about at a greeting: each is asked about there at most once. */
+  private greetAsked = new Set<string>();
+
+  /**
+   * Rule: at the greeting, a dose that was due earlier today and is still not recorded is asked about with
+   * the ordinary dose call, already answered because she has just turned the voice on. Not when Saathi has
+   * promised to come back to it later (a "later" reminder or a 10-minute check is still open), not when the
+   * reminder would no longer ring for it, and each dose at most once.
+   */
+  private greetAboutOpenDose(): boolean {
+    if (this.alertLevel === 'emergency') return false;
+    const now = this.now();
+    const promised = new Set(this.db.get('task').filter((t) => !t.done && (t.kind === 'callback' || t.kind === 'follow_up')).map((t) => t.doseId));
+    const open = this.db.get('dose').filter((d) => d.date === dateKey(now) && d.status === 'pending' && d.scheduled <= now
+      && (d.rung || now - d.scheduled < GRACE_MIN * MINUTE) && !promised.has(d.id) && !this.greetAsked.has(d.id));
+    if (!open.length) return false;
+    const first = Math.min(...open.map((d) => d.scheduled));
+    const doses = open.filter((d) => d.scheduled === first);
+    for (const d of doses) this.greetAsked.add(d.id);
+    this.ring(doses, `Voice turned on with the ${hhmm(first)} medicine not recorded`);
+    // A safety rule blocked the reminder: ring() has told the family, and the plain greeting follows.
+    if (!this.ringing) return false;
+    const ids = new Set(this.call!.doses.map((d) => d.doseId));
+    // This call takes the place of the ring that was waiting for these doses.
+    this.rec.finishTasks((t) => !t.done && t.kind === 'ring_again' && !!t.doseId && ids.has(t.doseId));
+    this.db.update('dose', (all) => all.map((d) => (ids.has(d.id) ? { ...d, attempts: d.attempts + 1 } : d)));
+    const many = ids.size > 1;
+    const time = hhmm(first);
+    const part = DAY_PART[partOfDay(time)];
+    const opening = this.kn ? undefined
+      : this.en ? `Hello ${this.elderSpoken}. Your ${many ? 'medicines' : 'medicine'} for ${spokenTime(time, 'en-IN')} ${part[1]} ${many ? 'are' : 'is'} not in my record yet.`
+        : `नमस्ते ${this.elderSpoken}। आपकी ${part[0]} ${spokenTime(time, 'hi-IN')} की ${many ? 'दवाइयाँ' : 'दवाई'} अभी मेरे रिकॉर्ड में ${many ? 'नहीं हैं' : 'नहीं है'}।`;
+    // Fixed lines, not AI: what the record says, then the dose call's own question.
+    this.dispatch({ type: 'answer', opening }, '', { skipAi: true });
+    this.emit();
+    return true;
   }
 
   /** The next medicine still to come today, read from the schedule the family entered. */

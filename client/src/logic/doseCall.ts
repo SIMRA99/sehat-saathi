@@ -39,7 +39,8 @@ export interface Call {
   boxChecked: boolean; lastLine: string;
 }
 export type CallEvent =
-  | { type: 'answer' }
+  /** `opening` replaces the greeting when she is already there, and the dose is asked about as overdue */
+  | { type: 'answer'; opening?: string }
   | { type: 'silence' }
   | { type: 'photo' }
   | { type: 'reply'; intent: IntentResult; yesNo: 'yes' | 'no' | null; lowConfidence: boolean; number: number | null; text: string };
@@ -106,7 +107,7 @@ export const describePill = (m: Medicine, name = m.description, lang: Elder['lan
       ? `The ${PURPOSE_LABEL_EN[m.purpose] ?? m.name} ${m.unit === 'capsule' ? 'capsule' : 'tablet'} is ${name}.`
       : `${PURPOSE_LABEL_HI[m.purpose] ?? toDevanagari(m.name)} की दवाई ${toDevanagari(name)} है।`;
 
-function askDosePrompt(d: CallDose, elder: string, lang: Elder['language'], initial: boolean, gender?: Elder['gender']): string {
+function askDosePrompt(d: CallDose, elder: string, lang: Elder['language'], initial: boolean, gender?: Elder['gender'], late = false): string {
   const kn = lang === 'kn-IN';
   const en = lang === 'en-IN';
   const name = dawaiName(d, lang);
@@ -132,6 +133,8 @@ function askDosePrompt(d: CallDose, elder: string, lang: Elder['language'], init
     return `${elder}, आपने कहा था कि आप ${name} अभी ${willTakeHi(gender)}। क्या आपने ${taken(d)}?`;
   }
 
+  // Asked some time after it was due: "it is time" would no longer be true.
+  if (late && !kn) return en ? `Have you taken your ${name}?` : `क्या आपने ${name} ${taken(d)}?`;
   if (kn) return initial ? `${elder}, ${name} ಸಮಯವಾಗಿದೆ. ${shortAsk(d, lang)}` : `ಈಗ ${name} ಸಮಯ. ${shortAsk(d, lang)}`;
   if (en) return initial ? `${elder}, it is time for your ${name}. ${shortAsk(d, lang)}` : `Now it is time for your ${name}. ${shortAsk(d, lang)}`;
   return initial ? `${name} का समय हो गया है। ${shortAsk(d, lang)}` : `अब ${name} का समय है। ${shortAsk(d, lang)}`;
@@ -251,9 +254,9 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
   if (event.type === 'answer') {
     if (c.state !== 'RINGING') return { call: c, effects };
     c.state = 'GREETING';
-    say(kn ? `ನಮಸ್ಕಾರ ${elder}.` : en ? `Namaste ${elder}.` : `नमस्ते ${elder}।`);
+    say(event.opening ?? (kn ? `ನಮಸ್ಕಾರ ${elder}.` : en ? `Namaste ${elder}.` : `नमस्ते ${elder}।`));
     c.state = 'ASK';
-    ask('WAIT_REPLY', askDosePrompt(dose(), elder, lang, true, ctx.gender));
+    ask('WAIT_REPLY', askDosePrompt(dose(), elder, lang, true, ctx.gender, event.opening !== undefined));
     return { call: c, effects };
   }
   if (c.state === 'RINGING' || FINAL_STATES.includes(c.state)) return { call: c, effects };
