@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { incomingOpeningXml, incomingSystemPrompt, TalkStore, talkTurn, type TalkSession } from '../../../server/callTalk';
+import { incomingOpeningXml, incomingSystemPrompt, parseTalkReply, TalkStore, talkTurn, type TalkSession } from '../../../server/callTalk';
 import { incomingBrief } from '../../../server/calls';
 import { readFileSync } from 'node:fs';
 
@@ -57,6 +57,13 @@ describe('someone phones Saathi', () => {
     expect(await talkTurn(s, token, '', URL, null, fetch, false)).toContain('I am listening');
     expect(await talkTurn(s, token, '', URL, null, fetch, false)).toContain('<GetInput');
     expect(await talkTurn(s, token, '', URL, null, fetch, false)).toContain('<Hangup/>');
+  });
+
+  it('speaks the AI\'s plain words when it forgets the JSON wrapper', () => {
+    expect(parseTalkReply('It is Sunday. Did you eat?')).toEqual({ reply: 'It is Sunday. Did you eat?', end: false });
+    expect(parseTalkReply('```json\n{"reply":"Namaste","end":true}\n```')).toEqual({ reply: 'Namaste', end: true });
+    expect(parseTalkReply('{"reply":""}')).toBeNull();
+    expect(parseTalkReply('')).toBeNull();
   });
 
   it('says goodbye without the emergency wording', async () => {

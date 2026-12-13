@@ -100,7 +100,8 @@ describe('Saathi talks to the family on the phone', () => {
     expect(sanitizeBrief({ ...BRIEF, details: '<Dial>9999</Dial> chest pain' })?.details).toBe('Dial 9999 /Dial chest pain');
     expect(sanitizeBrief({ elder: 'Amma' })).toBeNull();
     expect(parseTalkReply('{"reply":"Haan.","end":true}')).toEqual({ reply: 'Haan.', end: true });
-    expect(parseTalkReply('nonsense')).toBeNull();
+    expect(parseTalkReply('I do not know that.')).toEqual({ reply: 'I do not know that.', end: false });
+    expect(parseTalkReply('{broken')).toBeNull();
   });
 });
 

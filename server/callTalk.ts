@@ -183,14 +183,17 @@ export function talkSystemPrompt(s: TalkSession): string {
 }
 
 export function parseTalkReply(raw: string): { reply: string; end: boolean } | null {
-  try {
-    const m = /\{[\s\S]*\}/.exec(raw);
-    const data = JSON.parse(m ? m[0] : raw) as { reply?: unknown; end?: unknown };
-    const reply = clean(data.reply, 600);
-    return reply ? { reply, end: data.end === true } : null;
-  } catch {
-    return null;
+  const m = /\{[\s\S]*\}/.exec(raw);
+  if (m) {
+    try {
+      const data = JSON.parse(m[0]) as { reply?: unknown; end?: unknown };
+      const reply = clean(data.reply, 600);
+      if (reply) return { reply, end: data.end === true };
+    } catch { /* not JSON after all: see below */ }
   }
+  // A model that sees its own earlier spoken turns may answer in plain words; those are the reply.
+  const plain = clean(raw.replace(/```(?:json)?/g, ' '), 600);
+  return plain && !/^[[{]/.test(plain) ? { reply: plain, end: false } : null;
 }
 
 /** Words that end the call without asking the AI. */
@@ -230,6 +233,7 @@ export async function talkTurn(
     });
     const raw = await fetchProviderText(config, req, LLM_TIMEOUT_MS, fetchImpl);
     answer = raw === null ? null : parseTalkReply(raw);
+    if (raw !== null && !answer) console.warn(`Call turn: the AI answered ${raw.length} characters with no usable words`);
   }
   // No AI, or it failed: repeat the key facts rather than leave silence.
   const reply = answer?.reply ?? (s.role === 'incoming'
