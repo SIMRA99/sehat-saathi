@@ -139,6 +139,7 @@ export function useSaathi() {
       app.saathi.tick();
       app.loop.recognizer.lang = app.saathi.p.elder.language;
       app.loop.recognizer.detect = app.saathi.p.settings.detectSpokenLanguage === true;
+      app.speaker.setVoice(app.saathi.p.settings.voice);
       bump();
     }, 1000);
     return () => { unsubscribe.forEach((u) => u()); clearInterval(timer); app.cloud.dispose(); };
@@ -178,6 +179,7 @@ export function useSaathi() {
 
   const enableVoice = () => {
     app.loop.enable();
+    app.speaker.setVoice(app.saathi.p.settings.voice);
     const waiting = waitingLine(app.saathi.p.elder.language);
     app.speaker.prime([...app.saathi.urgentLines(), ...(waiting ? [waiting] : [])]);
     if (!voiceOn && !app.saathi.call) {

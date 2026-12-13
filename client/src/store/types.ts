@@ -47,6 +47,8 @@ export interface Settings {
   followLanguage?: boolean;
   /** let speech-to-text detect the spoken language (Sarvam only; off until tested live) */
   detectSpokenLanguage?: boolean;
+  /** which voice Saathi speaks with; absent means female */
+  voice?: 'female' | 'male';
   /**
    * In an emergency, also ring the emergency helpline number set up on the server (a hospital or
    * ambulance desk). Saathi can never dial 108 or 112 itself. Off unless the family turns it on.

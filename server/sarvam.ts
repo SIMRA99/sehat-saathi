@@ -17,7 +17,10 @@ export interface TtsRequest {
   text: string;
   lang: TtsLang;
   slow: boolean;
+  /** absent means female */
+  voice?: TtsVoice;
 }
+export type TtsVoice = 'female' | 'male';
 
 const PLACEHOLDER_KEYS = new Set(['your-key-here', 'your-sarvam-key-here']);
 
@@ -54,7 +57,21 @@ export function sanitizeTtsRequest(body: unknown): TtsRequest | null {
   const text = b.text.trim();
   if (!text || text.length > MAX_TTS_CHARS) return null;
   if (typeof b.lang !== 'string' || !TTS_LANGS.includes(b.lang as TtsLang)) return null;
-  return { text, lang: b.lang as TtsLang, slow: Boolean(b.slow) };
+  const req: TtsRequest = { text, lang: b.lang as TtsLang, slow: Boolean(b.slow) };
+  // Absent means female, so only a man's voice is carried.
+  if (b.voice === 'male') req.voice = 'male';
+  return req;
+}
+
+const SPEAKER_NAME = /^[a-z]{2,20}$/;
+const DEFAULT_MALE_SPEAKER = 'shubh';
+
+/** The Sarvam speaker for a voice choice; an env override is used only if it looks like a speaker name. */
+export function ttsSpeakerFor(voice: TtsVoice | undefined, env: Record<string, string | undefined> = process.env): string {
+  const male = voice === 'male';
+  const fallback = male ? DEFAULT_MALE_SPEAKER : SARVAM_TTS_SPEAKER;
+  const raw = (male ? env.SARVAM_TTS_SPEAKER_MALE : env.SARVAM_TTS_SPEAKER_FEMALE)?.trim();
+  return raw && SPEAKER_NAME.test(raw) ? raw : fallback;
 }
 
 /** Synthesize speech with Sarvam TTS. Never logs text, audio, or API keys. */
@@ -62,9 +79,10 @@ export async function callSarvamTts(
   key: string,
   req: TtsRequest,
   fetchImpl: typeof fetch = fetch,
+  env: Record<string, string | undefined> = process.env,
 ): Promise<Buffer | null> {
   try {
-    const res = await fetchImpl(SARVAM_TTS_URL, {
+    const send = (speaker: string) => fetchImpl(SARVAM_TTS_URL, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -74,14 +92,21 @@ export async function callSarvamTts(
         text: req.text,
         target_language_code: req.lang,
         model: SARVAM_TTS_MODEL,
-        speaker: SARVAM_TTS_SPEAKER,
+        speaker,
         pace: req.slow ? 0.95 : 1.05,
         temperature: 0.8,
         output_audio_codec: 'wav',
       }),
       signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
     });
+    const speaker = ttsSpeakerFor(req.voice, env);
+    let res = await send(speaker);
     noteSarvamAnswer(res.status);
+    // A speaker Sarvam does not accept must not leave the person in silence.
+    if (res.status === 400 && speaker !== SARVAM_TTS_SPEAKER) {
+      res = await send(SARVAM_TTS_SPEAKER);
+      noteSarvamAnswer(res.status);
+    }
     if (!res.ok) {
       console.warn(`Sarvam TTS failed with status ${res.status}`);
       return null;

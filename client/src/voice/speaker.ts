@@ -8,7 +8,7 @@ export interface SayOptions {
   /** Priority speech (the emergency call script) cannot be interrupted by barge-in. */
   priority?: boolean;
 }
-interface Item extends SayOptions { text: string }
+interface Item extends SayOptions { text: string; voice?: 'female' | 'male' }
 
 export interface SpeakerDeps {
   fetch?: typeof fetch;
@@ -82,6 +82,7 @@ export class Speaker {
   private onSpoken?: (chars: number) => void;
   /** Once a turn has fallen back to the browser voice it stays there, so one reply has one voice. */
   private browserTurn = false;
+  private voice: 'female' | 'male' = 'female';
 
   constructor(deps: SpeakerDeps = {}) {
     this.synth = deps.synth ?? (typeof window !== 'undefined' ? window.speechSynthesis : undefined);
@@ -97,6 +98,11 @@ export class Speaker {
 
   setServerTts(available: boolean): void {
     this.serverTts = available;
+  }
+
+  /** The voice for lines spoken from now on; absent means female. */
+  setVoice(voice: 'female' | 'male' | undefined): void {
+    this.voice = voice === 'male' ? 'male' : 'female';
   }
 
   subscribe(fn: () => void): () => void {
@@ -124,7 +130,7 @@ export class Speaker {
       this.browserTurn = false;
     }
     this.turnText += ` ${text}`;
-    const items = splitSentences(text).map((sentence) => ({ ...opts, text: sentence }));
+    const items = splitSentences(text).map((sentence) => ({ ...opts, text: sentence, voice: this.voice }));
     this.queue.push(...items);
     // Fetch every sentence's audio now, in parallel, so there is no gap between sentences.
     if (this.serverTts && this.fetchImpl && !this.browserTurn) for (const it of items) void this.fetchTts(it);
@@ -143,7 +149,7 @@ export class Speaker {
     if (!this.serverTts || !this.fetchImpl) return;
     for (const { text, ...opts } of lines) {
       for (const sentence of splitSentences(text)) {
-        const item = { ...opts, text: sentence };
+        const item = { ...opts, text: sentence, voice: this.voice };
         this.pinned.add(this.ttsKeyOf(item));
         void this.fetchTts(item);
       }
@@ -153,7 +159,7 @@ export class Speaker {
   private ttsKeyOf(item: Item): string {
     const lang = item.lang ?? 'hi-IN';
     const ttsText = (lang === 'hi-IN' ? toDevanagari(item.text) : item.text).trim().slice(0, MAX_TTS_TEXT);
-    return `${lang}|${item.slow ? 1 : 0}|${ttsText}`;
+    return `${lang}|${item.voice === 'male' ? 'm' : 'f'}|${item.slow ? 1 : 0}|${ttsText}`;
   }
 
   private fetchTts(item: Item): Promise<Blob | null> | null {
@@ -161,7 +167,7 @@ export class Speaker {
     const ttsText = (lang === 'hi-IN' ? toDevanagari(item.text) : item.text).trim().slice(0, MAX_TTS_TEXT);
     const fetchImpl = this.fetchImpl;
     if (!ttsText || !fetchImpl) return null;
-    const key = `${lang}|${item.slow ? 1 : 0}|${ttsText}`;
+    const key = this.ttsKeyOf(item);
     const cached = this.ttsCache.get(key);
     if (cached) return cached;
     const ctrl = new AbortController();
@@ -172,7 +178,7 @@ export class Speaker {
         const res = await fetchImpl('/api/tts', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ text: ttsText, lang, slow: !!item.slow }),
+          body: JSON.stringify({ text: ttsText, lang, slow: !!item.slow, voice: item.voice === 'male' ? 'male' : 'female' }),
           signal: ctrl.signal,
         });
         if (!res.ok) return null;
