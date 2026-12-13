@@ -70,6 +70,15 @@ function create(onChange: () => void) {
 }
 
 /** Builds the app once, ticks the clock and re-renders when anything changes. */
+/** How long the AI may be silent before she hears that Saathi is still with her. */
+const WAITING_AFTER_MS = 700;
+/** A short line that promises nothing and answers nothing. No Kannada line: that wording is not reviewed. */
+export function waitingLine(lang: string): { text: string; lang: 'hi-IN' | 'en-IN' } | null {
+  if (lang === 'hi-IN') return { text: 'एक पल।', lang: 'hi-IN' };
+  if (lang === 'en-IN') return { text: 'One moment.', lang: 'en-IN' };
+  return null;
+}
+
 export function useSaathi() {
   const [version, bump] = useReducer((n: number) => n + 1, 0);
   const app = useMemo(() => create(bump), []);
@@ -137,6 +146,18 @@ export function useSaathi() {
   // After every render the mic and the silence timer follow the brain's state.
   useEffect(() => { app.loop.refresh(); }, [app, version, voiceOn]);
 
+  // While the AI is still working on a reply she hears "one moment" and is not left in silence.
+  // It is a sound of attention, never an answer, and it is not said in an emergency or in Kannada.
+  const thinking = app.saathi.thinking;
+  useEffect(() => {
+    if (!thinking || !voiceOn) return;
+    const timer = setTimeout(() => {
+      const line = waitingLine(app.saathi.p.elder.language);
+      if (line && app.saathi.thinking && !app.speaker.speaking && app.saathi.alertLevel !== 'emergency' && !app.saathi.care.phase) app.speaker.say(line.text, { lang: line.lang });
+    }, WAITING_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [app, thinking, voiceOn]);
+
   const ringing = app.saathi.ringing;
   useEffect(() => {
     if (!ringing) return;
@@ -147,7 +168,8 @@ export function useSaathi() {
 
   const enableVoice = () => {
     app.loop.enable();
-    app.speaker.prime(app.saathi.urgentLines());
+    const waiting = waitingLine(app.saathi.p.elder.language);
+    app.speaker.prime([...app.saathi.urgentLines(), ...(waiting ? [waiting] : [])]);
     if (!voiceOn && !app.saathi.call) {
       app.saathi.greetOnVoiceEnable();
     }
