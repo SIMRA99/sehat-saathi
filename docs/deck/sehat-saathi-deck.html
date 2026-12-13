@@ -64,6 +64,8 @@
     margin-bottom: 0.28in;
   }
   h2.tight { font-size: 30pt; margin-bottom: 0.2in; }
+  /* a two-line title breaks into even lines, not one long line and one word */
+  h2 { text-wrap: balance; }
   h3 { font-size: 17pt; color: var(--teal); margin-bottom: 0.1in; font-weight: 700; }
   p, li { font-size: 16.5pt; line-height: 1.38; }
   .muted { color: var(--muted); }
@@ -81,6 +83,10 @@
   ul.dots.sm li::before { top: 0.105in; }
   ul.dots.xs li, .card ul.dots.xs li { font-size: 12.5pt; line-height: 1.32; margin-bottom: 0.06in; padding-left: 0.24in; }
   ul.dots.xs li::before { top: 0.085in; width: 0.09in; height: 0.09in; }
+  /* larger lists, for slides with little text */
+  ul.dots.lg li { font-size: 19pt; margin-bottom: 0.15in; }
+  ul.dots.lg li::before { top: 0.155in; }
+  .card ul.dots.md li { font-size: 16pt; margin-bottom: 0.11in; }
 
   .cols { display: grid; gap: 0.4in; flex: 1; }
   .c2 { grid-template-columns: 1fr 1fr; }
@@ -199,6 +205,8 @@
   }
   .band b { color: #9A5310; }
   .band.sm { font-size: 12.5pt; padding: 0.1in 0.2in; }
+  /* the band never touches the cards above it */
+  .cols + .band { margin-top: 0.14in; }
 
   .row > .num { display: inline-flex; width: 0.4in; height: 0.4in; border-radius: 50%; background: var(--teal); color: #fff;
     font-weight: 700; font-size: 14pt; align-items: center; justify-content: center; margin-right: 0.12in; flex: none; }
@@ -227,211 +235,44 @@
   <div class="ring"></div><div class="ring two"></div>
   <div class="eyebrow">Scaler × Wispr · “India Runs on Voice” · Healthcare access</div>
   <h1>Sehat Saathi</h1>
-  <p class="tag">A voice companion that reminds elderly Indians to take their medicines, <b>in their own language</b>, and keeps the <b>family in the loop</b>.</p>
+  <p class="tag">A voice companion that reminds an elder to take her medicines, <b>in her own language</b>, and tells her <b>family</b> when it is not sure.</p>
   <p class="team"><b>Team Hack Like Houdini</b><br>Simra Nazim · Divya Baragi · Nithin G</p>
-  <div class="foot"><span>Hindi · Hinglish · English · Kannada (experimental)</span><span>Working prototype</span></div>
+  <div class="foot"><span>Hindi · Hinglish · English</span><span>Working prototype, with a live link</span></div>
 </section>
 
 <!-- 2. Problem -->
 <section class="slide">
-  <div class="eyebrow">The problem</div>
-  <h2 class="tight">Daily medicines, managed alone, labels in English</h2>
+  <div class="eyebrow">Problem and market · 1 of 4</div>
+  <h2 class="tight">She takes daily medicines alone. Her family finds out late.</h2>
   <div class="cols c-6-4">
     <div>
-      <ul class="dots">
-        <li>An elder with high blood pressure, diabetes or a heart condition takes medicine <b>every day, for years</b>. Many take three or more.</li>
-        <li>Prescriptions and strips are printed in <b>English</b>. Many pills look alike.</li>
-        <li>Reminder apps assume <b>reading, good eyesight and a touchscreen</b>.</li>
-        <li>Doses get <b>missed or doubled</b>.</li>
-        <li>Her children often live in another city. They find out <b>late</b>, after something has gone wrong.</li>
+      <ul class="dots lg">
+        <li>She is <b>60 or older</b> and lives alone or with her spouse.</li>
+        <li>She takes medicine for blood pressure, diabetes or her heart <b>every day, for years</b>.</li>
+        <li>Strips and prescriptions are printed in <b>English</b>. Many pills look alike.</li>
+        <li>The harm: a dose <b>missed</b>, or <b>taken twice</b>.</li>
+        <li>Her child lives in another city and learns of it <b>late</b>.</li>
       </ul>
     </div>
-    <div class="card teal">
-      <h3>How many people</h3>
-      <div class="stat c"><div class="n">149 million</div><div class="l">Indians aged 60 or older on 1 July 2022. That is 10.5% of the population.</div><div class="src">Source: UNFPA and IIPS, India Ageing Report 2023</div></div>
-      <div class="stat c"><div class="n">347 million</div><div class="l">projected by 2050. That is 20.8%, about 1 in 5.</div><div class="src">Source: the same report</div></div>
-      <div class="stat c" style="margin-bottom:0"><div class="l"><b>About 32%</b> of people aged 60+ have diagnosed hypertension. <b>About 14%</b> have diagnosed diabetes.</div><div class="src">Source: LASI Wave 1, 2017-18 (IIPS and MoHFW), self-reported diagnosis</div></div>
+    <div class="card teal" style="align-self:start">
+      <h3>Who we build for</h3>
+      <p><b>The elder:</b> at ease talking, not at ease with apps. Hindi first. The sample elder in our demo is Amma, 72.</p>
+      <p style="margin-top:0.12in"><b>The buyer:</b> her adult child in another city.</p>
     </div>
   </div>
-  <div class="band sm"><b>Why it is pressing:</b> these medicines are taken daily for years, the number of elders more than doubles by 2050, and the same report projects more elders than children in India by 2046.</div>
+  <div class="band sm"><b>What we cannot show yet:</b> how often she misses a dose, and what that costs her. Our evidence is desk research, not interviews. See slide 9.</div>
   <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>2</span></div>
 </section>
 
-<!-- 3. Solution -->
+<!-- 3. Evidence and market -->
 <section class="slide">
-  <div class="eyebrow">The solution</div>
-  <h2 class="tight">A patient voice at her routine moments</h2>
-  <div class="cols c-6-4">
-    <div>
-      <ul class="dots sm">
-        <li>Saathi speaks first, at the moments of her day: after breakfast, before sleep. <b>One medicine at a time</b>, named the way she knows it.</li>
-        <li>She <b>answers by speaking</b>: <em class="hi">“haan le li”</em>, <em class="hi">“baad mein”</em>, <em class="hi">“yaad nahi”</em>, <em class="hi">“BP wali kaunsi hai?”</em></li>
-        <li>Saathi <b>repeats back</b> and waits for “haan” before it logs a dose as taken.</li>
-        <li><b>Health questions go to the family.</b> Saathi and the AI never answer them.</li>
-        <li>It <b>listens for distress</b> with no wake word. Comfort steps come from a plan the family approved. Emergencies use fixed scripts.</li>
-        <li>The <b>family dashboard</b> shows today's doses, questions waiting for an answer, and a log of every decision in plain English.</li>
-        <li>Hindi and Hinglish first. English works. Kannada is experimental.</li>
-      </ul>
-    </div>
-    <div class="card">
-      <h3>A dose call, in the app's own lines</h3>
-      <div class="chat">
-        <div class="b s"><small>Saathi:</small> नमस्ते अम्मा। नाश्ते के बाद वाली छोटी सफेद गोल गोली का समय हो गया है। ले ली आपने?<span class="en">Amma, it is time for the small white round pill you take after breakfast. Have you taken it?</span></div>
-        <div class="b a"><small>Amma:</small> हाँ, ले ली।<span class="en">Yes, I took it.</span></div>
-        <div class="b s"><small>Saathi:</small> तो आपने गोली ले ली है ना?<span class="en">So you have taken the pill, right?</span></div>
-        <div class="b a"><small>Amma:</small> हाँ।<span class="en">Yes.</span></div>
-        <div class="b s"><small>Saathi:</small> बहुत अच्छा, अम्मा।<span class="en">Very good, Amma. The dose is now logged as taken.</span></div>
-      </div>
-    </div>
-  </div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>3</span></div>
-</section>
-
-<!-- 4. Voice-first -->
-<section class="slide">
-  <div class="eyebrow">Truly voice-first</div>
-  <h2 class="tight">The main task is finished by speaking</h2>
-  <div class="cols c-voice">
-    <div class="card teal">
-      <span class="pill">The elder does this by voice alone</span>
-      <ul class="dots xs" style="margin-top:0.12in">
-        <li><b>Answers the reminder.</b> Saying “haan” picks up the ringing call.</li>
-        <li><b>Confirms the dose.</b> “Haan, le li”, then “haan” to Saathi's repeat-back. Only then is it logged.</li>
-        <li><b>Postpones.</b> “Baad mein”. Saathi checks back, at most twice, then tells the family.</li>
-        <li><b>Asks which pill.</b> “BP wali kaunsi hai?” Saathi describes it in her words.</li>
-        <li><b>Asks a health question.</b> “Kya main aam kha sakti hoon?” is sent to the family. Saathi does not answer it.</li>
-        <li><b>Reports distress with no wake word.</b> “Chakkar aa raha hai”, “seene mein dard”.</li>
-      </ul>
-    </div>
-    <div class="card saffron">
-      <span class="pill s">What still needs a tap</span>
-      <ul class="dots xs" style="margin-top:0.12in">
-        <li><b>One tap to start.</b> Browsers need a gesture before they allow the microphone and sound.</li>
-        <li><b>The family side</b> is a dashboard on a screen.</li>
-        <li><b>Typing</b> is the fallback when there is no microphone. It runs the same logic.</li>
-        <li>Outside a call she first says “Saathi” or “beta”, so other talk in the room is ignored.</li>
-      </ul>
-    </div>
-    <div class="card">
-      <span class="pill g">Measured on this build, 30 Nov</span>
-      <ul class="dots xs" style="margin-top:0.12in">
-        <li><b>Speech to text</b> (Sarvam saaras:v4): 0.2 to 0.45 s per short utterance.</li>
-        <li><b>Text to speech</b> (Sarvam bulbul:v3): 0.4 to 0.8 s per sentence.</li>
-        <li><b>AI-worded reply:</b> about 1.4 to 1.7 s.</li>
-        <li><b>“Haan” and other clear replies:</b> answered by rules at once, with no AI call.</li>
-      </ul>
-      <p class="src" style="margin-top:0.08in">One laptop, one network, short test phrases. Not a benchmark.</p>
-    </div>
-  </div>
-  <div class="band sm"><b>What voice-first means here:</b> the reminder, the answer and the confirmation are all spoken. The screen shows what Saathi heard and said.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>4</span></div>
-</section>
-
-<!-- 5. How it works -->
-<section class="slide">
-  <div class="eyebrow">How it works</div>
-  <h2 class="tight">Code decides. AI understands and words.</h2>
-  <div class="flow">
-    <div class="step"><div class="k">1 · Hear</div><p>Speech to text. An unclear or low-confidence reply never counts as “taken”.</p></div>
-    <div class="step"><div class="k">2 · Decide (code)</div><p>Rules pick every action: log, remind later, ask the family, alert.</p></div>
-    <div class="step"><div class="k">3 · Understand (optional AI)</div><p>For longer or unclear speech, AI reads the meaning and words the reply. Code checks both.</p></div>
-    <div class="step"><div class="k">4 · Record</div><p>Saved to memory, with a decision log entry: reflex, rules, AI or family.</p></div>
-  </div>
-  <div class="cols c2" style="gap:0.3in">
-    <ul class="dots sm">
-      <li><b>Emergencies use fixed scripts.</b> The AI words none of them.</li>
-      <li>Saathi never changes a dose and never suggests an extra one.</li>
-      <li><b>The family approves</b> any change to health details.</li>
-      <li>Comfort steps come only from the plan the family approved.</li>
-    </ul>
-    <ul class="dots sm">
-      <li>Every choice lands in a <b>decision log</b> the family can read.</li>
-      <li>If the AI is slow (6 s for a reply, 3 s for a reminder line), invalid, or rejected by a guardrail, Saathi speaks the <b>scripted line</b> instead.</li>
-      <li>With no AI key at all, the whole flow still runs on rules.</li>
-    </ul>
-  </div>
-  <div class="band sm"><b>One reply, traced:</b> she says “haan, le li”. Rules read it as a dose reply, with no AI call. Saathi repeats it back. She says “haan”. Only then is the dose logged as taken, and the decision log records each step.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>5</span></div>
-</section>
-
-<!-- 6. Registration -->
-<section class="slide">
-  <div class="eyebrow">Registration</div>
-  <h2 class="tight">Setting up: the family fills it in, the elder checks it</h2>
-  <div class="flow">
-    <div class="step"><div class="k">1 · About them</div><p>Name, age, what to call them, language and address. Conditions, allergies, foods to avoid, and whether there is a BP or sugar machine at home.</p></div>
-    <div class="step"><div class="k">2 · Medicines</div><p>Each medicine's name and time, <b>what it looks like</b> and where it is kept, and how many are left.</p></div>
-    <div class="step"><div class="k">3 · Trusted people</div><p>Whom to update and ask, the emergency number, the comfort plan, and medicines never to combine. Ends with a three-part declaration.</p></div>
-    <div class="step"><div class="k">4 · Meet Saathi</div><p>Saathi talks with the elder and checks their name, what to call them, their medicines and where they are kept.</p></div>
-  </div>
-  <div class="cols c2" style="gap:0.3in">
-    <ul class="dots sm">
-      <li>Progress is saved at every step, so setup can be <b>finished later</b>.</li>
-      <li>Saathi is activated only after the required details and the declaration are complete.</li>
-      <li>The comfort plan is the <b>only</b> list of things Saathi may suggest.</li>
-    </ul>
-    <ul class="dots sm">
-      <li>The last step is <b>spoken</b>: the elder answers “haan” or “nahi”.</li>
-      <li>Anything they say is wrong is <b>flagged to the family</b>. Saathi does not change the medical details itself.</li>
-      <li>The address is for emergency services. It is removed from what the AI is sent.</li>
-    </ul>
-  </div>
-  <div class="band sm"><b>Why it matters:</b> the elder never fills in a form. They only confirm, by voice, what their family entered.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>6</span></div>
-</section>
-
-<!-- 7. The brain -->
-<section class="slide">
-  <div class="eyebrow">The “brain”</div>
-  <h2 class="tight">A safety-first decision ladder</h2>
-  <div class="cols c-6-4">
-    <div class="ladder">
-      <div class="top">What the elder says</div>
-      <div class="down">▼</div>
-      <div class="rung"><div class="q red">1 · Distress?<span>Checked first, no wake word</span></div><div class="go">→</div><div class="do">Fixed safety script, and the family is alerted. No AI call.</div></div>
-      <div class="down">▼ no</div>
-      <div class="rung"><div class="q saf">2 · Health question?<span>Medicine or food advice</span></div><div class="go">→</div><div class="do">Sent to the family. Saathi does not answer it.</div></div>
-      <div class="down">▼ no</div>
-      <div class="rung"><div class="q teal">3 · Short, clear reply?<span>“haan”, “baad mein”</span></div><div class="go">→</div><div class="do">Rules act at once.</div></div>
-      <div class="down">▼ no</div>
-      <div class="rung"><div class="q ai">4 · AI agent (optional)<span>At most 4 steps</span></div><div class="go">→</div><div class="do">Asks to act. Code checks each request, then allows or blocks it.</div></div>
-      <div class="down">▼ AI off or failed</div>
-      <div class="rung"><div class="q grey">5 · Scripted safe line<span>Always available</span></div><div class="go">→</div><div class="do">The flow carries on without AI.</div></div>
-      <p class="src" style="margin-top:0.06in">The order during a dose call, simplified.</p>
-    </div>
-    <div class="card teal">
-      <h3>Salience-ranked memory</h3>
-      <ul class="dots xs">
-        <li><b>Ranked:</b> each event gets an importance score. The AI is sent the most important first, then the most recent.</li>
-        <li><b>Bounded:</b> capped at 12,000 characters. The least important and oldest drop first. Pinned facts always stay.</li>
-        <li><b>Learns habits:</b> meal and sleep times, and the elder's own names for medicines.</li>
-        <li><b>Re-checked, not assumed:</b> after 1, 3, 7, 14 and then 30 days.</li>
-        <li><b>Private:</b> the address and phone numbers are not sent to the AI.</li>
-      </ul>
-    </div>
-  </div>
-  <div class="band sm"><b>The rule behind it:</b> the AI proposes, our code decides. Changes to health details wait for the family.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>7</span></div>
-</section>
-
-<!-- 8. Who it is for and how many -->
-<section class="slide">
-  <div class="eyebrow">Who it is for, and how many · addressable market</div>
-  <h2 class="tight">Built for the elder, paid for by the family</h2>
+  <div class="eyebrow">Problem and market · 1 of 4</div>
+  <h2 class="tight">149 million elders. Our first wedge is an assumed 2 million families.</h2>
   <div class="cols c-market">
-    <div class="stack">
-      <div class="card teal s">
-        <span class="pill">Primary user</span>
-        <p><b>Elders aged 60+</b> on daily medicines. Comfortable talking, not comfortable with apps. Hindi speakers first.</p>
-      </div>
-      <div class="card saffron s">
-        <span class="pill s">Buyer</span>
-        <p><b>Adult children and caregivers</b>, often in another city. They want to know the dose was taken, and to be asked when it matters.</p>
-      </div>
-      <div class="card s">
-        <span class="pill g">Later partners</span>
-        <p><b>The care ecosystem:</b> clinics, pharmacies, elder-care services and insurers.</p>
-      </div>
+    <div class="card teal s">
+      <div class="stat c"><div class="n">347 million</div><div class="l">Indians 60+ by 2050: about 1 in 5.<br>In 2022: 149 million.</div><div class="src">Source: India Ageing Report 2023</div></div>
+      <div class="stat c"><div class="n">2046</div><div class="l">The year India is projected to have more elders than children.</div><div class="src">Source: the same report</div></div>
+      <div class="stat c" style="margin-bottom:0"><div class="l"><b>About 32%</b> of people 60+ report a hypertension diagnosis. <b>About 14%</b> report diabetes.</div><div class="src">Source: LASI Wave 1, 2017-18</div></div>
     </div>
     <div>
       <table class="dense">
@@ -439,217 +280,203 @@
         <thead><tr><th>Addressable market, step by step</th><th>How many</th><th>Where the number comes from</th></tr></thead>
         <tbody>
           <tr><td>Indians aged 60 or older, 1 July 2022</td><td class="num">149 million</td><td><span class="tag-s">Sourced:</span> UNFPA and IIPS, India Ageing Report 2023.</td></tr>
-          <tr><td>With diagnosed hypertension, usually treated with a daily medicine for years</td><td class="num">about 48 million</td><td><span class="tag-a">Our arithmetic:</span> 32% (LASI Wave 1, 2017-18) × 149 million. Diabetes, about 14%, overlaps and is not added.</td></tr>
+          <tr><td>Of them, with diagnosed hypertension, usually treated with a daily medicine for years</td><td class="num">about 48 million</td><td><span class="tag-a">Our arithmetic:</span> 32% (LASI Wave 1, 2017-18) × 149 million. Diabetes, about 14%, overlaps and is not added.</td></tr>
           <tr><td>Hindi-first segment</td><td class="num">about 21 million</td><td><span class="tag-a">Approximation:</span> 43.63% of Indians reported Hindi as their mother tongue (Census 2011, a grouping that includes Bhojpuri, Rajasthani and others) × 48 million. Assumes elders match the national share.</td></tr>
           <tr><td>First wedge: an adult child lives elsewhere and the home has a smartphone</td><td class="num">about 2 million families</td><td><span class="tag-a">Our assumption:</span> 1 in 10 of the Hindi-first segment. This is not a sourced figure. Pilot data will replace it.</td></tr>
-          <tr><td>Year-one goal</td><td class="num">1,000 paying families</td><td><span class="tag-a">Our target:</span> About 0.05% of the first wedge.</td></tr>
         </tbody>
       </table>
     </div>
   </div>
-  <div class="band sm"><b>The base grows:</b> the same UNFPA report projects 347 million Indians aged 60+ by 2050, which is 20.8% of the population.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>8</span></div>
+  <div class="band sm"><b>How to read the table:</b> the first row and the percentages are sourced. The other steps are our arithmetic or our assumption, as labelled.</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>3</span></div>
 </section>
 
-<!-- 9. Dependencies: paid services -->
+<!-- 4. Edge: today and why switch -->
 <section class="slide">
-  <div class="eyebrow">Third-party dependencies · 1 of 3</div>
-  <h2 class="tight">The paid services: cost, risk and fallback</h2>
-  <table class="dense">
-    <colgroup><col style="width:1.75in"><col style="width:2.0in"><col style="width:2.15in"><col style="width:2.2in"><col></colgroup>
-    <thead><tr><th>Service</th><th>What it does</th><th>Cost (list price)</th><th>Availability risk</th><th>If it gets costly or stops</th></tr></thead>
-    <tbody>
-      <tr>
-        <td>Sarvam AI text to speech (bulbul:v3)</td>
-        <td>Saathi's voice in Hindi, English and Kannada.</td>
-        <td>Rs 30 per 10,000 characters.</td>
-        <td>One young vendor. An outage, a rate limit, a price change or a retired model version would hit the voice.</td>
-        <td><span class="ok">Automatic.</span> On any error, or after 6 s (3 s for urgent speech), the app speaks with the browser's own voice. Sentence audio is cached, so a repeated line is not paid for twice in a session.</td>
-      </tr>
-      <tr>
-        <td>Sarvam AI speech to text (saaras:v4)</td>
-        <td>Turns what she says into text, in any browser.</td>
-        <td>Rs 30 per hour of audio.</td>
-        <td>The same vendor. Her audio leaves the device.</td>
-        <td>Run without the key and the app listens through Chrome's free speech recognition or on-device Whisper. <b>Mid-session the switch is not automatic yet:</b> the screen says the speech service cannot be reached, and typing still works.</td>
-      </tr>
-      <tr>
-        <td>LLM: Azure OpenAI gpt-4o-mini</td>
-        <td>Words the non-emergency replies. Reads a photo only when a family member presses the button.</td>
-        <td>OpenAI list price: $0.15 per 1M input tokens and $0.60 per 1M output tokens. Azure rates can differ by region.</td>
-        <td>Quota and rate limits, a regional outage, or the model being retired.</td>
-        <td><span class="ok">Automatic.</span> On an error, a timeout, invalid output or a guardrail rejection, Saathi speaks the scripted line. One setting, LLM_PROVIDER, switches to OpenAI or Anthropic, or turns the AI off.</td>
-      </tr>
-    </tbody>
-  </table>
-  <div class="band sm"><b>What never depends on a provider:</b> emergency lines, dose logging, the repeat-back and the alerts shown to the family are rules in our own code. They work with all three services switched off.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>9</span></div>
-</section>
-
-<!-- 10. Dependencies: free pieces -->
-<section class="slide">
-  <div class="eyebrow">Third-party dependencies · 2 of 3</div>
-  <h2 class="tight">The free pieces: what could still go wrong</h2>
-  <table class="dense">
-    <colgroup><col style="width:1.75in"><col style="width:2.35in"><col style="width:2.0in"><col style="width:2.6in"><col></colgroup>
-    <thead><tr><th>Piece</th><th>What it does</th><th>Cost</th><th>Availability risk</th><th>If it stops</th></tr></thead>
-    <tbody>
-      <tr>
-        <td>Chrome Web Speech API</td>
-        <td>Free listening and speaking when no key is set.</td>
-        <td>Free.</td>
-        <td>Listening works in Chrome only. Audio goes to Google. No service guarantee: Google can change or withdraw it.</td>
-        <td>On-device Whisper, or typing.</td>
-      </tr>
-      <tr>
-        <td>On-device Whisper (optional)</td>
-        <td>Speech to text on the same machine. Audio never leaves it.</td>
-        <td>No fee. Needs a model of a few hundred MB and a capable CPU.</td>
-        <td>No outside service. Slow on weak hardware.</td>
-        <td>Chrome speech recognition, or typing.</td>
-      </tr>
-      <tr>
-        <td>WhatsApp</td>
-        <td>Daily summary and alerts as prefilled share links. A person presses send.</td>
-        <td>Free. No WhatsApp Business API.</td>
-        <td>WhatsApp could change its link format. Nothing is sent automatically.</td>
-        <td>The same summary and alerts stay on the family dashboard.</td>
-      </tr>
-      <tr>
-        <td>Hosting</td>
-        <td>One Docker container: the Express server and the web app.</td>
-        <td>Render free plan: Rs 0.</td>
-        <td>The free plan sleeps after 15 minutes idle. The first visit after that takes about a minute.</td>
-        <td>Any Docker host. One command runs it on a laptop.</td>
-      </tr>
-      <tr>
-        <td>Storage</td>
-        <td>The browser's localStorage. No server database.</td>
-        <td>Free.</td>
-        <td>Data lives in one browser and is lost if that browser's data is cleared. No sync between devices.</td>
-        <td>Accounts with sync are planned, not built.</td>
-      </tr>
-      <tr>
-        <td>Phone calls</td>
-        <td>Not a dependency today. Calls are simulated on screen.</td>
-        <td>None today.</td>
-        <td>Real calls would add a telephony provider and a per-minute cost.</td>
-        <td>Planned: Exotel or Twilio, for elders without smartphones.</td>
-      </tr>
-    </tbody>
-  </table>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>10</span></div>
-</section>
-
-<!-- 11. Cost per elder -->
-<section class="slide">
-  <div class="eyebrow">Third-party dependencies · 3 of 3 · our cost estimate</div>
-  <h2 class="tight">About Rs 170 per elder per month at list prices</h2>
-  <div class="cols c-cost">
-    <div>
-      <table class="dense">
-        <colgroup><col style="width:1.6in"><col><col style="width:1.75in"><col style="width:1.35in"></colgroup>
-        <thead><tr><th>Item</th><th>Our assumption</th><th>List price</th><th>Per month</th></tr></thead>
-        <tbody>
-          <tr><td>Saathi's voice</td><td>About 900 spoken characters a day.</td><td>Rs 30 per 10,000 characters</td><td class="num">about Rs 81</td></tr>
-          <tr><td>Listening</td><td>About 3 minutes a day of speech meant for Saathi.</td><td>Rs 30 per hour of audio</td><td class="num">about Rs 45</td></tr>
-          <tr><td>AI wording</td><td>About 25 calls a day, each about 4,000 input and 60 output tokens. The app caps the memory it sends at 12,000 characters.</td><td>$0.15 and $0.60 per 1M tokens. Rs 90 to the dollar assumed.</td><td class="num">about Rs 43</td></tr>
-          <tr class="total"><td>Total</td><td>30 days. The range Rs 150 to 200 covers lighter and heavier days.</td><td></td><td class="num">about Rs 170</td></tr>
-          <tr><td>Fallback path</td><td>No keys: browser speech and rule-based replies.</td><td>Free</td><td class="num">Rs 0</td></tr>
-        </tbody>
-      </table>
-      <p class="src" style="margin-top:0.1in">This is our estimate, not a measured bill. Arithmetic: 27,000 characters, 1.5 hours of audio, 3.0 million input and 45,000 output tokens a month.</p>
+  <div class="eyebrow">Competitive edge and adoption · 2 of 4</div>
+  <h2 class="tight">Today she must read, tap or remember. With Saathi she only talks.</h2>
+  <div class="cols c2">
+    <div class="card">
+      <h3>How families cope today</h3>
+      <ul class="dots md">
+        <li><b>A phone call from her child.</b> It works only when the child can call at medicine time.</li>
+        <li><b>A pill box.</b> It does not remind her, and it does not tell the family.</li>
+        <li><b>A phone alarm.</b> It rings, but it does not know if she took the pill.</li>
+        <li><b>A reminder app.</b> It needs reading and tapping on a touchscreen.</li>
+      </ul>
     </div>
-    <div class="card saffron">
-      <h3>The main cost driver: always-on listening</h3>
-      <ul class="dots xs">
-        <li>Saathi listens all the time for distress and for its wake word. In this prototype <b>every utterance the microphone detects is sent to speech to text</b>, whether or not it was meant for Saathi.</li>
-        <li>Our estimate counts 3 minutes a day. A home with 4 hours of talk or TV a day would send about 4 hours of audio: <b>about Rs 120 a day</b> at list price.</li>
-        <li><b>Production plan:</b> spot the wake word and the distress phrases on the device, so only speech meant for Saathi leaves it.</li>
+    <div class="card teal">
+      <h3>Why voice, and why they would switch</h3>
+      <ul class="dots md">
+        <li>Saathi <b>speaks first</b>, one medicine at a time, using her own name for the pill.</li>
+        <li>She <b>answers by talking</b>, in Hindi, Hinglish or English: <em class="hi">“haan, le li”</em> (“yes, I took it”).</li>
+        <li>Saathi <b>repeats it back</b> before it logs the dose.</li>
+        <li>The family sees each dose, and is told when Saathi is not sure.</li>
       </ul>
     </div>
   </div>
-  <div class="band sm"><b>Cost controls already in the server:</b> per-IP rate limits, a daily cap per API (over the cap, the app falls back to scripted lines and the browser voice), and an optional demo passcode.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>11</span></div>
+  <div class="band sm"><b>Not done yet:</b> we have not compared Saathi with any named product, and we have not tested it with families. The list on the left is general knowledge, not research. See slide 9.</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>4</span></div>
 </section>
 
-<!-- 12. Launch plan -->
+<!-- 5. Edge: hard to copy and adoption -->
 <section class="slide">
-  <div class="eyebrow">Go-to-market · launch plan</div>
-  <h2 class="tight">Start close to home, then grow through trust</h2>
+  <div class="eyebrow">Competitive edge and adoption · 2 of 4</div>
+  <h2 class="tight">Our edge is trust written into code. Our adoption number is a target.</h2>
   <div class="cols c2">
-    <div>
-      <div class="row sm"><span class="num">1</span><p><b>First 30 families, months 0 to 2.</b> Our own parents and grandparents, then two senior citizen clubs or resident welfare associations in one city. Hindi first. A family member sets up in about 10 minutes, and we sit in during the first week.</p></div>
-      <div class="row sm"><span class="num">2</span><p><b>What we measure.</b> Doses confirmed by voice each day, reminders answered, how often typing was needed instead of voice, and how fast the family answers a question.</p></div>
-      <div class="row sm"><span class="num">3</span><p><b>Referral channel, months 3 to 6.</b> Neighbourhood pharmacies and clinics that refill the same prescriptions every month. A QR code at the counter, set up by the son or daughter.</p></div>
+    <div class="card">
+      <h3>Hard to copy? Our view, unproven</h3>
+      <ul class="dots">
+        <li><b>Trust:</b> no medical advice and no dose changes. Health questions go to the family. Every decision is logged for the family to read.</li>
+        <li><b>Data:</b> it learns her routine and her own names for her medicines.</li>
+        <li><b>Distribution:</b> the family sets it up once. After that she only talks. We have no channel partner yet.</li>
+      </ul>
     </div>
-    <div>
-      <div class="row sm"><span class="num">4</span><p><b>How it earns.</b> A subscription paid by the caregiver. Free for the elder. Price hypothesis to test: Rs 299 a month per elder, against about Rs 170 of voice and AI cost at list prices.</p></div>
-      <div class="row sm"><span class="num">5</span><p><b>Reach, months 6 to 12.</b> Phone-call reminders for elders without a smartphone, through a telephony provider. This is not built yet.</p></div>
-      <div class="row sm"><span class="num">6</span><p><b>Languages.</b> Each new language ships only after a native speaker has reviewed every scripted line. Kannada is drafted and waiting for that review.</p></div>
+    <div class="card saffron">
+      <h3>Adoption plan</h3>
+      <ul class="dots">
+        <li><b>Months 0 to 2:</b> first 30 families. Our own relatives, then two senior citizen clubs or resident welfare associations in one city.</li>
+        <li><b>Months 3 to 6:</b> neighbourhood pharmacies and clinics that refill the same prescriptions every month.</li>
+        <li><b>Year-one goal:</b> 1,000 paying families.</li>
+        <li><b>What we will measure:</b> doses confirmed by voice each day.</li>
+      </ul>
     </div>
   </div>
-  <div class="band sm"><b>Why this order:</b> an elder will not install an app. A son, a daughter, a pharmacist or a club secretary sets it up once, and after that the elder only has to talk.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>12</span></div>
+  <div class="band sm"><b>Assumptions, not measurements:</b> 1,000 is about 0.05% of an assumed 2 million families. Price to test: Rs 299 a month per elder, paid by the caregiver, free for the elder. We have no adoption data yet.</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>5</span></div>
 </section>
 
-<!-- 13. Built today -->
+<!-- 6. How it works -->
 <section class="slide">
-  <div class="eyebrow">What is built today</div>
-  <h2 class="tight">A working prototype, one command to run</h2>
-  <div class="cols c-6-4">
+  <div class="eyebrow">Technical depth · 3 of 4</div>
+  <h2 class="tight">The AI proposes. Our code has the last word.</h2>
+  <div class="flow">
+    <div class="step"><div class="k">1 · Hear</div><p>Sarvam AI speech to text, or the browser's own. The screen shows what Saathi heard.</p></div>
+    <div class="step"><div class="k">2 · Reflex (code only)</div><p>Emergency words get a fixed script and alert the family. A plain dose answer goes to the dose rules. No AI wait.</p></div>
+    <div class="step"><div class="k">3 · AI proposes</div><p>Everything else goes to the AI: Azure OpenAI gpt-5.4 on the live link. It picks an action through tools and words the reply.</p></div>
+    <div class="step"><div class="k">4 · Code checks</div><p>Safety rules run on every line. Risky wording also goes to a second AI that can only approve, block or ask the family.</p></div>
+  </div>
+  <div class="cols c2" style="gap:0.3in">
     <ul class="dots sm">
-      <li>Voice dose calls with <b>repeat-back confirmation</b>, a check-back 10 minutes after “abhi leti hoon”, and at most two callbacks per dose.</li>
-      <li><b>Distress listening</b> with Comfort, Watch and Emergency levels. Emergency lines are fixed scripts.</li>
-      <li><b>Family dashboard</b>: today card, doses, stock, alerts, approvals, questions to answer, decision log, and a daily summary shared through a WhatsApp link.</li>
-      <li>Four-step <b>registration</b> that ends with a short voice check with the elder.</li>
-      <li><b>Learns her routine</b> and her own names for medicines. The family approves health changes.</li>
-      <li>Optional <b>photo reading</b>, only when a family member presses the button.</li>
+      <li>Whatever the AI chose, code makes sure an <b>extra dose alerts the family</b> and a <b>health question goes to the family</b>.</li>
+      <li>A dose counts as taken only after she confirms the <b>repeat-back</b>. Saathi never changes a dose.</li>
+      <li>If the AI is slow, invalid or blocked, she hears a <b>scripted line</b>. With no AI key, rules run the whole flow.</li>
     </ul>
-    <div class="card teal">
-      <div class="stat c"><div class="n">270+</div><div class="l">automated tests pass</div></div>
-      <div class="stat c"><div class="n" style="font-size:22pt">docker compose up</div><div class="l">one command, and the app is on port 3000</div></div>
-      <div class="stat c"><div class="n" style="font-size:22pt">No keys needed</div><div class="l">runs on rules and free browser speech in Chrome. Sarvam AI and the LLM are optional.</div></div>
-      <div class="stat c" style="margin-bottom:0"><div class="l"><b>Stack:</b> React and Vite, Node and Express, Vitest, Docker. Storage is the browser's localStorage.</div></div>
+    <div class="card teal s">
+      <h3>What we built on top of the APIs</h3>
+      <ul class="dots xs">
+        <li>Dose calls with repeat-back and check-backs.</li>
+        <li>A risk level and a decision log entry for every reply.</li>
+        <li>A memory that learns her routine and her names for medicines.</li>
+        <li>Phone calls through Plivo: see the next slide.</li>
+        <li>39 health scenes, each played against 6 stand-in models that misbehave on purpose. <b>1,220</b> automated tests in all.</li>
+      </ul>
     </div>
   </div>
-  <div class="band sm"><b>Check it yourself:</b> clone the repo, run docker compose up, open http://localhost:3000 in Chrome, load the sample elder (Amma, 72), and say “haan, le li” when Saathi rings.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>13</span></div>
+  <div class="band sm"><b>Limit:</b> the safety checks are pattern-based. They are not clinically validated, and this is not a medical device.</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>6</span></div>
 </section>
 
-<!-- 14. Honest limits -->
+<!-- 7. Voice end to end -->
 <section class="slide">
-  <div class="eyebrow">Honest limits</div>
-  <h2 class="tight">What this prototype does not do yet</h2>
+  <div class="eyebrow">Technical depth · 3 of 4</div>
+  <h2 class="tight">She finishes the task by talking. Phone calls are built, not yet proven.</h2>
+  <div class="cols c2" style="gap:0.3in">
+    <div class="card teal s">
+      <span class="pill">In the app, by voice alone</span>
+      <ul class="dots xs" style="margin-top:0.12in">
+        <li><b>Answers the reminder.</b> Saying “haan” (yes) picks up the ringing call.</li>
+        <li><b>Confirms the dose.</b> “Haan, le li” (yes, I took it), then “haan” to the repeat-back. Only then is it logged.</li>
+        <li><b>Postpones.</b> “Baad mein” (later). Saathi checks back, at most twice, then tells the family.</li>
+        <li><b>Asks which pill.</b> “BP wali kaunsi hai?” (which one is the BP pill?) Saathi describes it in her words.</li>
+        <li><b>Asks a health question.</b> “Kya main aam kha sakti hoon?” (can I eat mango?) goes to the family. Saathi does not answer it.</li>
+        <li><b>Reports distress,</b> with no wake word. “Chakkar aa raha hai” (I feel dizzy), “seene mein dard” (chest pain).</li>
+        <li>Hindi, Hinglish and English. One tap starts the microphone.</li>
+      </ul>
+    </div>
+    <div class="stack">
+      <div class="card saffron s">
+        <span class="pill s">Phone calls through Plivo</span>
+        <ul class="dots xs" style="margin-top:0.12in">
+          <li><b>Emergency.</b> Saathi rings the family, says what happened and answers their questions.</li>
+          <li><b>Registration.</b> Saathi rings the family and asks the set-up questions. They check and sign the draft.</li>
+          <li><b>Medicine time.</b> Saathi rings at set times and asks her to open the app. The call records no dose.</li>
+        </ul>
+      </div>
+      <div class="card s">
+        <span class="pill g">Speed, with the date measured</span>
+        <ul class="dots xs" style="margin-top:0.12in">
+          <li><b>13 Dec, live link:</b> six typed sentences took 2.0 to 4.7 s each. Plain dose answers now skip the AI. Not measured since.</li>
+          <li><b>30 Nov, one laptop:</b> speech to text 0.2 to 0.45 s, text to speech 0.4 to 0.8 s. Not a benchmark.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="band sm"><b>Call status, 13 Dec:</b> one medicine-time call (09:25) was placed and answered, by the server log. Nobody has confirmed hearing Saathi speak.</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>7</span></div>
+</section>
+
+<!-- 8. Risks -->
+<section class="slide">
+  <div class="eyebrow">Risks and challenges · 4 of 4</div>
+  <h2 class="tight">Each key risk, and the fallback that is in the code today</h2>
+  <table class="dense">
+    <colgroup><col style="width:1.75in"><col style="width:4.3in"><col></colgroup>
+    <thead><tr><th>Risk</th><th>What could go wrong</th><th>Fallback today</th></tr></thead>
+    <tbody>
+      <tr><td>API cost</td><td>Sarvam AI lists Rs 30 per 10,000 spoken characters and Rs 30 per hour of audio. Always-on listening sends every detected utterance to speech to text. The AI and phone calls cost extra.</td><td>Per-visitor rate limits and a daily cap on every paid route. Over a cap, the app uses scripted lines and the browser voice. With no keys it runs on rules, with no API cost.</td></tr>
+      <tr><td>Accuracy</td><td>Speech to text may mishear her. The AI may word something badly.</td><td>A dose is logged only after the repeat-back. The first emergency lines are fixed scripts. Health questions go to the family. A blocked AI reply becomes a scripted line.</td></tr>
+      <tr><td>Consent and privacy</td><td>Her voice and health details go to Sarvam AI and the AI provider. In an emergency call her details, with the address, are spoken to the family.</td><td>The family ticks a three-part declaration before Saathi starts. In chat, her address and phone numbers are removed from what the AI is sent.</td></tr>
+      <tr><td>Vendor outage</td><td>Sarvam AI, Azure OpenAI, Plivo or the free Render plan may fail or change.</td><td>Browser voice, Chrome speech or on-device Whisper, typing, scripted lines. If a call cannot be placed, the alert and her details still reach the family dashboard.</td></tr>
+      <tr><td>Lost records</td><td>Records live in her browser and are lost if its data is cleared.</td><td>An encrypted family copy on our server, opened with a family code. It is built, but not yet checked on the live database.</td></tr>
+    </tbody>
+  </table>
+  <div class="band sm"><b>Cost per elder per month: about Rs 170.</b> <span class="tag-a">Our estimate, 30 Nov:</span> list prices with gpt-4o-mini, not a measured bill. The live link now runs gpt-5.4, and phone calls are not counted. We have not estimated it again.</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>8</span></div>
+</section>
+
+<!-- 9. Unknowns -->
+<section class="slide">
+  <div class="eyebrow">Risks and challenges · 4 of 4</div>
+  <h2 class="tight">What we don't know yet</h2>
   <div class="cols c2">
-    <ul class="dots sm">
-      <li><b>Calls and WhatsApp messages are simulated.</b> Calls ring on screen, and a person has to press send.</li>
-      <li>Safety checks are <b>pattern-based</b>. They are not clinically validated.</li>
-      <li><b>Not a medical device.</b> It gives no medical advice.</li>
-      <li>Reminders only run <b>while the app is open</b>.</li>
-    </ul>
-    <ul class="dots sm">
-      <li>Data lives in <b>one browser</b> (localStorage). No accounts or sync yet.</li>
-      <li><b>Kannada is experimental</b> and has not been reviewed by a native speaker.</li>
-      <li>If Sarvam speech to text fails mid-session, the app does not switch to browser listening by itself yet.</li>
-      <li>Always-on listening sends every detected utterance to speech to text when a Sarvam key is set.</li>
-    </ul>
+    <div class="card">
+      <h3>About the market</h3>
+      <ul class="dots">
+        <li><b>We have not yet</b> interviewed elders or families, or tested Saathi with them.</li>
+        <li><b>We have not yet</b> measured how often our users miss doses.</li>
+        <li><b>We have not yet</b> compared Saathi with named competitors.</li>
+        <li>The 2 million families, the 1,000 target and the Rs 299 price are <b>assumptions</b>.</li>
+        <li>The cost per elder with gpt-5.4 and phone calls is <b>not estimated</b>.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>About the product</h3>
+      <ul class="dots">
+        <li>Nobody has confirmed hearing Saathi speak on a <b>phone call</b>.</li>
+        <li>In-app reminders run only <b>while the app is open</b>.</li>
+        <li>There is <b>no login</b>. Records in the browser are not encrypted.</li>
+        <li>WhatsApp messages are share links. <b>A person presses send.</b></li>
+        <li>The Kannada draft has <b>not been reviewed</b> by a native speaker.</li>
+      </ul>
+    </div>
   </div>
-  <div class="band sm"><b>Next:</b> real phone calls, reminders that run in the background, accounts with sync, on-device wake-word and distress spotting, clinical review of the safety rules, and native-speaker review for each language.</div>
-  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>14</span></div>
+  <div class="band sm"><b>Next:</b> hear one call from start to end, run the 30-family pilot, reminders with the app closed, a login, clinical review of the safety rules, native-speaker review of Kannada.</div>
+  <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>9</span></div>
 </section>
 
-<!-- 15. Closing -->
+<!-- 10. Closing -->
 <section class="slide closing">
   <div class="eyebrow" style="color:#F7C08A">Sehat Saathi</div>
   <h2>Every elder deserves a patient voice that reminds them, and a family that knows.</h2>
   <div class="links" style="margin-top:0.2in">
+    <p><b>Live link:</b> https://sehat-saathi-oxxr.onrender.com</p>
     <p><b>GitHub:</b> https://github.com/SIMRA99/sehat-saathi</p>
     <p><b>Run it:</b> clone the repo, run docker compose up, open http://localhost:3000 in Chrome.</p>
   </div>
-  <p style="margin-top:0.35in;font-size:17pt;color:#CFE5E1"><b style="color:#fff">Team Hack Like Houdini</b> · Simra Nazim · Divya Baragi · Nithin G</p>
-  <p class="sources"><b>Sources:</b> UNFPA and IIPS, India Ageing Report 2023 (149 million aged 60+ in 2022, 347 million by 2050). LASI Wave 1, 2017-18, IIPS and MoHFW (hypertension and diabetes among people aged 60+). Census of India 2011, language tables (Hindi mother tongue share). Sarvam AI and OpenAI published list prices, read on 30 Nov. Latency figures are our own measurements. Market steps marked as ours are assumptions.</p>
-  <div class="foot"><span>Scaler × Wispr · “India Runs on Voice”</span><span>15</span></div>
+  <p style="margin-top:0.3in;font-size:17pt;color:#CFE5E1"><b style="color:#fff">Team Hack Like Houdini</b> · Simra Nazim · Divya Baragi · Nithin G</p>
+  <p class="sources"><b>Sources:</b> UNFPA and IIPS, India Ageing Report 2023 (149 million aged 60+ in 2022, 347 million by 2050, more elders than children by 2046). LASI Wave 1, 2017-18, IIPS and MoHFW (hypertension and diabetes among people aged 60+). Census of India 2011, language tables (Hindi mother tongue share). Sarvam AI and OpenAI published list prices, read on 30 Nov 2026. Speed figures are our own measurements, on the dates shown. Market steps marked as ours are assumptions.</p>
+  <div class="foot"><span>Scaler × Wispr · “India Runs on Voice”</span><span>10</span></div>
 </section>
 
 <script>
