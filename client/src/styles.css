@@ -3340,3 +3340,60 @@ button.linkish { background: none; border: 0; padding: 0; color: var(--teal-dark
 }
 /* Which build this is, so a person can check on the phone that a deploy arrived (set in pwa/swRegister.ts). */
 .lp-fine::after { content: var(--build-stamp, ''); display: block; margin-top: var(--space-2); }
+
+/* ---------- Phones (360 to 600 px wide): fit, tap size, text size ---------- */
+@media (max-width: 600px) {
+  /* A long medicine name or link wraps instead of running off the screen. */
+  body { overflow-wrap: break-word; }
+
+  /* Her screen. The later 22px brand rule undid the phone size above, so at 360px the brand broke onto two lines. */
+  .agent-top .brand { font-size: var(--text-base); }
+  /* The demo button floats at the top right of her screen: alerts start below it, not under it. */
+  .agent-alerts > div:not(:empty) { padding-top: 40px; }
+  /* What she reads is never under 16px. */
+  .agent .photo-ask,
+  .agent .dose-photo figcaption,
+  .agent .call-card summary .muted,
+  .agent .er-card section p,
+  .agent .er-message p,
+  .agent .er-list,
+  .agent .er-doses { font-size: var(--text-sm); }
+
+  /* Anything that opens or acts on a tap is at least 44px tall. */
+  details.fold > summary,
+  .decision summary,
+  .setup > summary,
+  .er-card summary,
+  .call-card summary { min-height: var(--touch-min); }
+  .list details > summary { padding-block: 9px; cursor: pointer; }
+  button.linkish { min-height: var(--touch-min); }
+  .check { min-height: var(--touch-min); padding-block: var(--space-2); }
+
+  /* The family tabs wrap onto several rows here, and a pill-shaped background cuts across the corner tabs. */
+  .tabs { border-radius: var(--radius-lg); }
+  /* Centred with left: 50%, the toast had only half the screen to be wide in. */
+  .toast { width: max-content; border-radius: var(--radius-xl); }
+  /* Emergency numbers: two equal columns, and a long name wraps instead of running off the card. */
+  .dial { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dial a { white-space: normal; }
+  /* Sample call on the welcome page: the "voice call" tag keeps its shape; the line beside it wraps. */
+  .lp-live { flex: none; }
+  /* Photo rows in the family lists: a long note wraps beside the picture. */
+  .approval-body > div { min-width: 0; overflow-wrap: anywhere; }
+
+  /* No text under 12px. */
+  .stage-state { font-size: 0.75rem; }
+  .mem-photos figcaption .status,
+  .mem-day-dose span { font-size: 12px; }
+}
+
+@media (max-width: 480px) {
+  /* Welcome page: brand and language switch share one row at 360px. */
+  .lp-brand { font-size: 22px; }
+  /* Charts are drawn 560 and 660 units wide and scaled down to the phone, which left their labels 6 to 7px tall.
+     Sizes here are in drawing units: 23 and 29 come out at about 12px on a 360px phone. */
+  .chart svg { overflow: visible; }
+  .chart text { font-size: 23px; }
+  .chart.wide { padding: 6px 8px 0 16px; }
+  .chart.wide text { font-size: 29px; }
+}
