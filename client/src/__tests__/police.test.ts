@@ -15,7 +15,7 @@ import { seedProtected, seedTables } from '../store/seed';
 const flush = () => new Promise((r) => setTimeout(r, 5));
 const HELD = 'Saathi held back an AI reply';
 const AI_LINE = 'अम्मा, मैं आपके साथ हूँ।';
-const SAFE_LINE = 'मैं Rahul को खबर कर रही हूँ।';
+const SAFE_LINE = 'मैं ऐप पर Rahul के लिए संदेश छोड़ रही हूँ।';
 /** A complaint the reflex path does not know, so it reaches the AI. */
 const RISKY = 'saathi, haath pe khujli ho rahi hai';
 

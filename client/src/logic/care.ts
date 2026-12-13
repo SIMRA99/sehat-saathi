@@ -1,7 +1,7 @@
 import { hasFamilyMentioned } from './agent';
 import { assessOk, assessRecovery, detectDistress, type Distress } from './distress';
 import { buildEmergencyReport } from './emergencyReport';
-import { callingFamily, CHECKBACK_MIN, familyScript, guardianScript, REASSURANCE_RUNG, REASSURANCE_SENT, REASSURE_MS, safeNow, sendingDetails, symptomLabel, WATCH_ACK_MIN } from './escalation';
+import { alertingOnApp, CHECKBACK_MIN, familyScript, guardianCardShown, guardianScript, messageOnApp, REASSURANCE_ALERTED, REASSURANCE_RUNG, REASSURE_MS, safeNow, symptomLabel, tryingToPhone, WATCH_ACK_MIN } from './escalation';
 import { checkSuggestion, guard } from './guardrails';
 import { normalize, parseNumber, toDevanagari } from './normalize';
 import { newId, type Records } from './records';
@@ -28,7 +28,8 @@ export interface CareHost {
   say(text: string, opts?: SayOptions): void;
   sayAi?(spec: PhrasePrompt): void;
   setDistressContext(): void;
-  /** Ring the family for real. False when no calling service is set up. */
+  /** Ask the server to phone the family. True when a request for the family was sent; the outcome comes later
+   * (the engine sets `familyRung`). False when no phone service is set up or the family is not to be phoned. */
   ringFamily?(): boolean;
 }
 
@@ -128,7 +129,7 @@ export class Care {
     this.watch(this.symptom, heard, `This is complaint number ${recent} in the last ${REPEAT_WINDOW_MIN / 60} hours.`);
   }
 
-  /** Low sugar she reports herself: say what to do at once (no AI wait), tell the family, check back. */
+  /** Low sugar she reports herself: say what to do at once (no AI wait), leave a message for the family on the app, check back. */
   private lowSugar(heard: string): void {
     const { p } = this.host;
     const step = p.comfortPlan.find((e) => e.lowSugarStep)?.lowSugarStep;
@@ -143,7 +144,7 @@ export class Care {
     this.rec.finishTasks((t) => t.kind === 'checkback');
     this.rec.task({ kind: 'checkback', due: this.rec.now() + CHECKBACK_MIN * MINUTE, symptom: 'low sugar' });
     this.watch('low sugar', heard, 'Possible low sugar.', false);
-    const notify = this.kn ? `ನಾನು ${this.family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am letting ${this.family} know.` : `मैं ${this.family} को खबर कर रही हूँ।`;
+    const notify = messageOnApp(this.family, this.lang);
     this.host.say([safeNow('low sugar', this.lang), allowed, notify].filter(Boolean).join(' '), { priority: true });
   }
 
@@ -179,7 +180,7 @@ export class Care {
     this.rec.episode('comfort_step', safe.join(' '));
     // The family hears about every complaint, not only the repeated ones.
     this.rec.alert('info', `${p.elder.name} reports ${symptomLabel(symptom)}`, `She said: "${heard}". Saathi suggested only the approved comfort steps and will check back.`);
-    const told = this.kn ? `ನಾನು ${this.family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am letting ${this.family} know.` : `मैं ${this.family} को खबर कर रही हूँ।`;
+    const told = messageOnApp(this.family, this.lang);
     const askSugar = Boolean(entry?.lowSugarStep && p.elder.hasGlucometer);
     const dontWorry = this.kn ? `ಭಯಪಡಬೇಡಿ, ${this.elderSpoken}.` : this.en ? `Don't worry, ${this.elderSpoken}.` : `घबराइए मत, ${this.elderSpoken}।`;
     const sugarQ = this.kn ? 'ಶುಗರ್ ಎಷ್ಟು ಬಂದಿದೆ?' : this.en ? 'What is your sugar reading?' : 'शुगर कितनी आई?';
@@ -238,7 +239,7 @@ export class Care {
       heard, route: 'reflex', intent: 'LOW_SUGAR', guardrails: result.checks, contacted: [this.family],
       chosen: result.allowed ? `Suggest: ${entry.lowSugarStep}` : 'Suggest nothing, alert the family',
     });
-    const notifyLine = this.kn ? `ನಾನು ${this.family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am letting ${this.family} know.` : `मैं ${this.family} को खबर कर रही हूँ।`;
+    const notifyLine = messageOnApp(this.family, this.lang);
     if (result.allowed) this.rec.episode('comfort_step', entry.lowSugarStep);
     const lowStep = result.allowed ? entry.lowSugarStep : undefined;
     const fallback = lowStep ? `${lowStep} ${notifyLine}` : notifyLine;
@@ -366,10 +367,10 @@ export class Care {
     this.rec.task({ kind: 'watch_ack', due: this.rec.now() + WATCH_ACK_MIN * MINUTE, alertId: alert.id, symptom });
     this.rec.decision({
       heard, route: 'reflex', intent: 'WATCH', guardrails: guard('alert_family', []).checks, contacted: [this.family],
-      options: ['Alert family', 'Call guardian'], chosen: `Alert the family; call the guardian if not acknowledged in ${WATCH_ACK_MIN} minutes`,
+      options: ['Alert family', 'Show guardian call card'], chosen: `Alert the family on the app; show a call card for the guardian if not acknowledged in ${WATCH_ACK_MIN} minutes`,
     });
     if (!speak) return;
-    const fallback = this.kn ? `ನಾನು ${this.family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am letting ${this.family} know.` : `मैं ${this.family} को खबर कर रही हूँ।`;
+    const fallback = messageOnApp(this.family, this.lang);
     this.speak({
       action: 'care_watch',
       facts: { elderName: this.elder, familyName: this.family, symptom },
@@ -379,15 +380,15 @@ export class Care {
     });
   }
 
-  /** The family did not acknowledge a watch alert in time. */
+  /** The family did not acknowledge a watch alert in time: a call card for the nearby person is put on screen; no call is made. */
   watchTimeout(alertId: string, symptom: string): void {
     const alert = this.rec.db.get('alert').find((a) => a.id === alertId);
     if (!alert || alert.acknowledged || this.level !== 'watch') return;
     const { p } = this.host;
     this.addCard(p.contacts.guardian.name, p.contacts.guardian.relation, p.contacts.guardian.phone, guardianScript(p, [symptom], false));
-    this.rec.alert('urgent', 'Guardian called', `No acknowledgement, so Saathi called ${p.contacts.guardian.name}.`);
-    this.rec.decision({ heard: '(no acknowledgement)', route: 'reflex', intent: 'WATCH_TIMEOUT', chosen: 'Call the local guardian', contacted: [p.contacts.guardian.name] });
-    this.host.say(guardianScript(p, [symptom], false), { lang: 'en-IN' });
+    this.rec.alert('urgent', `Please call ${p.contacts.guardian.name}`, `No acknowledgement in ${WATCH_ACK_MIN} minutes. Saathi has not phoned anyone: it put a call card for ${p.contacts.guardian.name} on screen. Please call them, or ${p.elder.name}, yourself.`);
+    this.rec.decision({ heard: '(no acknowledgement)', route: 'reflex', intent: 'WATCH_TIMEOUT', chosen: 'Show a call card for the local guardian (no phone call is placed)', contacted: [] });
+    this.host.say(guardianCardShown(this.elderSpoken, this.family, p.contacts.guardian.name, this.lang));
   }
 
   /** Severe: no remedies. Family, guardian, emergency number, then stay with her. Never blocked. */
@@ -409,34 +410,29 @@ export class Care {
     this.rec.alert('emergency', `EMERGENCY: ${symptoms.map(symptomLabel).join(', ')}`, script);
     this.rec.decision({
       heard, route, intent: 'EMERGENCY', guardrails: guard('emergency', []).checks, options: ['Escalate to emergency'],
-      chosen: 'No remedies. Alert family and guardian, call the emergency number', contacted: [family.name, guardian.name, emergency.phone],
+      chosen: 'No remedies. Alert on the family page, call cards on screen, phone the family if a phone service is set up', contacted: [family.name],
     });
     // The dispatcher script (address, phone numbers) stays on the call cards; she only hears calm words.
-    // Only what really happens is said. When Saathi's own call goes out, she is asked to do nothing:
-    // Saathi rings the family, then stays and listens.
-    this.familyRung = this.host.ringFamily?.() ?? false;
-    if (this.familyRung) {
-      const helpline = !!p.settings.callEmergencyServices;
-      for (const line of callingFamily(symptoms[0], this.elder, family.name, helpline, this.lang)) this.host.say(line, { priority: true, slow: true });
-      this.host.say(safeNow(symptoms[0], this.lang), { priority: true });
-      this.host.say(this.kn ? `ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ಕೇಳುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am right here, listening.` : `मैं यहीं हूँ, आपकी बात सुन रही हूँ।`, { priority: true });
-    } else {
-      // No phone line to ring (calling not set up): Saathi still sends her details itself (the family's
-      // dashboard alert and the call cards with the script) and she is not asked to phone anyone.
-      const helpline = !!p.settings.callEmergencyServices;
-      for (const line of sendingDetails(symptoms[0], this.elder, family.name, helpline, this.lang)) this.host.say(line, { priority: true, slow: true });
-      this.host.say(safeNow(symptoms[0], this.lang), { priority: true });
-      this.host.say(this.kn ? `ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ಕೇಳುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am right here, listening.` : `मैं यहीं हूँ, आपकी बात सुन रही हूँ।`, { priority: true });
-    }
+    // Only what has really happened is said. The request to phone goes out at once, but nothing is known
+    // yet, so she hears "trying"; the engine says "phoning" once the phone service accepts the call.
+    this.familyRung = false;
+    const requested = this.host.ringFamily?.() ?? false;
+    const helpline = !!p.settings.callEmergencyServices;
+    const first = requested
+      ? tryingToPhone(symptoms[0], this.elder, family.name, helpline, this.lang)
+      : alertingOnApp(symptoms[0], this.elder, family.name, this.lang);
+    for (const line of first) this.host.say(line, { priority: true, slow: true });
+    this.host.say(safeNow(symptoms[0], this.lang), { priority: true });
+    this.host.say(this.kn ? `ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ಕೇಳುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am right here, listening.` : `मैं यहीं हूँ, आपकी बात सुन रही हूँ।`, { priority: true });
     this.lastReassured = this.realNow();
   }
 
-  /** True once Saathi's own call to the family has gone out; set back to false if it did not go through. */
+  /** True only after the phone service accepted Saathi's call to the family (set by the engine). Not known: whether it was answered. */
   familyRung = false;
 
   private reassuranceLine(): string {
     const family = this.host.p.contacts.family.name;
-    return this.familyRung ? REASSURANCE_RUNG(this.elder, family, this.lang) : REASSURANCE_SENT(this.elder, family, this.lang);
+    return this.familyRung ? REASSURANCE_RUNG(this.elder, family, this.lang) : REASSURANCE_ALERTED(this.elder, family, this.lang);
   }
 
   reassure(force = false): void {

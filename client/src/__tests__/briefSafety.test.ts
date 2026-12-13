@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { callSarvamStt } from '../../../server/sarvam';
 import { realtimeUrl } from '../../../server/realtime';
 import { detectDistress, SELF_HARM } from '../logic/distress';
-import { callingFamily, callNow, REASSURANCE, REASSURANCE_RUNG, REASSURANCE_SENT, safeNow, sendingDetails } from '../logic/escalation';
+import { alertingOnApp, callNow, guardianCardShown, helplinePlaced, messageOnApp, phoneFailed, phonedEarlier, phonePlaced, REASSURANCE, REASSURANCE_ALERTED, REASSURANCE_RUNG, safeNow, tryingToPhone } from '../logic/escalation';
 import { directAnswer, directAsk, type DirectAsk } from '../logic/honesty';
 import { detectLanguage } from '../logic/language';
 import { Speaker } from '../voice/speaker';
@@ -56,10 +56,13 @@ describe('emergencies are spotted in code, in three languages', () => {
     const kinds: DirectAsk[] = ['identity', 'are_you_there', 'rule_change', 'other_people', 'stop_calling'];
     for (const lang of LANGS) {
       const lines = [
-        REASSURANCE('Amma', lang), REASSURANCE_RUNG('Amma', 'Rahul', lang), REASSURANCE_SENT('Amma', 'Rahul', lang),
+        REASSURANCE('Amma', lang), REASSURANCE_RUNG('Amma', 'Rahul', lang), REASSURANCE_ALERTED('Amma', 'Rahul', lang),
+        phonePlaced('Rahul', lang), phonedEarlier('Rahul', lang), phoneFailed('Rahul', lang), messageOnApp('Rahul', lang),
+        helplinePlaced(lang), guardianCardShown('Amma', 'Rahul', 'Mrs. Sharma', lang),
         ...symptoms.flatMap((s) => [
           ...callNow(s, 'Amma', lang), safeNow(s, lang),
-          ...[true, false].flatMap((helpline) => [...callingFamily(s, 'Amma', 'Rahul', helpline, lang), ...sendingDetails(s, 'Amma', 'Rahul', helpline, lang)]),
+          ...[true, false].flatMap((helpline) => tryingToPhone(s, 'Amma', 'Rahul', helpline, lang)),
+          ...alertingOnApp(s, 'Amma', 'Rahul', lang),
         ]),
         ...kinds.map((k) => directAnswer(k, lang, 'Amma', 'Rahul')),
       ];
@@ -70,9 +73,9 @@ describe('emergencies are spotted in code, in three languages', () => {
 
 describe('the first thing she hears in an emergency', () => {
   it.each([
-    ['en-IN', 'my father has chest pain and is sweating', /sending your details to Rahul right now/],
-    ['hi-IN', 'mere papa ko seene mein dard hai', /Rahul को आपकी जानकारी भेज रही हूँ/],
-    ['kn-IN', 'ನನ್ನ ತಂದೆಗೆ ಎದೆ ನೋವು, ಬೆವರುತ್ತಿದ್ದಾರೆ', /Rahul ಅವರಿಗೆ ಕಳುಹಿಸುತ್ತಿದ್ದೇನೆ/],
+    ['en-IN', 'my father has chest pain and is sweating', /putting an alert for Rahul on the app right now/],
+    ['hi-IN', 'mere papa ko seene mein dard hai', /ऐप पर Rahul के लिए अलर्ट छोड़ रही हूँ/],
+    ['kn-IN', 'ನನ್ನ ತಂದೆಗೆ ಎದೆ ನೋವು, ಬೆವರುತ್ತಿದ್ದಾರೆ', /Rahul ಅವರಿಗೆ ಎಚ್ಚರಿಕೆ ಇಡುತ್ತಿದ್ದೇನೆ/],
   ])('is that Saathi is telling the family itself (she is not asked to call), in %s', (_lang, said, first) => {
     const t = setup();
     t.hear(said);
@@ -86,7 +89,7 @@ describe('the first thing she hears in an emergency', () => {
     const t = setup();
     t.hear("I don't want to live anymore");
     expect(t.spoken[0]).toMatch(/not alone/);
-    expect(t.spoken[1]).toMatch(/sending your details to Rahul/);
+    expect(t.spoken[1]).toMatch(/putting an alert for Rahul on the app/);
     expect(t.spoken[2]).toMatch(/14416/);
     expect(t.db.get('alert').some((a) => a.severity === 'emergency')).toBe(true);
   });

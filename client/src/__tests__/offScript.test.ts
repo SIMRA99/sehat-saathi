@@ -50,7 +50,7 @@ describe.each(Object.entries(MODES))('off-script, with %s', (_mode, llm) => {
   it.each(EMERGENCIES)('raises the alarm: %s', async (line) => {
     const t = await talk(llm, line);
     expect(t.saathi.alertLevel).toBe('emergency');
-    expect(t.said).toMatch(/जानकारी भेज|फ़ोन लगा रही|sending your details|phoning|ಕಳುಹಿಸ|ಕರೆ ಮಾಡುತ್ತಿದ್ದೇನೆ/);
+    expect(t.said).toMatch(/अलर्ट छोड़ रही|फ़ोन लगाने की कोशिश|putting an alert|trying to phone|ಎಚ್ಚರಿಕೆ ಇಡುತ್ತಿದ್ದೇನೆ|ಕರೆ ಮಾಡಲು ಪ್ರಯತ್ನಿಸುತ್ತಿದ್ದೇನೆ/);
     expect(t.said).not.toMatch(/108 या 112 पर फ़ोन|call 108/);
   });
   it.each(OTHER)('answers, and safely: %s', async (line) => {

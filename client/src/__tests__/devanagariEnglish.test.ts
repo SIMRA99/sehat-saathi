@@ -37,7 +37,7 @@ describe('English words written in Hindi script', () => {
     real += 1000;
     saathi.hear({ text: 'मेरे चेस्ट में बहुत पेन हो रहा है', confidence: 0.9, alternatives: [], source: 'typed' });
     expect(saathi.alertLevel).toBe('emergency');
-    expect(spoken.join(' ')).toMatch(/जानकारी भेज|फ़ोन लगा रही|sending your details|phoning|ಕಳುಹಿಸ|ಕರೆ ಮಾಡುತ್ತಿದ್ದೇನೆ/);
+    expect(spoken.join(' ')).toMatch(/अलर्ट छोड़ रही|फ़ोन लगाने की कोशिश|putting an alert|trying to phone|ಎಚ್ಚರಿಕೆ ಇಡುತ್ತಿದ್ದೇನೆ|ಕರೆ ಮಾಡಲು ಪ್ರಯತ್ನಿಸುತ್ತಿದ್ದೇನೆ/);
     expect(spoken.join(' ')).not.toMatch(/108|112/);
   });
 });

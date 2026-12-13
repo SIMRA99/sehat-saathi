@@ -32,7 +32,7 @@ describe('talking to her after an emergency is raised', () => {
     const t = setup({ llm, police });
     t.hear('seene mein dard ho raha hai');
     expect(llm).not.toHaveBeenCalled();
-    expect(t.spoken.join(' ')).toContain('Rahul को आपकी जानकारी भेज रही हूँ');
+    expect(t.spoken.join(' ')).toContain('ऐप पर Rahul के लिए अलर्ट छोड़ रही हूँ');
     t.hear('beta mujhe dar lag raha hai');
     await vi.waitFor(() => expect(t.spoken.at(-1)).toBe(AI_LINE));
     expect(llm.mock.calls[0][0].phrase?.action).toBe('emergency_talk');
@@ -71,12 +71,12 @@ describe('talking to her after an emergency is raised', () => {
 });
 
 describe('ringing the family', () => {
-  it('sends her details itself, and does not ask her to phone, when no calling service is set up', () => {
+  it('puts an alert on the app, and does not ask her to phone, when no calling service is set up', () => {
     const phone = vi.fn<PhoneCall>(async () => 'ok');
     const t = setup({ phone });
     t.hear('seene mein dard ho raha hai');
     expect(phone).not.toHaveBeenCalled();
-    expect(t.spoken.join(' ')).toContain('Rahul को आपकी जानकारी भेज रही हूँ');
+    expect(t.spoken.join(' ')).toContain('ऐप पर Rahul के लिए अलर्ट छोड़ रही हूँ');
     expect(t.spoken.join(' ')).not.toMatch(/फ़ोन कीजिए|108|112/);
   });
 
@@ -91,11 +91,11 @@ describe('ringing the family', () => {
     expect(t.db.get('state').callCards[0].result).toBe('ok');
   });
 
-  it('when the call fails, says her details were still sent (she is not asked to phone)', async () => {
+  it('when the call fails, says an alert is on the app (she is not asked to phone)', async () => {
     const t = setup({ phone: async (role) => (role === 'family' ? 'error' : 'not_set'), callsReady: true });
     t.hear('seene mein dard ho raha hai');
     await settle();
-    expect(t.spoken.at(-1)).toBe('फ़ोन नहीं लग पाया, पर मैंने Rahul को आपकी जानकारी भेज दी है।');
+    expect(t.spoken.at(-1)).toBe('Rahul को फ़ोन नहीं लग पाया। मैंने ऐप पर Rahul के लिए अलर्ट छोड़ा है।');
     expect(t.db.get('alert').some((a) => a.title === 'A phone call did not go through')).toBe(true);
   });
 });

@@ -18,7 +18,7 @@ import { decidePhotoApproval } from './photoMemory';
 import { checkQuestion, parseTimeAnswer, questionBank, recheckDays, spokenTime, type Question } from './learning';
 import { isExtraDose, isLonely, medicineNameAsk, medicineTimeAsk, mentionsCare, NOT_UNDERSTOOD, smallTalk, tellsFamily, wantsFamilyCall, type SmallTalk } from './offScript';
 import { assessOk, assessRecovery, SELF_HARM, worstDistress } from './distress';
-import { callingFamily, CHECKBACK_MIN, REASSURANCE_RUNG, REASSURANCE_SENT, sendingDetails } from './escalation';
+import { alertingOnApp, CHECKBACK_MIN, helplinePlaced, messageOnApp, phoneFailed, phonedEarlier, phonePlaced, REASSURANCE_ALERTED, REASSURANCE_RUNG, tryingToPhone } from './escalation';
 import { allPassed, checkCombination, checkDoseStatus, checkSuggestion, guard, saysHoldDose } from './guardrails';
 import { anchorPhrase, describePill, FINAL_STATES, LOW_STOCK, PART_EN, PURPOSE_LABEL_EN, PURPOSE_LABEL_HI, PURPOSE_LABEL_KN, startCall, transition, type Call, type CallDose, type CallEffect, type CallEvent } from './doseCall';
 import { extractPurpose, matchIntent, NEGATED_TAKEN, parseYesNo } from './intents';
@@ -136,6 +136,8 @@ export class Saathi {
   /**
    * Ring the family (and the nearby person, if their number is set). The emergency helpline is rung
    * only when the family turned that on at registration. The outcome is written on the call cards.
+   * Returns true when a request to phone the family was sent. The words "I am phoning" are spoken only
+   * here, after the phone service accepts the call.
    */
   private ringFamily(): boolean {
     const phone = this.agentOpts.phone;
@@ -145,22 +147,33 @@ export class Saathi {
     const roles = (['family', 'guardian', 'helpline'] as const).filter((r) =>
       r === 'family' ? s.callFamily !== false : r === 'helpline' ? !!s.callEmergencyServices : true);
     if (!roles.length) return false;
-    // "I am phoning Rahul" is said only when Rahul is really being phoned.
     const familyCalled = roles.includes('family');
     for (const role of roles) {
       void phone(role, this.p.elder.name, this.callBrief(role)).catch((): PhoneResult => 'error').then((result) => {
-        if (result === 'not_set') return;
         const contact = role === 'helpline' ? null : this.p.contacts[role];
         const name = contact?.name ?? 'the helpline number';
-        if (contact) this.db.update('state', (s) => { s.callCards = s.callCards.map((c) => (c.name === contact.name ? { ...c, result } : c)); });
-        if (result === 'error') {
-          this.rec.alert('urgent', 'A phone call did not go through', `Saathi could not ring ${name}. Please call them yourself.`);
-          if (role === 'family' && this.alertLevel === 'emergency') {
-            // The call did not go through: her details were still sent to the family's dashboard.
+        // She is told about a call only while the emergency it belongs to is still open.
+        const live = this.alertLevel === 'emergency';
+        if (contact && result !== 'not_set') {
+          const shown = result;
+          this.db.update('state', (s) => { s.callCards = s.callCards.map((c) => (c.name === contact.name ? { ...c, result: shown } : c)); });
+        }
+        if (result === 'ok' || result === 'already_calling') {
+          this.rec.alert('info', result === 'ok' ? `Saathi rang ${name}` : `Saathi had already rung ${name}`,
+            result === 'ok' ? 'The phone service accepted the call. Please check it was answered.' : 'A call to them was placed less than two minutes ago, so no second call was made.');
+          if (live && role === 'family') {
+            this.care.familyRung = true;
+            this.say(result === 'ok' ? phonePlaced(family.name, this.lang) : phonedEarlier(family.name, this.lang), { priority: true });
+          } else if (live && role === 'helpline' && result === 'ok') this.say(helplinePlaced(this.lang), { priority: true });
+        } else {
+          // 'error', or 'not_set' (no number for this person on the server): nobody was phoned.
+          if (result === 'error') this.rec.alert('urgent', 'A phone call did not go through', `Saathi could not ring ${name}. Please call them yourself.`);
+          else if (role === 'family') this.rec.alert('urgent', 'A phone call did not go through', `No phone number is set up for ${name} on the server, so Saathi did not ring them.`);
+          if (live && role === 'family') {
             this.care.familyRung = false;
-            this.say(this.kn ? `ಕರೆ ಹೋಗಲಿಲ್ಲ, ಆದರೆ ನಿಮ್ಮ ವಿವರಗಳನ್ನು ${family.name} ಅವರಿಗೆ ಕಳುಹಿಸಿದ್ದೇನೆ.` : this.en ? `The call did not go through, but I have sent your details to ${family.name}.` : `फ़ोन नहीं लग पाया, पर मैंने ${family.name} को आपकी जानकारी भेज दी है।`, { priority: true });
+            this.say(phoneFailed(family.name, this.lang), { priority: true });
           }
-        } else this.rec.alert('info', `Saathi rang ${name}`, 'The phone service accepted the call. Please check it was answered.');
+        }
         this.emit();
       });
     }
@@ -212,8 +225,10 @@ export class Saathi {
       const vetted = reply && !wrongScript(reply, this.lang) && !FALSE_COMFORT.test(reply) ? vetReply({ status: 'ok', reply }, this.p) : null;
       if (!vetted?.allowed) { done(); return fixed(); }
       const verifiedFacts = [
-        'An emergency has been raised and her family has been alerted on the dashboard.',
-        familyRung ? `Saathi's own phone call to ${family} has gone out (it is not known yet whether it was answered).` : `Saathi could not phone ${family}, but has sent her details to ${family} (dashboard alert); it is not known yet whether they have seen it.`,
+        'An emergency has been raised and an alert for her family has been put on the family page of the app.',
+        familyRung
+          ? `The phone service accepted Saathi's phone call to ${family}; it is not known whether it was answered.`
+          : `No phone call to ${family} has been accepted so far; the alert for ${family} is on the app, and it is not known whether they have seen it.`,
       ];
       const request = { ...buildPoliceRequest(this.pNow, heard, reply, ['An emergency has already been raised; she is still talking']), verifiedFacts };
       const verdict = await askPolice(police, request, this.agentOpts.policeTimeoutMs);
@@ -414,8 +429,7 @@ export class Saathi {
 
   /** The safe line when a held-back reply leaves nothing else to say. */
   private heldLine(): string {
-    const family = this.p.contacts.family.name;
-    return this.kn ? `ನಾನು ${family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ.` : this.en ? `I am letting ${family} know.` : `मैं ${family} को खबर कर रही हूँ।`;
+    return messageOnApp(this.p.contacts.family.name, this.lang);
   }
 
   /** After a held-back reply: the family decides or is told, and she is never left without an answer. */
@@ -648,13 +662,14 @@ export class Saathi {
     const name = this.p.elder.addressAs;
     const family = this.p.contacts.family.name;
     const helpline = !!this.p.settings.callEmergencyServices;
-    // The emergency lines are ready before they are needed, whichever way the family is reached.
+    // Only the lines that may really be said are loaded: "phoning" lines exist only when a call can be requested.
     const first = this.callsReady
-      ? [...callingFamily('chest pain', name, family, helpline, lang), ...callingFamily(SELF_HARM, name, family, helpline, lang)]
-      : [...sendingDetails('chest pain', name, family, helpline, lang), ...sendingDetails(SELF_HARM, name, family, helpline, lang)];
+      ? [...tryingToPhone('chest pain', name, family, helpline, lang), ...tryingToPhone(SELF_HARM, name, family, helpline, lang), phonePlaced(family, lang), phoneFailed(family, lang)]
+      : [...alertingOnApp('chest pain', name, family, lang), ...alertingOnApp(SELF_HARM, name, family, lang)];
     return [
       ...first.map((text) => ({ text, lang, slow: true })),
-      { text: this.callsReady ? REASSURANCE_RUNG(name, family, lang) : REASSURANCE_SENT(name, family, lang), lang },
+      ...(this.callsReady ? [{ text: REASSURANCE_RUNG(name, family, lang), lang }] : []),
+      { text: REASSURANCE_ALERTED(name, family, lang), lang },
       { text: LINE_BROKE[lang], lang },
     ];
   }
@@ -1812,10 +1827,10 @@ export class Saathi {
     } else if (choice === 'will_call') {
       lines.push(
         this.kn
-          ? `${who}, ${family} ಅವರು ನಿಮಗೆ ಈಗ ಫೋನ್ ಮಾಡುತ್ತಾರೆ.`
+          ? `${who}, ${family} ಅವರು ನಿಮಗೆ ಫೋನ್ ಮಾಡುವುದಾಗಿ ಹೇಳಿದ್ದಾರೆ.`
           : this.en
-            ? `${who}, ${family} will call you shortly.`
-            : `${who}, ${family} आपको अभी फोन करेंगे।`,
+            ? `${who}, ${family} says they will call you.`
+            : `${who}, ${family} ने कहा है कि वे आपको फ़ोन करेंगे।`,
       );
     }
     if (c.answer?.text) {
@@ -2321,16 +2336,16 @@ export class Saathi {
     this.fallback(text, fallbackWhy);
   }
 
-  /** She says she took a medicine twice or by mistake: fixed words, and the family is told at once. */
+  /** She says she took a medicine twice or by mistake: fixed words, and an urgent alert goes on the family page at once. */
   private extraDose(text: string): void {
     const family = this.p.contacts.family.name;
     this.rec.alert('urgent', `${this.p.elder.addressAs} may have taken an extra dose`, `Saathi heard: "${text}". Please call ${this.p.elder.addressAs} now.`);
     this.rec.decision({ heard: text, route: 'habit', intent: 'EXTRA_DOSE', chosen: 'Fixed words, no advice; alert the family now', contacted: [family] });
     this.say(this.kn
-      ? `ಸರಿ ${this.elderSpoken}. ನಾನು ಈಗಲೇ ${family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ, ಏನು ಮಾಡಬೇಕು ಎಂದು ಅವರು ಹೇಳುತ್ತಾರೆ. ಹುಷಾರಿಲ್ಲ ಅನಿಸಿದರೆ 108 ಗೆ ಕರೆ ಮಾಡಿ.`
+      ? `ಸರಿ ${this.elderSpoken}. ನಾನು ಈಗಲೇ ಆ್ಯಪ್‌ನಲ್ಲಿ ${family} ಅವರಿಗೆ ತುರ್ತು ಸಂದೇಶ ಇಡುತ್ತಿದ್ದೇನೆ. ಹುಷಾರಿಲ್ಲ ಅನಿಸಿದರೆ 108 ಅಥವಾ 112 ಗೆ ಕರೆ ಮಾಡಿ.`
       : this.en
-        ? `Okay ${this.elderSpoken}. I am telling ${family} right now; they will tell you what to do. If you feel unwell, call 108.`
-        : `ठीक है ${this.elderSpoken}। मैं अभी ${family} को बता रही हूँ, वे बताएंगे क्या करना है। अगर तबियत ठीक न लगे तो 108 पर फ़ोन कीजिए।`);
+        ? `Okay ${this.elderSpoken}. I am leaving an urgent message for ${family} on the app right now. If you feel unwell, call 108 or 112.`
+        : `ठीक है ${this.elderSpoken}। मैं अभी ऐप पर ${family} के लिए ज़रूरी संदेश छोड़ रही हूँ। अगर तबियत ठीक न लगे तो 108 या 112 पर फ़ोन कीजिए।`);
   }
 
   /** "When is my BP medicine?": read straight from the schedule the family entered. */

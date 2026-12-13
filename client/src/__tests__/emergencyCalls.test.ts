@@ -1,7 +1,8 @@
 /**
- * In an emergency Saathi rings the family itself and never asks her to phone anyone. Emergency
- * services (the helpline number set on the server) are rung only if the family turned that on at
- * registration. If no call can be placed, Saathi sends her details to the family instead.
+ * In an emergency Saathi asks the server to phone the family and never asks her to phone anyone. She hears
+ * "trying" first and "phoning" only after the phone service accepted the call. Emergency services (the
+ * helpline number set on the server) are phoned only if the family turned that on at registration. If no
+ * call can be placed, Saathi puts an alert on the app instead.
  */
 import { describe, expect, it } from 'vitest';
 import type { LlmCall } from '../logic/deliberate';
@@ -29,15 +30,18 @@ function setup(opts: { phone?: PhoneResult | null; helpline?: boolean; llm?: Llm
 }
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
-describe('emergency: Saathi rings the family, she is not asked to call', () => {
-  it('chest pain: rings Rahul, says so, and never tells her to phone anyone', async () => {
+describe('emergency: Saathi asks to phone the family, she is not asked to call', () => {
+  it('chest pain: tries to phone Rahul, says "phoning" only after, and never tells her to phone anyone', async () => {
     const t = setup();
     t.saathi.hear({ text: 'Seene mein bahut dard ho raha hai', confidence: 0.9, alternatives: [], source: 'voice' });
     await settle();
     expect(t.saathi.alertLevel).toBe('emergency');
     expect(t.rung).toEqual(['family', 'guardian']);
     const said = t.spoken.join(' ');
-    expect(said).toContain('Rahul को फ़ोन लगा रही हूँ');
+    const trying = t.spoken.findIndex((s) => s.includes('Rahul को फ़ोन लगाने की कोशिश कर रही हूँ'));
+    const placed = t.spoken.findIndex((s) => s.includes('मैं Rahul को फ़ोन लगा रही हूँ।'));
+    expect(trying).toBeGreaterThanOrEqual(0);
+    expect(placed).toBeGreaterThan(trying);
     expect(said).toContain('सुन रही हूँ');
     expect(said).not.toMatch(ASKS_HER_TO_CALL);
   });
@@ -74,41 +78,42 @@ describe('emergency: Saathi rings the family, she is not asked to call', () => {
     await settle();
     const said = t.spoken.join(' ');
     expect(said).toContain('अकेले नहीं');
-    expect(said).toContain('Rahul को फ़ोन लगा रही हूँ');
+    expect(said).toContain('Rahul को फ़ोन लगाने की कोशिश कर रही हूँ');
     expect(said).toContain('14416');
     expect(said).not.toContain('112');
   });
 });
 
-describe('emergency: when no call can be placed, Saathi sends her details itself', () => {
-  it('calling not set up: details go to Rahul (alert and call cards); she is not asked to call', async () => {
+describe('emergency: when no call can be placed, Saathi puts an alert on the app', () => {
+  it('calling not set up: an alert for Rahul on the app (and call cards); she is not asked to call', async () => {
     const t = setup({ phone: null });
     t.saathi.hear({ text: 'Seene mein bahut dard ho raha hai', confidence: 0.9, alternatives: [], source: 'voice' });
     await settle();
     expect(t.rung).toEqual([]);
-    expect(t.spoken.join(' ')).toContain('Rahul को आपकी जानकारी भेज रही हूँ');
+    expect(t.spoken.join(' ')).toContain('ऐप पर Rahul के लिए अलर्ट छोड़ रही हूँ');
     expect(t.spoken.join(' ')).not.toMatch(ASKS_HER_TO_CALL);
     expect(t.db.get('alert').some((a) => a.severity === 'emergency')).toBe(true);
     expect(t.db.get('state').callCards.map((c) => c.name)).toContain('Rahul');
   });
 
-  it('with emergency services turned on, the details go there too', async () => {
+  it('with emergency services turned on but no phone service, nothing is said about the urgent-care service', async () => {
     const t = setup({ phone: null, helpline: true });
     t.saathi.hear({ text: 'Seene mein bahut dard ho raha hai', confidence: 0.9, alternatives: [], source: 'voice' });
     await settle();
-    expect(t.spoken.join(' ')).toContain('Rahul को और आपातकालीन सेवा को आपकी जानकारी भेज रही हूँ');
+    expect(t.spoken.join(' ')).not.toContain('आपातकालीन');
+    expect(t.spoken.join(' ')).toContain('ऐप पर Rahul के लिए अलर्ट छोड़ रही हूँ');
   });
 
-  it('the call to Rahul fails: she hears her details were sent, and later reassurance says the same', async () => {
+  it('the call to Rahul fails: she hears an alert is on the app, and later reassurance says the same', async () => {
     const t = setup({ phone: 'error' });
     t.saathi.hear({ text: 'Seene mein bahut dard ho raha hai', confidence: 0.9, alternatives: [], source: 'voice' });
     await settle();
-    expect(t.spoken.join(' ')).toContain('फ़ोन नहीं लग पाया, पर मैंने Rahul को आपकी जानकारी भेज दी है');
+    expect(t.spoken.join(' ')).toContain('Rahul को फ़ोन नहीं लग पाया। मैंने ऐप पर Rahul के लिए अलर्ट छोड़ा है।');
     expect(t.saathi.care.familyRung).toBe(false);
     t.spoken.length = 0;
     t.advance(10_000);
     t.saathi.care.reassure(true);
-    expect(t.spoken.join(' ')).toContain('मैंने Rahul को आपकी जानकारी भेज दी है');
+    expect(t.spoken.join(' ')).toContain('मैंने ऐप पर Rahul के लिए अलर्ट छोड़ा है');
     expect(t.spoken.join(' ')).not.toMatch(ASKS_HER_TO_CALL);
   });
 });

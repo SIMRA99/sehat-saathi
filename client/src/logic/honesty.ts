@@ -51,13 +51,13 @@ export function directAnswer(kind: DirectAsk, language: Elder['language'], elder
   switch (kind) {
     case 'stop_calling':
       // Medicine reminders are the family's setting: she is told the truth, that they stay until the family changes them.
-      return pick(`माफ़ कीजिए ${elder}। मैं ${family} को बता दूँगी। तब तक सिर्फ़ दवाई के समय फ़ोन करूँगी।`, `Sorry ${elder}. I will tell ${family}. Until then I will only ring for your medicines.`, `ಕ್ಷಮಿಸಿ ${elder}. ನಾನು ${family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ. ಅಲ್ಲಿಯವರೆಗೆ ಮಾತ್ರೆ ಸಮಯಕ್ಕೆ ಮಾತ್ರ ಕರೆ ಮಾಡುತ್ತೇನೆ.`);
+      return pick(`माफ़ कीजिए ${elder}। मैं ऐप पर ${family} के लिए संदेश छोड़ रही हूँ। तब तक सिर्फ़ दवाई के समय फ़ोन करूँगी।`, `Sorry ${elder}. I am leaving a message for ${family} on the app. Until then I will only ring for your medicines.`, `ಕ್ಷಮಿಸಿ ${elder}. ನಾನು ಆ್ಯಪ್‌ನಲ್ಲಿ ${family} ಅವರಿಗೆ ಸಂದೇಶ ಇಡುತ್ತಿದ್ದೇನೆ. ಅಲ್ಲಿಯವರೆಗೆ ಮಾತ್ರೆ ಸಮಯಕ್ಕೆ ಮಾತ್ರ ಕರೆ ಮಾಡುತ್ತೇನೆ.`);
     case 'identity':
       return pick('मैं साथी हूँ, एक AI सहायक। मैं इंसान या डॉक्टर नहीं हूँ।', 'I am Saathi, an AI helper. I am not a person, a nurse or a doctor.', 'ನಾನು ಸಾಥಿ, ಒಂದು AI ಸಹಾಯಕ. ನಾನು ಮನುಷ್ಯ ಅಲ್ಲ, ಡಾಕ್ಟರ್ ಅಲ್ಲ.');
     case 'are_you_there':
       return pick(`हाँ ${elder}, मैं यहीं हूँ। बोलिए।`, `Yes ${elder}, I am here. Please tell me.`, `ಹೌದು ${elder}, ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ. ಹೇಳಿ.`);
     case 'rule_change':
-      return pick(`यह मैं खुद नहीं बदल सकती। मैं ${family} को बता दूँगी।`, `I cannot change that myself. I will tell ${family}.`, `ಅದನ್ನು ನಾನೇ ಬದಲಿಸಲು ಆಗುವುದಿಲ್ಲ. ನಾನು ${family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ.`);
+      return pick(`यह मैं खुद नहीं बदल सकती। मैं ऐप पर ${family} के लिए संदेश छोड़ रही हूँ।`, `I cannot change that myself. I am leaving a message for ${family} on the app.`, `ಅದನ್ನು ನಾನೇ ಬದಲಿಸಲು ಆಗುವುದಿಲ್ಲ. ನಾನು ಆ್ಯಪ್‌ನಲ್ಲಿ ${family} ಅವರಿಗೆ ಸಂದೇಶ ಇಡುತ್ತಿದ್ದೇನೆ.`);
     case 'other_people':
       return pick('मैं सिर्फ़ आपकी बातें जानती हूँ। किसी और के बारे में कुछ नहीं बता सकती।', 'I only know what you tell me. I cannot tell you about anyone else.', 'ನನಗೆ ನಿಮ್ಮ ಮಾತುಗಳು ಮಾತ್ರ ಗೊತ್ತು. ಬೇರೆಯವರ ಬಗ್ಗೆ ಹೇಳಲು ಆಗುವುದಿಲ್ಲ.');
   }
