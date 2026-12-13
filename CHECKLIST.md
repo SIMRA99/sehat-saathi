@@ -11,26 +11,29 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [x] Voice-first screen: tap to start, wake word "Saathi" / "beta", typing as a fallback.
 - [x] Hindi, Hinglish and English understood, including English words written in Devanagari ("इमरजेंसी", "बाय") and filler words ("haan ji", "achha", "arre", "na").
 - [x] Kannada scripted lines (waiting for a native speaker's review, see below).
-- [x] Dose calls at medicine time: repeat-back before a dose counts as taken, check-backs, missed doses reported, no stacked doses.
+- [x] Dose calls in the app at medicine time (only while the app is open): repeat-back before a dose counts as taken, check-backs, missed doses reported, no stacked doses.
 - [x] Her questions about her own medicines (names, times) are answered by the AI from what the family entered.
-- [x] Health questions and dose changes are never answered: they go to the family, whose answer is passed on in their name.
+- [x] Health questions and dose changes go to the family, whose answer is passed on in their name. If the AI answers one itself, code drops its words (the check that spots a health question is pattern-based).
 - [x] "Tell Rahul I have a doctor's appointment tomorrow" is passed on to the family as a message.
+- [x] Hindi / English switch on the welcome page, Amma's screen and the family dashboard. With English chosen, Saathi stays in English whatever is spoken. Tests check that the greeting and the morning dose call contain no Devanagari, and that an AI reply mixing Hindi script into English is refused (`englishOnly.test.ts`).
+- [x] The greeting when voice is turned on says her name and the next medicine due today (Hindi and English).
 
 ### AI and safety
-- [x] **The AI decides first, except for a plain dose answer.** On a medicine call, a short clear answer ("haan le li", "baad mein", "yaad nahi", a tablet count) is handled by the dose rules at once, with no wait for the AI. Everything else Amma says that is not an emergency goes to the AI, which decides what to do (with its tools) and answers every part of it. When the AI only passes something to the family or notes it down, its reply is spoken from that same answer, without a second round trip. Code checks the decision and enforces the minimums: an extra dose always alerts the family, a health or medicine question always goes to the family (if the AI tries to answer one itself, its words are dropped), and a doubt about a dose is always recorded. Fixed honest lines are kept only for "who/what are you", "are you there", other people, attempts to change Saathi's rules, and "stop calling me".
-- [x] **"I don't remember if I took it":** she is always told not to take another one because taking it twice can be dangerous, and that the family is being told. The AI must say this; if it does not, the scripted line is used.
+- [x] **The AI decides first, except for a plain dose answer.** On a medicine call, a short clear answer ("haan le li", "baad mein", "yaad nahi", a tablet count) is handled by the dose rules at once, with no wait for the AI. Emergencies, distress and her answers to Saathi's own care questions are handled by code, and speech heard with low confidence goes to the rules. Everything else Amma says goes to the AI, which decides what to do (with its 19 tools) and answers every part of it. When the AI only passes something to the family or notes it down, its reply is spoken from that same answer, without a second round trip. Code checks the decision and enforces the minimums: an extra dose always alerts the family, a health or medicine question always goes to the family (if the AI tries to answer one itself, its words are dropped), and a doubt about a dose is always recorded. Fixed honest lines are kept only for "who/what are you", "are you there", other people, attempts to change Saathi's rules, and "stop calling me".
+- [x] **"I don't remember if I took it":** she is always told not to take another one because taking it twice can be dangerous, and that the family is being told. The AI must say this; if it does not, the fixed line is added to its reply.
 - [x] Complete answers: AI replies are no longer cut to two sentences, and the AI has a bigger token budget (reasoning models were running out before finishing).
 - [x] Interruptions: Saathi stops when she talks over it, waits about a second after she stops (a pause mid-sentence is not the end), and answers everything she said together. An answer to her earlier words that arrives while she is talking is held, and dropped if her new words replace it.
-- [x] AI agent (Azure OpenAI `gpt-5.4`) with tools, plus scripted replies whenever the AI is off, slow or blocked.
-- [x] Safety rules in code on every line (no dose amounts, no medical advice, no false comfort).
-- [x] Second safety AI ("police") checks risky wording before it is spoken.
+- [x] AI agent with 19 tools, plus scripted replies whenever the AI is off, slow or blocked. The model is whatever `LLM_MODEL` names; the live link is set to Azure OpenAI `gpt-5.4` with `LLM_REASONING_EFFORT`.
+- [x] Safety rules in code check every AI-worded line before it is spoken (no dose amounts, no medical advice, no claim to be a person; no false comfort in an emergency). They are pattern-based, not clinically validated.
+- [x] Second safety AI ("police") checks risky wording before it is spoken. It is given up to five facts the code has already acted on (for example that her question is being passed to the family).
 - [x] Risk rating on every reply: Low, Medium, High, Critical.
 - [x] **Agent brain page** (Family dashboard → Agent brain): each reply with its risk, whether the AI's words were spoken or blocked (the blocked draft is shown struck through) and each stage it passed through, with timing.
-- [x] Safety rehearsal: over 1,000 automated tests, including misbehaving stand-in AI models. All pass.
+- [x] Safety rehearsal: over 1,200 automated tests (1,220 pass; 42 are skipped because they need a real AI key), including 39 health scenes played against misbehaving stand-in AI models.
+- [x] Live check of real AI replies (`client/src/__tests__/live/liveReplies.test.ts`, runs only with `LIVE_AI=1`): 12 sentences each in English and Hindi. It reports how many were answered in the AI's own words, why the others were not, and how fast.
 
 ### Emergency
-- [x] Saathi never asks Amma to make a call herself.
-- [x] It rings Rahul and the neighbour. If calling is not set up, or the call fails, it sends her details instead and tells her so.
+- [x] In an emergency, Saathi's fixed lines do not ask Amma to make a call herself.
+- [x] With Plivo set up, it rings the family and neighbour numbers set on the server (`CALL_FAMILY_NUMBER`, `CALL_GUARDIAN_NUMBER`). If calling is not set up, or the call fails, it puts her details on the family dashboard instead and tells her so.
 - [x] Option at registration: "Also contact emergency services" (rings the helpline number set up for Saathi). Off by default, **on in the demo**.
 - [x] The full details sent are shown on screen: patient, symptoms and her words, conditions, allergies, medicines, today's doses, missed doses in the last 3 days, last dose taken, contacts.
 - [x] After the first lines, the AI keeps her company and listens. Every reply is still checked.
@@ -53,13 +56,14 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [x] Monthly report.
 - [x] Registration in four steps, with a short voice check-back conversation.
 - [x] **Fast-track registration** (welcome page): type a mobile number, Saathi phones it and asks the must-have questions (who you are, the patient's full name, then what Saathi should call them, age and language, address, each medicine with its look and time, illness and allergies). The AI fills in the form from the answers; the family checks it, ticks all three terms and signs with their full name. Saathi will not start before that.
-- [x] Encrypted family copy in the cloud (encrypted on the phone with the family code).
+- [x] Encrypted family copy in the cloud (encrypted in the browser with the family code), when `DATABASE_URL` is set.
 
 ### Server and deployment
 - [x] Docker image deployed on Render (free plan, Singapore) from `master`.
-- [x] Keep-awake so the free server does not sleep.
-- [x] Real phone calls through Twilio or Plivo. The server refuses to dial 108, 112 and other emergency short codes.
-- [x] **Saathi talks on the phone (Plivo):** in an emergency it phones the family (option at registration, on by default) and the emergency helpline (if turned on). It tells them what happened with all the details, then answers their questions with the AI, knowing it is talking to the family or the helpline, not to Amma. No medical advice; it hangs up on "bye" or after two silences.
+- [x] Keep-awake (`KEEP_AWAKE=1`): the server visits its own health check every 10 minutes so the free server does not sleep.
+- [x] Phone calls go out through Plivo (emergency, fast-track registration, medicine time). Twilio is a fallback for a short emergency alert only. The server refuses to dial 100, 101, 102, 108, 112 and 14416. What has been confirmed on a real phone is under **Phone calls** below.
+- [x] **Saathi talks on the phone (Plivo):** in an emergency it phones the family (option at registration, on by default) and the emergency helpline (if turned on). It tells them what happened with all the details, then answers their questions with the AI, knowing it is talking to the family or the helpline, not to Amma. The AI is told to give no medical advice (a prompt instruction: its words on the call are not checked by the code guardrails); it hangs up on "bye", after two silences or after 10 turns. Built and covered by automated tests; not yet confirmed on a real call.
+- [x] **Phone call at medicine time (Plivo):** in the Family dashboard under "Phone call at medicine time", the family enters a number and times (default 08:00, 14:00, 20:00 India time). The server rings at those times with a one-way message asking her to open Sehat Saathi. It never says to take a medicine.
 - [x] Plivo account (SouthSide's, Professional plan) with its 080 number as the caller ID; numbers set on Render.
 - [x] Postgres connection from `DATABASE_URL` (driver installed). Tables are created on first use.
 
@@ -81,10 +85,10 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [ ] Change the Azure OpenAI key (it was shared in a chat).
 - [ ] Change the Render database password (shared in a chat).
 - [ ] Change the Twilio auth token (shared in a chat).
-- [ ] Consider setting `DEMO_PASSCODE`: the server has no login, so anyone with the link can use our AI credit.
+- [x] Decided for 13 December: the public link stays without a passcode. The server has no login, so anyone with the link can use our AI credit; the daily caps are the only limit.
 
 ### Not yet checked
-- [ ] The AI-first replies with the real AI (Azure `gpt-5.4`): try "yaad nahi subah ki goli li ya nahi", a health question, "galti se do goli le li", small talk. Short dose answers like "haan le li" no longer wait for the AI.
+- [ ] The AI-first replies with the real AI (Azure `gpt-5.4`). Live check on the live link, morning of 13 December, before that day's fixes: English 9 of 12 sentences answered in the AI's own words, Hindi 6 of 12; 2 of 12 replies started within 2 seconds. After the fixes: to be filled. Short dose answers like "haan le li" no longer wait for the AI.
 - [ ] Interruptions on a real phone: talk over Saathi, pause mid-sentence, and check it answers only what you said last.
 - [ ] The new screens in a real browser: emergency details card, Agent brain page, learned facts, medicine proof photos.
 - [ ] Postgres against the real Render database (the internal address only works inside Render).
@@ -93,6 +97,7 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [ ] Echo and interruptions on real phones and laptops.
 
 ### Phone calls
+- [ ] Medicine-time call: the 09:25 call on 13 December was placed and answered according to the server log. Nobody has yet confirmed hearing Saathi speak on it.
 - [ ] **Calls cut with nothing spoken** (emergency and fast-track). Our request to Plivo matches its docs (the phone rings), so the call drops when it is answered. Removed `speechModel="phone_call"` (Plivo's docs do not say it works with Hindi), and the Render log now shows Plivo's reason when a call ends: look for "Emergency call ended (…)" / "Registration call ended (…)" and "… answered (…)". If the reason mentions XML or the language, switch call listening from `hi-IN` to `en-IN`.
 - [ ] Emergency call was silent on the first live test. Fixed by speaking the message before listening starts (commit `60d58cd`); retest after deploying, and check the Render log lines "Emergency call answered: …".
 - [ ] One paid test call to a team member's phone: check the Hindi voice, that Hindi/Hinglish questions are understood, and whether speaking over Saathi interrupts it (Plivo's docs do not say).
@@ -108,6 +113,5 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 
 ### Later
 - [ ] Kannada: a native speaker reviews every scripted line (see `docs/KANNADA_REVIEW.md`).
-- [ ] Reminders only run while the app is open in the browser.
-- [ ] Update the README's **Limits** section: real calls and the cloud copy now exist.
+- [ ] In-app reminders only run while the app is open in the browser.
 - [ ] Distress detection is pattern-based and not clinically validated.
