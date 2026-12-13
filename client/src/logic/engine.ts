@@ -32,7 +32,7 @@ import type { CallBrief, PhoneCall, PhoneResult } from './phone';
 import { assessRisk, unsafeTakeNow, unsureAboutDose, type RiskAssessment, type RiskInput } from './risk';
 import { ANCHORS, parseRoutine, planRoutineShift, withReminder } from './routine';
 import { dailySummary } from './summary';
-import { dueDoses, dueTasks, expiredDoses, GRACE_MIN, RING_AGAIN_MIN, stockLeft, syncDoses } from './scheduler';
+import { dueDoses, dueOn, dueTasks, expiredDoses, GRACE_MIN, RING_AGAIN_MIN, stockLeft, syncDoses } from './scheduler';
 import { clockText, dateKey, DAY, hhmm, MINUTE, minutesOf, partOfDay } from './time';
 import { buildTodayContext } from './today';
 
@@ -2362,9 +2362,18 @@ export class Saathi {
     const lines = meds.map((m) => {
       const times = m.schedule.map((s) => when(s.time));
       const list = times.join(this.kn ? ' ಮತ್ತು ' : this.en ? ' and ' : ' और ');
-      if (this.kn) return `${PURPOSE_LABEL_KN[m.purpose] ?? m.name} ಮಾತ್ರೆ ${list}.`;
-      if (this.en) return `Your ${PURPOSE_LABEL_EN[m.purpose] ?? m.name} medicine is at ${list}.`;
-      return `${PURPOSE_LABEL_HI[m.purpose] ?? toDevanagari(m.name)} की दवाई ${list} है।`;
+      const n = m.everyDays ?? 1;
+      const due = n >= 2 && dueOn(m, dateKey(this.now()));
+      // The Kannada wording has not been reviewed by a native speaker.
+      const gap = n < 2 ? '' : this.kn ? (n === 2 ? ' ದಿನ ಬಿಟ್ಟು ದಿನ' : ` ಪ್ರತಿ ${n} ದಿನಕ್ಕೊಮ್ಮೆ`)
+        : this.en ? (n === 2 ? ', every other day' : `, every ${n} days`)
+          : (n === 2 ? ' हर दूसरे दिन' : ` हर ${n} दिन में`);
+      const today = n < 2 ? '' : this.kn ? (due ? ' ಇಂದಿನ ಪಟ್ಟಿಯಲ್ಲಿ ಇದೆ.' : ' ಇಂದಿನ ಪಟ್ಟಿಯಲ್ಲಿ ಇಲ್ಲ.')
+        : this.en ? (due ? ' Today it is on your list.' : ' Today it is not on your list.')
+          : (due ? ' आज की सूची में है।' : ' आज की सूची में नहीं है।');
+      if (this.kn) return `${PURPOSE_LABEL_KN[m.purpose] ?? m.name} ಮಾತ್ರೆ ${list}${gap}.${today}`;
+      if (this.en) return `Your ${PURPOSE_LABEL_EN[m.purpose] ?? m.name} medicine is at ${list}${gap}.${today}`;
+      return `${PURPOSE_LABEL_HI[m.purpose] ?? toDevanagari(m.name)} की दवाई ${list}${gap} है।${today}`;
     });
     this.rec.decision({ heard: text, route: 'habit', intent: 'MEDICINE_TIMES', chosen: `Read the schedule the family entered (${meds.map((m) => m.name).join(', ')})` });
     this.say(lines.join(' '));

@@ -723,6 +723,8 @@ export interface AgentRequest {
     unit?: string;
     flexMin?: number;
     storage?: string;
+    everyDays?: number;
+    dueToday?: boolean;
   }>;
   combinations?: Array<{ a: string; b: string; note: string }>;
   comfortPlan?: Array<{ symptom: string; steps: string[]; lowSugarStep?: string; lowSugarBelow?: number }>;
@@ -959,6 +961,7 @@ export function sanitizeAgentRequest(body: unknown): AgentRequest | null {
       const times = Array.isArray(r.times)
         ? r.times.slice(0, 8).map((t) => ({ time: str(obj(t).time, 10), anchor: str(obj(t).anchor, 20) })).filter((t) => t.time)
         : undefined;
+      const everyDays = typeof r.everyDays === 'number' && Number.isInteger(r.everyDays) && r.everyDays >= 2 && r.everyDays <= 30 ? r.everyDays : undefined;
       return {
         id: str(r.id, 40) || undefined,
         name: safeStr(r.name, 60),
@@ -969,6 +972,7 @@ export function sanitizeAgentRequest(body: unknown): AgentRequest | null {
         unit: str(r.unit, 20) || undefined,
         flexMin: typeof r.flexMin === 'number' && Number.isFinite(r.flexMin) ? Math.max(0, Math.min(360, Math.trunc(r.flexMin))) : undefined,
         ...(storage ? { storage } : {}),
+        ...(everyDays ? { everyDays, ...(typeof r.dueToday === 'boolean' ? { dueToday: r.dueToday } : {}) } : {}),
       };
     }),
     ...(Array.isArray(body.combinations)
@@ -1103,6 +1107,7 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     '- Never contradict her doctor and never tell her to stop or change a medicine.',
     '- Never give medical advice, never answer health/medicine questions, never suggest remedies or foods outside the approved comfort plan, never mention dose amounts or change doses.',
     '- Facts her family entered are not advice: when she asks the name of her medicine, what it is for, what it looks like, or at what time she takes it, answer warmly from the Medicines list or `read_schedule`, using the name exactly as written there (and her own name for it, if she has one). Do not use ask_family for these. Questions about whether to take, skip, double, stop or mix a medicine still go to her family.',
+    '- A medicine with everyDays 2 is taken every other day; dueToday says whether it is on today\'s list. Say so when asked, and never present it as due on a day when dueToday is false.',
     '- Never log a dose as taken unless the active call is already in CONFIRM state and she clearly confirmed yes; in WAIT_REPLY, use status="needs_confirm" first.',
     '- If she mentions a symptom, a doubt about a dose or food with medicine, or you are not sure your line is safe, end your line with the tag [risk:high]. It is removed before speaking.',
     'Conversation rules:',
