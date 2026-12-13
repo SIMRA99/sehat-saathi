@@ -148,7 +148,10 @@ export class Saathi {
       r === 'family' ? s.callFamily !== false : r === 'helpline' ? !!s.callEmergencyServices : true);
     if (!roles.length) return false;
     const familyCalled = roles.includes('family');
-    for (const role of roles) {
+    // One call, not three at once: a single live conversation that says what happened. The next person is
+    // rung only when the call before could not be placed at all.
+    const ringOne = (at: number): void => {
+      const role = roles[at];
       void phone(role, this.p.elder.name, this.callBrief(role)).catch((): PhoneResult => 'error').then((result) => {
         const contact = role === 'helpline' ? null : this.p.contacts[role];
         const name = contact?.name ?? 'the helpline number';
@@ -175,8 +178,10 @@ export class Saathi {
           }
         }
         this.emit();
+        if ((result === 'error' || result === 'not_set') && at + 1 < roles.length) ringOne(at + 1);
       });
-    }
+    };
+    ringOne(0);
     return familyCalled;
   }
 

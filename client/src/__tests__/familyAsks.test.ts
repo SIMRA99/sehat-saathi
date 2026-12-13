@@ -145,10 +145,10 @@ describe('the family phones Saathi and asks about today', () => {
     }
   });
 
-  it('family, an always-rung second contact and a backup: everyone except the caller is rung, the backup only in place of the family phone', async () => {
+  it('family, a second contact and a backup: one call goes out, to the first contact who is not the caller', async () => {
     const BACKUP = '+919000000005';
     const [FAMILY, ALWAYS] = [ENV.CALL_FAMILY_NUMBER, ENV.CALL_GUARDIAN_NUMBER];
-    for (const [caller, expected] of [[BACKUP, [FAMILY, ALWAYS]], [FAMILY, [ALWAYS, BACKUP]], ['+919000000009', [FAMILY, ALWAYS]]] as Array<[string, string[]]>) {
+    for (const [caller, expected] of [[BACKUP, [FAMILY]], [FAMILY, [ALWAYS]], ['+919000000009', [FAMILY]]] as Array<[string, string[]]>) {
       const fetchImpl = vi.fn(async (url: unknown) => (String(url).includes('plivo.com') ? new Response('{}', { status: 201 }) : new Response('{}', { status: 500 })));
       const app = express();
       registerCalls(app, { env: { ...ENV, CALL_BACKUP_NUMBER: BACKUP }, fetchImpl, now: Date.now });

@@ -114,16 +114,15 @@ describe('the app sends the emergency details with each call', () => {
     const saathi = new Saathi(db, { say() {}, stop() {} }, () => real, undefined, { phone });
     saathi.callsReady = true;
     saathi.hear({ text: 'seene mein dard ho raha hai', confidence: 1, alternatives: ['seene mein dard ho raha hai'], source: 'typed' });
-    expect(calls.map((c) => c.role)).toEqual(['family', 'guardian', 'helpline']);
+    expect(calls.map((c) => c.role)).toEqual(['family']); // one call, not several at once
     expect(calls[0].brief).toMatchObject({ recipient: 'Rahul', relation: 'son', elder: 'Amma', lang: 'hi' });
     expect(calls[0].brief?.details).toContain('Regular medicines');
-    expect(calls[2].brief?.recipient).toBe('the emergency service');
 
     saathi.resolveEmergency();
     calls.length = 0;
     db.set('protected_item', { ...db.get('protected_item'), settings: { ...db.get('protected_item').settings, callFamily: false } }, 'family');
     saathi.hear({ text: 'seene mein dard ho raha hai', confidence: 1, alternatives: ['seene mein dard ho raha hai'], source: 'typed' });
-    expect(calls.map((c) => c.role)).toEqual(['guardian', 'helpline']);
+    expect(calls.map((c) => c.role)).toEqual(['guardian']);
   });
 });
 

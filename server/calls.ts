@@ -324,7 +324,8 @@ export function registerCalls(app: Express, opts: {
     // emergency gets the other contact rung. Their questions about her are answered from the record below.
     if (talk.role === 'incoming' && heard && detectDistress(heard) && !(talk.guardian && aboutSomeoneElse(heard, talk.brief.elder))) {
       const others = otherContacts(config?.numbers, talk.caller, config?.backup)
-        .filter((o) => { const at = lastCall.get(o.role); return at === undefined || opts.now() - at >= CALL_COOLDOWN_MS; });
+        .filter((o) => { const at = lastCall.get(o.role); return at === undefined || opts.now() - at >= CALL_COOLDOWN_MS; })
+        .slice(0, 1); // one call with a live conversation, not several at once
       const placed: string[] = [];
       if (others.length && incomingRings.used < incomingRings.max) {
         incomingRings.used++;

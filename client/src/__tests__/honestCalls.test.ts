@@ -127,12 +127,12 @@ describe.each(['en-IN', 'hi-IN'] as const)('honest phone calls in an emergency (
     if (lang === 'en-IN') expect(t.say()).not.toMatch(DEVANAGARI);
   });
 
-  it('urgent-care number on: "trying" names it, and "also phoning" comes after the results', async () => {
+  it('urgent-care number on: one call goes to the family, so the urgent-care number is not named or claimed', async () => {
     const t = setup({ phone: 'ok', helpline: true, lang });
     hearChest(t);
     await settle();
-    expect(t.spoken[0]).toBe(trying(t, true));
-    expect(t.spoken.indexOf(helplinePlaced(lang))).toBeGreaterThan(0);
+    expect(t.spoken[0]).toBe(trying(t));
+    expect(t.spoken).not.toContain(helplinePlaced(lang));
     expect(t.say()).not.toMatch(CLAIMS);
     if (lang === 'en-IN') expect(t.say()).not.toMatch(DEVANAGARI);
   });

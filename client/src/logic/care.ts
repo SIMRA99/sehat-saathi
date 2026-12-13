@@ -417,7 +417,8 @@ export class Care {
     // yet, so she hears "trying"; the engine says "phoning" once the phone service accepts the call.
     this.familyRung = false;
     const requested = this.host.ringFamily?.() ?? false;
-    const helpline = !!p.settings.callEmergencyServices;
+    // One call at a time: the family is rung first, so the urgent-care number is not named as being tried.
+    const helpline = false;
     const first = requested
       ? tryingToPhone(symptoms[0], this.elder, family.name, helpline, this.lang)
       : alertingOnApp(symptoms[0], this.elder, family.name, this.lang);

@@ -36,7 +36,7 @@ describe('emergency: Saathi asks to phone the family, she is not asked to call',
     t.saathi.hear({ text: 'Seene mein bahut dard ho raha hai', confidence: 0.9, alternatives: [], source: 'voice' });
     await settle();
     expect(t.saathi.alertLevel).toBe('emergency');
-    expect(t.rung).toEqual(['family', 'guardian']);
+    expect(t.rung).toEqual(['family']); // one call, not several at once
     const said = t.spoken.join(' ');
     const trying = t.spoken.findIndex((s) => s.includes('Rahul को फ़ोन लगाने की कोशिश कर रही हूँ'));
     const placed = t.spoken.findIndex((s) => s.includes('मैं Rahul को फ़ोन लगा रही हूँ।'));
@@ -55,9 +55,15 @@ describe('emergency: Saathi asks to phone the family, she is not asked to call',
     const on = setup({ helpline: true });
     on.saathi.hear({ text: 'Saans nahi aa rahi', confidence: 0.9, alternatives: [], source: 'voice' });
     await settle();
-    expect(on.rung).toEqual(['family', 'guardian', 'helpline']);
-    expect(on.spoken.join(' ')).toContain('आपातकालीन नंबर');
+    expect(on.rung).toEqual(['family']); // one call: the urgent-care number is rung only when the family cannot be
     expect(on.spoken.join(' ')).not.toMatch(ASKS_HER_TO_CALL);
+  });
+
+  it('one call at a time: the next person is rung only when the call before could not be placed', async () => {
+    const t = setup({ phone: 'error', helpline: true });
+    t.saathi.hear({ text: 'Saans nahi aa rahi', confidence: 0.9, alternatives: [], source: 'voice' });
+    await settle();
+    expect(t.rung).toEqual(['family', 'guardian', 'helpline']);
   });
 
   it('the repeated reassurance says Rahul was phoned, not "call 108"', async () => {
