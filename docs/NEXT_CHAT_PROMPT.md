@@ -8,7 +8,7 @@ You are taking over Sehat Saathi during the Scaler × Wispr finale "India Runs o
 
 ## How I want you to work
 
-- You orchestrate. GitHub Copilot does the smaller coding jobs on its credits; you plan, write the brief, review its diff, run the gate, deploy, and measure. Command: `copilot -p "…" -s --no-ask-user --allow-tool write --deny-tool shell`. It cannot run anything, so every brief names the files it may touch and you run the tests. Run it in the background and do your own checks meanwhile, but do not run the gate while it is still writing files.
+- You orchestrate. GitHub Copilot does the coding jobs on its credits so i can save on claude credits; you plan, write the brief, review its diff, run the gate, deploy, and measure. Command: `copilot -p "…" -s --no-ask-user --allow-tool write --deny-tool shell`. It cannot run anything, so every brief names the files it may touch and you run the tests. Run it in the background and do your own checks meanwhile, but do not run the gate while it is still writing files.
 - Your own time goes to what Copilot cannot do: testing the conversations end to end, measuring latency, reading the server and Plivo logs, and deciding what to fix next from that evidence.
 - `master` is what Render builds. Deploys are manual: Render dashboard → the service's Events page → "Manual Deploy" → "Deploy latest commit". After each deploy fetch `/sw.js` (line 1 is the build id) and `/api/health`. Live link: https://sehat-saathi-oxxr.onrender.com
 - `npm run gate` must pass before every push. Small commits. `git pull --rebase origin master` before pushing. Commit attribution: `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.
@@ -40,7 +40,7 @@ Things changed outside the repo that you must know:
 - Render environment: `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY` (I added it; I will revoke it after the finale because it appeared in a screenshot), `LLM_REASONING_EFFORT=none`, `PROGRESS_CALLS_URL`.
 - The public repo has a `progress` branch used for progress phone calls.
 
-In flight when this was written: Copilot was adding a woman/man voice choice for the app (Settings `voice`, Sarvam speakers `ritu` and `shubh`). Check `git status` and `.scratch/copilot-voice.txt`; if it is uncommitted, review it, run the gate, and ship or discard it.
+Shipped just before this was written: a woman/man voice choice in the app's settings (Settings `voice`; Sarvam speakers `ritu` and `shubh`; `server/sarvam.ts` `ttsSpeakerFor`, env overrides `SARVAM_TTS_SPEAKER_FEMALE` / `SARVAM_TTS_SPEAKER_MALE`). The live server returns different audio for the two. Nobody has listened to `shubh` yet, so whether it is the kindest man's voice is unchecked, and the Hindi lines still use the feminine form with either voice. Phone calls do not use this choice yet.
 
 ## What I want next, in this order
 
