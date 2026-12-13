@@ -83,11 +83,20 @@ const FILLERS = new Set([
   'ತುಂಬಾ', 'ತುಂಬ', 'ಬಹಳ', 'ಸ್ವಲ್ಪ', 'ಜೋರಾಗಿ', 'ಜಾಸ್ತಿ', 'ನನಗೆ', 'ನನ್ನ', 'ಕೂಡ', 'ಮತ್ತೆ', 'tumba', 'bahala', 'swalpa', 'nanage',
 ]);
 const NA_VERBS = new Set(['ho', 'hoye', 'hoe', 'aaye', 'aye', 'aa', 'kare', 'kar', 'lage', 'lagi', 'mile', 'jaye', 'jaaye', 'rahe']);
-const THINGS = ['goli', 'dawai', 'dawa', 'capsule', 'tablet', 'chashma', 'glass', 'ಮಾತ್ರೆ', 'ಗೋಲಿ', 'ಔಷಧಿ', 'ಕ್ಯಾಪ್ಸೂಲ್', 'ಟ್ಯಾಬ್ಲೆಟ್', 'ಕನ್ನಡಕ', 'ಲೋಟ', 'ಫೋನ್'];
+// Low sugar or blood pressure also "gir gaya", and so does an object: neither is a fall.
+const THINGS = ['goli', 'dawai', 'dawa', 'capsule', 'tablet', 'chashma', 'glass', 'phone', 'mobile', 'remote', 'sugar', 'bp', 'pressure', 'ಮಾತ್ರೆ', 'ಗೋಲಿ', 'ಔಷಧಿ', 'ಕ್ಯಾಪ್ಸೂಲ್', 'ಟ್ಯಾಬ್ಲೆಟ್', 'ಕನ್ನಡಕ', 'ಲೋಟ', 'ಫೋನ್'];
 
 /** Phrases are written in any script and read the same way as what she says. */
 for (const table of [SEVERE, MILD]) {
   for (const key of Object.keys(table)) table[key] = [...new Set(table[key].map(normalize))];
+}
+
+const WEAK_HELP = ['help', 'help me', 'emergency'].map(normalize);
+const ASKING = ['kya', 'kahan', 'kaise', 'kaun', 'sakte', 'sakti', 'sakta', 'can', 'could', 'where', 'how', 'what', 'with', 'button'];
+
+/** A bare "help" or "emergency" inside an ordinary question ("emergency button kahan hai") is not a cry. */
+function asking(norm: string, phrase: string): boolean {
+  return WEAK_HELP.includes(phrase) && norm.split(' ').some((w) => ASKING.includes(w));
 }
 
 function negated(norm: string, phrase: string): boolean {
@@ -123,7 +132,7 @@ export function detectDistress(text: string): Distress | null {
     if (severity === 'mild' && lowReading) return { severity, symptom: 'low sugar', phrase: reading![0] };
     for (const norm of forms) {
       for (const [symptom, phrases] of Object.entries(table)) {
-        const phrase = phrases.find((p) => hasPhrase(norm, p) && !negated(norm, p));
+        const phrase = phrases.find((p) => hasPhrase(norm, p) && !negated(norm, p) && !asking(norm, p));
         if (!phrase) continue;
         // "goli gir gayi" is a dropped tablet, not a fall.
         if (symptom === 'a fall' && THINGS.some((t) => hasPhrase(norm, `${t} ${phrase}`))) continue;

@@ -94,4 +94,11 @@ describe('server daily caps and demo passcode', () => {
     expect((await postJson(`${base}/api/chat?pass=open-sesame`, {})).status).toBe(200);
     expect((await postJson(`${base}/api/chat?pass=nope`, {})).status).toBe(401);
   });
+
+  it('answers 404 for a missing /assets file instead of the page', async () => {
+    const base = await startTestServer({ env: baseEnv, fetchImpl: noFetch, clientDir: '.' });
+    const res = await fetch(`${base}/assets/index-gone.js`);
+    expect(res.status).toBe(404);
+    expect(res.headers.get('content-type') ?? '').not.toContain('text/html');
+  });
 });

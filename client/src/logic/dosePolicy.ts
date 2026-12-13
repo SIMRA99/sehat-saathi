@@ -89,7 +89,10 @@ const MEDICAL_QUESTION = [
  */
 const EXTRA_DOSE = [
   // "phir se le aana" (bring again) is not about a dose.
-  /\b(dobara|dubara|phir se|do baar|do bar|2 baar) (?:\S+ )?(le|li|liya|lu|lun|loon|lelu|lena|kha|khali|khau|khaun)\b(?! (aa|aao|aana|aaiye|aaye|jao|jana|jaana)\b)/,
+  /\b(dobara|dobaara|dubara|phir se|fir se|do baar|do bar|2 baar|dusri baar|doosri baar|teen baar|3 baar) (?:\S+ )?(le|li|liya|lu|lun|loon|lelu|lena|kha|khali|khau|khaun)\b(?! (aa|aao|aana|aaiye|aaye|jao|jana|jaana)\b)/,
+  /\bdono (goli|goliyan|tablet|tablets|capsule|dawai) (?:\S+ )?(le|li|liya|kha|khali)\b/,
+  /\b(ek aur|aur ek) (?:\S+ )?(le|li|liya|kha|khali)\b/,
+  /\b(take|took|taken|taking) (another|one more|a second) one\b/,
   /\b(double|dugni|dugna) (dose|goli|goliyan|dawai|tablet|tablets|capsule)\b/,
   /\b(ek aur|aur ek|extra) (goli|tablet|capsule|dose)\b/,
   /\b(take|took|taken|taking) (?:(?:it|that|this|them|one|my \S+|the \S+) )?(again|twice|two times|a second time)\b/,

@@ -79,7 +79,7 @@ describe('risk router: her words', () => {
 
 describe('double-dose doubts', () => {
   it('are recognised in three languages', () => {
-    for (const t of ['dobara le loon', 'do baar le li', 'ek aur goli', 'दोबारा ले लूँ', 'should I take it again', 'I need another tablet']) {
+    for (const t of ['dobara le loon', 'do baar le li', 'ek aur goli', 'दोबारा ले लूँ', 'should I take it again', 'I need another tablet', 'fir se le li', 'dobaara kha li', 'dobara le li', 'dusri baar le li', 'teen baar le li', 'dono goli kha li', 'ek aur le li', 'took it again', 'took another one']) {
       expect(mentionsExtraDose(t), t).toBe(true);
     }
     for (const t of ['phir se boliye', 'dobara batao', 'haan le li', 'take care again', 'ek goli le li']) {

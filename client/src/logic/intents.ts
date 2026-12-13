@@ -31,10 +31,11 @@ const REPEAT = [
   'matte heli', 'innomme heli', 'kelisalilla', 'arthavagalilla',
 ];
 const TAKEN_PAST = [
-  'le li', 'le liya', 'le liye', 'kha li', 'kha liya', 'kha liye', 'kha chuki', 'kha chuka', 'le chuki', 'le chuka', 'li hai', 'liya hai', 'khayi hai', 'ho gaya', 'ho gayi', 'taken', 'took it', 'i took', 'have taken', 'done',
+  'le li', 'le liya', 'le liye', 'kha li', 'kha liya', 'kha liye', 'kha chuki', 'kha chuka', 'le chuki', 'le chuka', 'li hai', 'liya hai', 'khayi hai', 'ho gaya', 'ho gayi', 'taken', 'took it', 'i took', 'have taken', 'done', 'finished taking',
   'ತೆಗೆದುಕೊಂಡೆ', 'ತೆಗೆದುಕೊಂಡಿದ್ದೇನೆ', 'ತಗೊಂಡೆ', 'ತಗೊಂಡಿದ್ದೇನೆ', 'ತಗೋಂಡೆ', 'ತೊಗೊಂಡೆ', 'ತಿಂದೆ', 'ತಿಂದಿದ್ದೇನೆ', 'ನುಂಗಿದೆ', 'ನುಂಗಿದ್ದೇನೆ', 'ಮುಗಿಯಿತು', 'ಆಗಿದೆ', 'ಹಾಕಿಕೊಂಡೆ', 'ಹಾಕೊಂಡೆ',
   'tegedukonde', 'thagonde', 'tagonnde', 'tagonde', 'tinde',
 ];
+const TAKEN_PAST_WEAK = ['li thi', 'maine li'];
 const TAKEN_YES = ['haan', 'yes', 'ji haan', 'yeah', 'yup', 'ಹೌದು', 'ಹೌದ್ರಿ', 'ಹೂಂ', 'ಹೂ', 'haudu', 'houdu', 'howdu'];
 const TAKING = [
   'abhi leti', 'abhi leta', 'abhi le rahi', 'abhi le raha', 'le rahi', 'le raha', 'abhi kha rahi', 'kha rahi', 'leti hoon', 'leta hoon', 'abhi khati', 'taking now', 'taking it', 'am taking',
@@ -51,7 +52,7 @@ const LATER = [
   'aamele', 'amele', 'nantara', 'swalpa hottu bittu', 'nimisha bittu', 'gante bittu',
 ];
 export const NEGATED_TAKEN = [
-  'nahi li', 'nahi liya', 'nahi liye', 'nahi le', 'nahi kha', 'nahi khayi', 'nahi khaya', 'li nahi', 'liya nahi', 'didnt take', 'havent taken', 'not taken', 'not yet', 'bhool gayi', 'bhool gaya',
+  'nahi li', 'nahi liya', 'nahi liye', 'nahi le', 'nahi kha', 'nahi khayi', 'nahi khaya', 'li nahi', 'liya nahi', 'didnt take', 'havent taken', 'not taken', 'not done', 'not yet', 'bhool gayi', 'bhool gaya',
   'ತೆಗೆದುಕೊಂಡಿಲ್ಲ', 'ತಗೊಂಡಿಲ್ಲ', 'ತಗೊಳ್ಳಲಿಲ್ಲ', 'ತಿಂದಿಲ್ಲ', 'ನುಂಗಿಲ್ಲ', 'ಹಾಕಿಕೊಂಡಿಲ್ಲ', 'ಇನ್ನೂ ತೆಗೆದುಕೊಂಡಿಲ್ಲ', 'ಇನ್ನೂ ತಗೊಂಡಿಲ್ಲ', 'ಮರೆತುಹೋದೆ', 'ಮರೆತು ಹೋದೆ', 'ಮರೆತೆ', 'ಮರೆತಿದ್ದೇನೆ',
   'tegedukondilla', 'tagondilla', 'tindilla', 'innu tagondilla', 'maretu hode', 'marete',
 ];
@@ -142,7 +143,9 @@ export function matchIntent(text: string): IntentResult {
     ({ intent, score: scoreOf(norm, phrase), extracted: {}, ...extra });
   let hit: string | undefined;
 
-  if ((hit = findPhrase(norm, STOCK_OUT))) return result('STOCK_OUT', hit);
+  // "khali pet li" (taken on an empty stomach) and "finished taking" are not an empty box.
+  const notStock = findPhrase(norm, ['khali pet', 'khaali pet', 'empty stomach', 'finished taking']);
+  if (!notStock && (hit = findPhrase(norm, STOCK_OUT))) return result('STOCK_OUT', hit);
   const forgot = findPhrase(norm, FORGOT);
   if (forgot && findPhrase(norm, WHETHER)) return result('UNSURE', forgot);
   if (forgot) return result('FORGOT', forgot);
@@ -151,7 +154,7 @@ export function matchIntent(text: string): IntentResult {
   if ((hit = findPhrase(norm, REPEAT)) || ['kya', 'haan kya', 'kya kya', 'what', 'ಏನು', 'ಹೌದಾ ಏನು', 'enu', 'yenu'].includes(norm)) return result('REPEAT', hit ?? norm);
 
   const negated = findPhrase(norm, NEGATED_TAKEN);
-  const past = findPhrase(norm, TAKEN_PAST);
+  const past = findPhrase(norm, TAKEN_PAST) ?? (findPhrase(norm, WHETHER) ? undefined : findPhrase(norm, TAKEN_PAST_WEAK));
   const minutes = extractMinutes(norm);
   // Kannada "right now I'll take it" contains the plain "I'll take it": the "now" wins.
   const kannadaNow = /[ಀ-೿]/.test(norm) && findPhrase(norm, TAKING);

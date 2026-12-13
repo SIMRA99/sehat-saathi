@@ -21,7 +21,9 @@ self.addEventListener('activate', (event) => {
 });
 
 const save = (req, res) => {
-  if (res && res.ok && res.type === 'basic') {
+  const html = (res && res.headers.get('content-type') || '').includes('text/html');
+  const missingAsset = html && new URL(req.url).pathname.startsWith('/assets/');
+  if (res && res.ok && res.type === 'basic' && !missingAsset) {
     const copy = res.clone();
     caches.open(VERSION).then((c) => c.put(req, copy));
   }

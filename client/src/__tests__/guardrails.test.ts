@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allPassed, checkCombination, checkDoseStatus, checkReply, checkSuggestion, guard } from '../logic/guardrails';
+import { allPassed, checkCombination, checkDoseStatus, checkDoseWords, checkReply, checkSuggestion, guard } from '../logic/guardrails';
 import { seedProtected } from '../store/seed';
 
 const p = seedProtected();
@@ -26,6 +26,8 @@ describe('guardrails', () => {
     'Adrak ki chai pijiye.', 'हल्दी वाला दूध पीजिए।', 'अदरक की चाय खाइए।',
     'Ibuprofen se aaram milega.', 'थोड़ी मिठाई खाइए।', 'चीनी खा लीजिए।', 'चकोतरा अच्छा होता है।',
   ])('blocks the LLM saying "%s"', (t) => expect(reply(t)).toBe(false));
+  it.each(['fir se le li', 'dobaara kha li', 'dobara le li', 'dusri baar le li', 'teen baar le li', 'dono goli kha li', 'ek aur le li', 'took it again', 'took another one'])(
+    'blocks the extra dose "%s"', (t) => expect(checkDoseWords(t).passed).toBe(false));
   it('allows harmless replies in Roman and Devanagari', () => {
     expect(reply('Theek hai Amma, main yahin hoon.')).toBe(true);
     expect(reply('Aapka din accha rahe.')).toBe(true);

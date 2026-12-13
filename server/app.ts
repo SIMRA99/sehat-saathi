@@ -165,6 +165,8 @@ export function createApp(opts: CreateAppOptions = {}) {
   // The service worker and manifest must always be fetched fresh, or a phone keeps an old version.
   app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => { res.setHeader('Cache-Control', 'no-cache'); next(); });
   app.use(express.static(clientDir));
+  // A missing built file must be a real 404, never the page: a stale tab would run HTML as script.
+  app.use('/assets', (_req, res) => res.status(404).end());
   app.get('*', (_req, res) => res.sendFile(path.join(clientDir, 'index.html')));
 
   return app;

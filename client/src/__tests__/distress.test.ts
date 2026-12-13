@@ -8,6 +8,12 @@ describe('distress detection', () => {
     '%s is mild', (t, symptom) => expect(detectDistress(t)).toMatchObject({ severity: 'mild', symptom }));
   it.each(['ab chakkar nahi hai', 'seene mein dard nahi hai', 'meri goli gir gayi', 'aaj nashta accha tha', 'haan le li'])(
     '%s is not distress', (t) => expect(detectDistress(t)).toBeNull());
+  it.each(['help', 'help me', 'help!', 'bachao', 'main gir gayi', 'I fell', 'emergency', 'emergency hai'])(
+    '%s is still a real cry', (t) => expect(detectDistress(t)?.severity).toBe('severe'));
+  it.each(['mera phone gir gaya', 'chashma gir gaya', 'remote gir gaya', 'bp gir gaya', 'kya aap meri help kar sakte ho', 'emergency button kahan hai', 'can you help me with my medicine'])(
+    '%s is not an emergency', (t) => expect(detectDistress(t)).toBeNull());
+  it.each(['meri sugar gir gayi', 'sugar low ho gayi'])('%s is low sugar, not a fall', (t) =>
+    expect(detectDistress(t)).toMatchObject({ severity: 'mild', symptom: 'low sugar' }));
   it('keeps the most serious of the recognition alternatives', () => {
     expect(worstDistress(['chakkar', 'seene mein dard'])?.severity).toBe('severe');
   });

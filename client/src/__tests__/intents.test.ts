@@ -37,6 +37,8 @@ describe('dose reply intents', () => {
     ['phir se bolo', 'REPEAT'], ['kya', 'REPEAT'], ['samajh nahi aaya', 'REPEAT'], ['dobara', 'REPEAT'],
     ['goli khatam ho gayi', 'STOCK_OUT'], ['nahi bachi', 'STOCK_OUT'], ['खत्म हो गई', 'STOCK_OUT'],
     ['aaj mausam accha lag raha', 'UNKNOWN'],
+    ['khali pet li', 'UNKNOWN'], ['finished taking', 'TAKEN'], ['not done', 'NOT_TAKEN'], ['abhi nahi hui', 'NOT_TAKEN'],
+    ['subah li thi', 'TAKEN'], ['maine li', 'TAKEN'], ['le li thi', 'TAKEN'], ['goli finished', 'STOCK_OUT'], ['dabba khali', 'STOCK_OUT'],
   ])('%s -> %s', (text, intent) => expect(matchIntent(text).intent).toBe(intent));
 
   it('extracts minutes and purpose', () => {

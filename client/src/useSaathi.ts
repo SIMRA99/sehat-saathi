@@ -79,7 +79,11 @@ export function useSaathi() {
   const unplugAi = (off: boolean) => { plug.aiOff = off; setAiOff(off); };
 
   useEffect(() => {
-    fetch('/api/health')
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const started = Date.now();
+    const DELAYS = [2000, 4000, 8000];
+    const load = (attempt: number) => fetch('/api/health')
       .then((r) => r.json() as Promise<{
         llm: 'key_set' | 'key_not_set';
         llmProvider?: 'openai' | 'anthropic' | 'azure' | null;
@@ -94,6 +98,7 @@ export function useSaathi() {
         cloud?: boolean;
       }>)
       .then((h) => {
+        if (stopped) return;
         app.saathi.aiStatus = h.llm;
         setRates(h.rates ?? null);
         app.saathi.callsReady = h.calls === true;
@@ -109,7 +114,13 @@ export function useSaathi() {
         }
         bump();
       })
-      .catch(() => {});
+      .catch(() => {
+        // A cold server may still be starting: try again with a growing pause, for about three minutes.
+        if (stopped || Date.now() - started > 180000) return;
+        timer = setTimeout(() => load(attempt + 1), DELAYS[attempt] ?? 15000);
+      });
+    load(0);
+    return () => { stopped = true; clearTimeout(timer); };
   }, [app]);
 
   useEffect(() => {
