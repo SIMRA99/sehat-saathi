@@ -30,7 +30,9 @@ export const PLAIN_VOICE: CallVoice = {
   available: false,
 };
 
-const PIECE_CHARS = 300;
+// Measured live: a two-sentence reply made as one piece took 1.7 to 2.5 s, a short sentence 0.55 s.
+// So sentences are made side by side, and only very short neighbours share a piece.
+const PIECE_CHARS = 90;
 const KEEP_MS = 6 * 60 * 60_000;
 const MAX_PIECES = 400;
 const MAX_BYTES = 30 * 1024 * 1024;
