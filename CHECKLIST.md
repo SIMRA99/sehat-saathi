@@ -28,7 +28,7 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [x] Second safety AI ("police") checks risky wording before it is spoken. It is given up to five facts the code has already acted on (for example that her question is being passed to the family).
 - [x] Risk rating on every reply: Low, Medium, High, Critical.
 - [x] **Agent brain page** (Family dashboard → Agent brain): each reply with its risk, whether the AI's words were spoken or blocked (the blocked draft is shown struck through) and each stage it passed through, with timing.
-- [x] Safety rehearsal: over 1,200 automated tests (1,220 pass; 42 are skipped because they need a real AI key), including 39 health scenes played against misbehaving stand-in AI models.
+- [x] Safety rehearsal: over 1,400 automated tests (1,435 pass; 42 are skipped because they need a real AI key), including 39 health scenes played against misbehaving stand-in AI models.
 - [x] Live check of real AI replies (`client/src/__tests__/live/liveReplies.test.ts`, runs only with `LIVE_AI=1`): 12 sentences each in English and Hindi. It reports how many were answered in the AI's own words, why the others were not, and how fast.
 
 ### Emergency

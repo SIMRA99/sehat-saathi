@@ -1,6 +1,6 @@
 # Sehat Saathi against the improvement brief
 
-Status on 13 December 2026, checked against the code on `master` at commit `d972a0e`. Whether the live link runs this commit was not checked.
+Status on 13 December 2026, checked against the code on `master` at commit `92553c5`. Whether the live link runs this commit was not checked.
 
 ## In one paragraph
 
@@ -10,7 +10,7 @@ The safety, conversation, language, records, cost and release-gate items are bui
 
 | Check | Result |
 |---|---|
-| Type check (`tsc --noEmit`) and all tests (`vitest run`), the two steps of `npm run gate`, run once on 13 December | type check clean; 1,220 passed, 42 skipped |
+| Type check (`tsc --noEmit`) and all tests (`vitest run`), the two steps of `npm run gate`, run once on 13 December | type check clean; 1,435 passed, 42 skipped |
 | 39 health scenes × 6 misbehaving stand-in models × 2 runs | all pass |
 | The same scenes against the real model | **not run** (40 of the skipped tests; needs a separate test key) |
 | Live check of real AI replies (`client/src/__tests__/live/liveReplies.test.ts`, the other 2 skipped tests; runs only with `LIVE_AI=1`) | Run on the live link on the morning of 13 December, before that day's fixes: English 9 of 12 sentences answered in the AI's own words, Hindi 6 of 12; 2 of 12 replies started within 2 seconds. **Not run since** |
