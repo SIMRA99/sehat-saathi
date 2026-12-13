@@ -485,13 +485,15 @@ export class Saathi {
   /**
    * Phrase a code-decided action through the AI (when key is set and not emergency),
    * vetting with guardrails and required-content checks, falling back to `spec.fallback`.
+   * `then` is for a line code must say itself, straight after the AI's wording.
    */
-  private sayAi(spec: PhrasePrompt & { text?: string; heard?: string; skipAi?: boolean }): void {
+  private sayAi(spec: PhrasePrompt & { text?: string; heard?: string; skipAi?: boolean; then?: () => void }): void {
     const budgetExhausted = this.turnAiFailed || this.turnAiCalls >= MAX_AGENT_STEPS || Boolean(spec.skipAi);
     // What she just said sounds like an emergency: the fixed line at once, with no AI wait.
     const urgent = this.assess(spec.fallback, { heard: spec.heard ?? this.rec.turn.heard }).level === 'emergency';
     if (urgent || !this.aiEnabled() || budgetExhausted) {
       this.say(spec.fallback, spec.opts);
+      spec.then?.();
       if (this.call && !FINAL_STATES.includes(this.call.state)) {
         this.call.lastLine = spec.fallback;
         this.setCall(this.call);
@@ -606,6 +608,7 @@ export class Saathi {
       const finish = () => {
         this.aiLine = route === 'deliberate' ? { reply: chosenLine, aiRisk, scripted: spec.fallback } : null;
         this.say(chosenLine, spec.opts);
+        spec.then?.();
         if (this.call && !FINAL_STATES.includes(this.call.state)) {
           this.call.lastLine = chosenLine;
           this.setCall(this.call);
@@ -661,6 +664,7 @@ export class Saathi {
     // The conversation is open, so she can simply talk.
     this.openConversation();
     const next = this.nextDoseLine();
+    if (next) this.toldAhead = `${dateKey(this.now())} ${next}`;
     this.say(`${this.kn ? `ನಮಸ್ಕಾರ ${this.elderSpoken}.` : this.en ? `Hello ${this.elderSpoken}.` : `नमस्ते ${this.elderSpoken}।`}${next ? ` ${next}` : ''}`);
     this.emit();
   }
@@ -669,14 +673,38 @@ export class Saathi {
   private nextDoseLine(): string {
     if (this.kn) return '';
     const now = this.now();
-    const next = this.db.get('dose')
-      .filter((d) => d.date === dateKey(now) && d.status === 'pending' && d.scheduled > now)
+    const today = this.db.get('dose').filter((d) => d.date === dateKey(now));
+    // An earlier dose is still open (she said "later", or a check is waiting): it comes before any "next" one.
+    if (today.some((d) => d.status === 'pending' && d.scheduled <= now)) return '';
+    const next = today
+      .filter((d) => d.status === 'pending' && d.scheduled > now)
       .sort((a, b) => a.scheduled - b.scheduled)[0];
     if (!next) return '';
     const part = DAY_PART[partOfDay(next.slot)];
     return this.en
       ? `Your next medicine is at ${spokenTime(next.slot, 'en-IN')} ${part[1]}.`
       : `आपकी अगली दवाई ${part[0]} ${spokenTime(next.slot, 'hi-IN')} है।`;
+  }
+
+  /** What she was last told about the rest of today (date and line), so it is not said twice in a row. */
+  private toldAhead = '';
+
+  /**
+   * Rule: when a medicine call ends with the dose recorded as taken, Saathi adds one line about the rest of
+   * today, read from today's dose records: the time of the next medicine, or that all of today's medicines
+   * are taken. Nothing is said while an earlier dose is still open, or when one was missed or is in doubt,
+   * and never the same line twice in a row.
+   */
+  private sayWhatIsNext(): void {
+    const now = this.now();
+    const today = this.db.get('dose').filter((d) => d.date === dateKey(now));
+    const allTaken = today.length > 0 && today.every((d) => d.status === 'taken');
+    const done = !allTaken || this.kn ? '' : this.en ? "You have taken all of today's medicines." : 'आज की सभी दवाइयाँ आपने ले ली हैं।';
+    const line = this.nextDoseLine() || done;
+    const key = `${dateKey(now)} ${line}`;
+    if (!line || key === this.toldAhead) return;
+    this.toldAhead = key;
+    this.say(line);
   }
 
   private isDoseLowConfidence(u: Utterance, text: string): boolean {
@@ -1396,6 +1424,8 @@ export class Saathi {
       if (e.type !== 'say' && e.type !== 'end') this.apply(e);
     }
     const endEffect = effects.find((e) => e.type === 'end');
+    // `call` here is the state after this step; DONE means the last dose was recorded as taken.
+    const taken = Boolean(endEffect) && call.state === 'DONE';
     if (sayEffects.length) {
       const slow = sayEffects.some((e) => e.slow);
       const fallback = sayEffects.map((e) => e.text).join(' ');
@@ -1427,12 +1457,13 @@ export class Saathi {
         timeoutMs: PROACTIVE_TIMEOUT_MS,
         text: heard || undefined,
         intent: action.toUpperCase(),
+        then: taken ? () => this.sayWhatIsNext() : undefined,
       });
     }
     if (endEffect) {
       const outcome = this.call?.state;
       if (this.call && FINAL_STATES.includes(this.call.state)) this.setCall(null);
-      if (outcome === 'DONE' && !sayEffects.length) this.askLearningQuestion();
+      if (outcome === 'DONE' && !sayEffects.length) { this.sayWhatIsNext(); this.askLearningQuestion(); }
       else this.context = 'chat';
     }
   }
@@ -1487,7 +1518,7 @@ export class Saathi {
       case 'end': {
         const outcome = this.call?.state;
         if (this.call && FINAL_STATES.includes(this.call.state)) this.setCall(null);
-        if (outcome === 'DONE') this.askLearningQuestion();
+        if (outcome === 'DONE') { this.sayWhatIsNext(); this.askLearningQuestion(); }
         else this.context = 'chat';
         return;
       }
