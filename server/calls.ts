@@ -229,7 +229,8 @@ export function registerCalls(app: Express, opts: {
     const talk = talks.get(token);
     if (!talk) return void res.type('application/xml').send(EMPTY_XML);
     const heard = typeof req.body?.Speech === 'string' ? req.body.Speech : '';
-    console.log(`${talk.role === 'incoming' ? 'Incoming call' : 'Emergency call'}: they ${heard ? 'said something' : 'said nothing that was heard'}`);
+    // Only the names of what the phone service sent, never the words: enough to see why nothing was heard.
+    console.log(`${talk.role === 'incoming' ? 'Incoming call' : 'Emergency call'}: they ${heard ? 'said something' : `said nothing that was heard (sent: ${Object.keys(req.body ?? {}).filter((k) => /^[A-Za-z]{1,30}$/.test(k)).slice(0, 20).join(',') || 'nothing'})`}`);
     // Someone who phoned and describes an emergency is told to call 112 at once, and the family number is rung.
     if (talk.role === 'incoming' && heard && detectDistress(heard)) {
       const to = config?.numbers.family;

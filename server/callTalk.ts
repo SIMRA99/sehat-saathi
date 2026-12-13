@@ -83,18 +83,23 @@ const speak = (s: TalkSession, text: string) => {
  * `first` is spoken before listening starts, outside GetInput, so it is heard even if the phone
  * service cannot listen in this language (its docs do not confirm Hindi speech recognition).
  */
+/** The goodbye when someone who phoned cannot be heard at all. */
+const bye = (s: TalkSession): string => hindi(s) ? 'मुझे आपकी आवाज़ नहीं आ रही। आप कभी भी दोबारा फ़ोन कर सकते हैं। नमस्ते।' : 'I cannot hear you now. You can call me again any time. Goodbye.';
+
 export function listenXml(s: TalkSession, token: string, publicUrl: string, said: string[], first: string[] = []): string {
   const v = voiceOf(s);
-  const bye = s.role === 'incoming'
-    ? (hindi(s) ? 'मुझे आपकी आवाज़ नहीं आ रही। आप कभी भी दोबारा फ़ोन कर सकते हैं। नमस्ते।' : 'I cannot hear you now. You can call me again any time. Goodbye.')
-    : hindi(s) ? 'ठीक है, मैं फ़ोन रख रही हूँ। ऐप पर सारी जानकारी है। धन्यवाद।' : 'All right, I will hang up now. All the details are in the app. Thank you.';
+  const bye = hindi(s) ? 'ठीक है, मैं फ़ोन रख रही हूँ। ऐप पर सारी जानकारी है। धन्यवाद।' : 'All right, I will hang up now. All the details are in the app. Thank you.';
   return '<?xml version="1.0" encoding="UTF-8"?><Response>'
     + first.map((t) => speak(s, t)).join('')
     + `<GetInput action="${escapeXml(`${publicUrl}${TURN_PATH}/${token}`)}" method="POST" inputType="speech" language="${v.listen}" `
-    + `executionTimeout="${s.role === 'incoming' ? 20 : 12}" speechEndTimeout="auto" retries="1" redirect="true" log="false">`
+    + `executionTimeout="${s.role === 'incoming' ? 30 : 12}" speechEndTimeout="auto" retries="1" redirect="true" log="false">`
     + said.map((t) => speak(s, t)).join('')
     + '</GetInput>'
-    + speak(s, bye) + '<Hangup/></Response>';
+    // Someone who phoned is never cut off for one unheard answer: nothing heard comes back as an empty turn,
+    // and Saathi says she is listening. (The registration call does the same, and that is heard on a real phone.)
+    + (s.role === 'incoming'
+      ? `<Redirect method="POST">${escapeXml(`${publicUrl}${TURN_PATH}/${token}`)}</Redirect></Response>`
+      : `${speak(s, bye)}<Hangup/></Response>`);
 }
 
 const hangupXml = (s: TalkSession, text: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${speak(s, text)}<Hangup/></Response>`;
@@ -206,8 +211,8 @@ export async function talkTurn(
   if (!text) {
     s.silences++;
     const phoned = s.role === 'incoming';
-    if (s.silences >= (phoned ? 3 : 2)) return hangupXml(s, hindi(s) ? 'मैं फ़ोन रख रही हूँ। धन्यवाद।' : phoned ? 'I will hang up now. Call me again any time. Goodbye.' : 'I will hang up now. Thank you.');
-    if (phoned) return listenXml(s, token, publicUrl, [hindi(s) ? 'मैं सुन रही हूँ। आप बोलिए।' : 'I am listening. Please go on.']);
+    if (s.silences >= (phoned ? 4 : 2)) return hangupXml(s, phoned ? bye(s) : hindi(s) ? 'मैं फ़ोन रख रही हूँ। धन्यवाद।' : 'I will hang up now. Thank you.');
+    if (phoned) return listenXml(s, token, publicUrl, [hindi(s) ? 'मैं सुन रही हूँ। आप बोलिए।' : s.silences === 1 ? 'I am listening. Please go on.' : 'I could not hear that. Please say it once more, a little louder.']);
     return listenXml(s, token, publicUrl, [hindi(s) ? 'क्या आप कुछ पूछना चाहते हैं?' : 'Is there anything you would like to ask?']);
   }
   s.silences = 0;

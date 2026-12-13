@@ -21,6 +21,9 @@ describe('someone phones Saathi', () => {
     expect(xml).toContain('Hello Kamala, this is Saathi.');
     expect(xml).toMatch(/<GetInput[^>]*inputType="speech"[^>]*language="en-IN"/);
     expect(xml).toContain(`${URL}/voice/turn/${token}`);
+    // Nothing heard: the call comes back for another try instead of ending.
+    expect(xml).toContain(`<Redirect method="POST">${URL}/voice/turn/${token}</Redirect>`);
+    expect(xml).not.toContain('<Hangup/>');
   });
 
   it('knows the saved medicine times, and says the list is not a record of today', () => {
@@ -50,11 +53,12 @@ describe('someone phones Saathi', () => {
     expect(xml).toContain('<GetInput');
   });
 
-  it('asks her to say it again when the AI fails, and stays on the line through two silences', async () => {
+  it('asks her to say it again when the AI fails, and stays on the line through three silences', async () => {
     const { s, token } = session();
     const failed = await talkTurn(s, token, 'hello', URL, null, fetch, false);
     expect(failed).toContain('Could you say it once more?');
     expect(await talkTurn(s, token, '', URL, null, fetch, false)).toContain('I am listening');
+    expect(await talkTurn(s, token, '', URL, null, fetch, false)).toContain('a little louder');
     expect(await talkTurn(s, token, '', URL, null, fetch, false)).toContain('<GetInput');
     expect(await talkTurn(s, token, '', URL, null, fetch, false)).toContain('<Hangup/>');
   });
