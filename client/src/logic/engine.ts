@@ -2359,6 +2359,17 @@ export class Saathi {
     const PART = DAY_PART;
     const i = this.kn ? 2 : this.en ? 1 : 0;
     const when = (t: string) => (this.en ? `${spokenTime(t, this.lang)} ${PART[partOfDay(t)][1]}` : `${PART[partOfDay(t)][i]} ${spokenTime(t, this.lang)}`);
+    // "When is my next medicine?" is answered with the next one still open today, not the whole list.
+    if (!purpose && medicineTimeAsk(text)?.next) {
+      const due = this.db.get('dose').filter((d) => d.date === dateKey(this.now()) && d.status === 'pending').sort((x, y) => x.scheduled - y.scheduled)[0];
+      const m = due && meds.find((x) => x.id === due.medicineId);
+      this.rec.decision({ heard: text, route: 'habit', intent: 'MEDICINE_TIMES', chosen: m ? `Read the next open dose from today's list (${m.name})` : 'Nothing is left on today\'s list' });
+      if (!m || !due) return this.say(this.kn ? 'ಇಂದಿನ ಪಟ್ಟಿಯಲ್ಲಿ ಇನ್ನು ಮಾತ್ರೆ ಇಲ್ಲ.' : this.en ? 'There are no more medicines on your list for today.' : 'आज की सूची में अब कोई दवाई बाकी नहीं है।');
+      // The Kannada wording has not been reviewed by a native speaker.
+      return this.say(this.kn ? `ನಿಮ್ಮ ಮುಂದಿನ ಮಾತ್ರೆ ${PURPOSE_LABEL_KN[m.purpose] ?? m.name}, ${when(due.slot)}.`
+        : this.en ? `Your next medicine is your ${PURPOSE_LABEL_EN[m.purpose] ?? m.name} medicine, at ${when(due.slot)}.`
+          : `आपकी अगली दवाई ${PURPOSE_LABEL_HI[m.purpose] ?? toDevanagari(m.name)} की है, ${when(due.slot)}।`);
+    }
     const lines = meds.map((m) => {
       const times = m.schedule.map((s) => when(s.time));
       const list = times.join(this.kn ? ' ಮತ್ತು ' : this.en ? ' and ' : ' और ');
@@ -2448,15 +2459,17 @@ export class Saathi {
 
   /** AI-first agent turn: calls the model with tools and falls back to scripted rules on failure/rejection. */
   /**
-   * What code answers with its own words without waiting for the AI: an extra dose and a doubt about
-   * a dose. Health questions and the facts the family entered go to the AI first when it is on; the
-   * rules still answer them when the AI is off, slow, or rejected.
+   * What code answers with its own words without waiting for the AI: an extra dose, a doubt about a
+   * dose, and the facts the family entered (medicine names and times). Health questions go to the AI
+   * first when it is on; the rules still answer them when the AI is off, slow, or rejected.
    */
   private rulesAnswerAtOnce(mode: 'dose' | 'question' | 'chat', text: string): boolean {
     if (!this.fastPath || mode !== 'chat') return false;
-    // Only what must never wait for or depend on a model: an extra dose, or doubt about a dose already taken.
-    // Every other question goes to the AI first; code checks what it decided.
-    return isExtraDose(text) || unsureAboutDose(text, this.p);
+    // What must never wait for or depend on a model: an extra dose, or doubt about a dose already taken.
+    // And the two facts read straight from the family's list (times and names): measured on the live link,
+    // the rules give the exact answer in 0.1 s where the AI took 2.3 s and passed the question to the family.
+    // Every other question, health questions included, goes to the AI first; code checks what it decided.
+    return isExtraDose(text) || unsureAboutDose(text, this.p) || Boolean(medicineTimeAsk(text)) || Boolean(medicineNameAsk(text));
   }
 
   private runAiTurn(mode: 'dose' | 'question' | 'chat', u: Utterance, text: string): void {

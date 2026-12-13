@@ -11,24 +11,27 @@ const TIME_ASK = ['kitne baje', 'kitne bje', 'kab leni', 'kab lena', 'kab khani'
 const MED_WORDS = ['goli', 'goliyan', 'goliyon', 'davaiyan', 'davaiyon', 'dawaiyon', 'dawai', 'dawaiyan', 'dawa', 'davai', 'medicine', 'medicines', 'tablet', 'tablets', 'capsule', 'pill', 'pills', 'dose', 'गोली', 'दवाई', 'ಮಾತ್ರೆ', 'ಔಷಧಿ'];
 
 /** "Meri BP ki goli kitne baje hai?": the purpose named, or '' for all medicines; null if it is not such a question. */
-export function medicineTimeAsk(text: string): { purpose: string } | null {
+export function medicineTimeAsk(text: string): { purpose: string; next?: boolean } | null {
   const norm = normalize(text);
-  if (!has(norm, TIME_ASK) || !has(norm, [...MED_WORDS, 'bp', 'sugar', 'heart', 'dil'])) return null;
-  const purpose = has(norm, ['bp', 'blood pressure', 'बीपी', 'ಬಿಪಿ']) ? 'bp'
+  if (!has(norm, TIME_ASK) || !has(norm, [...MED_WORDS, 'bp', 'sugar', 'heart', 'dil', 'thyroid', 'vitamin', 'multivitamin'])) return null;
+  return { purpose: purposeNamed(norm), ...(has(norm, ['next', 'agli', 'agla', 'अगली', 'अगला']) ? { next: true } : {}) };
+}
+
+/** The medicine a question names by what it is for, or '' when it names none. */
+function purposeNamed(norm: string): string {
+  return has(norm, ['bp', 'blood pressure', 'बीपी', 'ಬಿಪಿ']) ? 'bp'
     : has(norm, ['sugar', 'diabetes', 'शुगर', 'ಶುಗರ್']) ? 'sugar'
-      : has(norm, ['heart', 'dil', 'दिल', 'ಹೃದಯ']) ? 'heart' : '';
-  return { purpose };
+      : has(norm, ['heart', 'dil', 'दिल', 'ಹೃದಯ']) ? 'heart'
+        : has(norm, ['thyroid', 'थायराइड', 'थायरॉइड']) ? 'thyroid'
+          : has(norm, ['vitamin', 'multivitamin', 'विटामिन']) ? 'vitamin' : '';
 }
 
 const NAME_ASK = ['naam kya', 'nam kya', 'nam batao', 'nam bataiye', 'nam bata do', 'kya nam', 'naam bataiye', 'naam batao', 'naam bataiye', 'naam bata do', 'kya naam', 'name kya', 'what is the name', 'whats the name', 'name of my', 'what is my medicine called', 'tablet called', 'tablets called', 'medicine called', 'medicines called', 'pill called', 'what are my medicines', 'kaun kaun si dawai', 'kaun si dawai leti', 'kaunsi dawai leti', 'kaun si dawaiyan', 'kaunsi dawaiyan', 'kaun kaun si goli', 'नाम क्या', 'ಹೆಸರು ಏನು', 'ಹೆಸರೇನು'];
 /** "Beta, meri dawai ka naam kya hai?": the purpose named, or '' for all medicines; null if it is not such a question. */
 export function medicineNameAsk(text: string): { purpose: string } | null {
   const norm = normalize(text);
-  if (!has(norm, NAME_ASK) || !has(norm, [...MED_WORDS, 'bp', 'sugar', 'heart', 'dil'])) return null;
-  const purpose = has(norm, ['bp', 'blood pressure', 'बीपी', 'ಬಿಪಿ']) ? 'bp'
-    : has(norm, ['sugar', 'diabetes', 'शुगर', 'ಶುಗರ್']) ? 'sugar'
-      : has(norm, ['heart', 'dil', 'दिल', 'ಹೃದಯ']) ? 'heart' : '';
-  return { purpose };
+  if (!has(norm, NAME_ASK) || !has(norm, [...MED_WORDS, 'bp', 'sugar', 'heart', 'dil', 'thyroid', 'vitamin', 'multivitamin'])) return null;
+  return { purpose: purposeNamed(norm) };
 }
 
 const LONELY = ['akeli', 'akela', 'akelapan', 'udaas', 'udas', 'lonely', 'feel alone', 'feeling alone', 'mann nahi lag', 'man nahi lag', 'koi baat nahi karta', 'अकेली', 'अकेला', 'उदास', 'ಒಂಟಿ', 'ಬೇಸರ'];
