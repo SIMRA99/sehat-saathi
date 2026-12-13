@@ -285,7 +285,7 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
 
   app.all(`${FT_PATH}/answer/:token`, voiceLimit, (req, res) => {
     const s = store.get(String(req.params.token));
-    console.log(`Registration call answered (${s ? 'session found' : 'unknown or expired'})`);
+    console.log(`Registration call answered (${s ? 'session found' : 'unknown or expired'}, ${s?.lang ?? '?'})`);
     res.type('application/xml').send(s && s.step < 0 ? ftOpeningXml(s, String(req.params.token), base) : xml('<Hangup/>'));
   });
 
@@ -305,7 +305,7 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
     const s = store.get(String(req.params.token));
     const b = req.body ?? {};
     const why = [b.HangupCauseName, b.HangupCause, b.HangupSource].filter((x) => typeof x === 'string' && x).join(' / ').replace(/[^\w /.-]/g, '').slice(0, 120);
-    console.log(`Registration call ended (${why || 'no cause given'}, ${String(b.Duration ?? '?').replace(/\D/g, '')}s, ${s ? `after question ${s.step + 1}` : 'session gone'})`);
+    console.log(`Registration call ended (${why || 'no cause given'}, ${String(b.Duration ?? '?').replace(/\D/g, '')}s, ${s ? `after question ${s.step + 1}` : 'session gone'}, ${s?.lang ?? '?'})`);
     if (s && (s.status === 'in_call' || s.status === 'calling')) {
       if (s.status === 'calling') s.status = 'failed'; // never picked up
       else finish(s);

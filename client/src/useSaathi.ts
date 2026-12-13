@@ -167,7 +167,7 @@ export function useSaathi() {
     app.db.replaceAll(tables);
     bump();
   };
-  const loadDemo = () => replaceData(demoTables());
+  const loadDemo = () => replaceData(demoTables(Date.now(), app.saathi.p.elder.language === 'en-IN' ? 'en-IN' : 'hi-IN'));
   const startFresh = () => {
     // Clearing everything includes the original pictures kept on the server.
     void forgetStoredPhotos(app.db.get('image').length > 0);

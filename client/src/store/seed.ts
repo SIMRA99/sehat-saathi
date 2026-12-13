@@ -1,25 +1,31 @@
 import { syncHealthBeliefs } from '../logic/healthMemory';
 import { addDays, atTime, dateKey, MINUTE } from '../logic/time';
-import type { Alert, Belief, Consult, Dose, Episode, ImageRecord, ProtectedItem, Tables } from './types';
+import type { Alert, Belief, Consult, Dose, Elder, Episode, ImageRecord, ProtectedItem, Tables } from './types';
 
-export const seedProtected = (): ProtectedItem => ({
+export const seedProtected = (lang: Elder['language'] = 'hi-IN'): ProtectedItem => {
+  const en = lang === 'en-IN';
+  return {
   elder: {
-    name: 'Amma', age: 72, language: 'hi-IN', addressAs: 'Amma', gender: 'female',
+    name: 'Amma', age: 72, language: en ? 'en-IN' : 'hi-IN', addressAs: 'Amma', gender: 'female',
     address: '14, Sample Colony, Indira Nagar, Lucknow 226016',
     conditions: ['diabetes', 'high blood pressure', 'heart stent (2023)'],
     allergies: ['penicillin'], avoid: ['grapefruit', 'sweets'], hasGlucometer: true, canTakePhotos: false,
-    allowed: ['dal', 'roti', 'sabzi', 'dahi'], hasBpMachine: false, proofPhotoIds: [],
+    allowed: en ? ['lentils', 'flatbread', 'vegetables', 'yoghurt'] : ['dal', 'roti', 'sabzi', 'dahi'], hasBpMachine: false, proofPhotoIds: [],
   },
   medicines: [
-    { id: 'bp', name: 'BP', purpose: 'bp', description: 'chhoti safed gol goli', unit: 'goli', quantity: 1, flexMin: 60,
-      schedule: [{ time: '09:00', anchor: 'breakfast' }], storage: 'rasoi ki almari', extraDoseRisk: 'low' },
-    { id: 'sugar', name: 'Sugar', purpose: 'sugar', description: 'lambi safed goli', unit: 'goli', quantity: 1, flexMin: 60,
-      schedule: [{ time: '09:00', anchor: 'breakfast' }, { time: '21:00', anchor: 'dinner' }], storage: 'rasoi ki almari', extraDoseRisk: 'high' },
-    { id: 'heart', name: 'Heart', purpose: 'heart', description: 'gulabi capsule', unit: 'capsule', quantity: 1, flexMin: 30,
-      schedule: [{ time: '21:00', anchor: 'dinner' }], storage: 'bedroom ki side table', extraDoseRisk: 'high' },
+    { id: 'bp', name: 'BP', purpose: 'bp', description: en ? 'small white round tablet' : 'chhoti safed gol goli', unit: 'goli', quantity: 1, flexMin: 60,
+      schedule: [{ time: '09:00', anchor: 'breakfast' }], storage: en ? 'kitchen cupboard' : 'rasoi ki almari', extraDoseRisk: 'low' },
+    { id: 'sugar', name: 'Sugar', purpose: 'sugar', description: en ? 'long white tablet' : 'lambi safed goli', unit: 'goli', quantity: 1, flexMin: 60,
+      schedule: [{ time: '09:00', anchor: 'breakfast' }, { time: '21:00', anchor: 'dinner' }], storage: en ? 'kitchen cupboard' : 'rasoi ki almari', extraDoseRisk: 'high' },
+    { id: 'heart', name: 'Heart', purpose: 'heart', description: en ? 'pink capsule' : 'gulabi capsule', unit: 'capsule', quantity: 1, flexMin: 30,
+      schedule: [{ time: '21:00', anchor: 'dinner' }], storage: en ? 'bedroom side table' : 'bedroom ki side table', extraDoseRisk: 'high' },
   ],
   combinations: [{ a: 'Heart', b: 'ibuprofen', note: 'Painkillers like ibuprofen should not be taken with the heart capsule.' }],
-  comfortPlan: [
+  comfortPlan: en ? [
+    { symptom: 'dizzy', steps: ['Sit down.', 'Check your sugar.'], lowSugarStep: 'Take a glucose tablet or something sweet.', lowSugarBelow: 70 },
+    { symptom: 'acidity', steps: ['Sip some lukewarm water.', 'Sit upright.'] },
+    { symptom: 'sleep', steps: ['Close your eyes and breathe slowly.'] },
+  ] : [
     { symptom: 'dizzy', steps: ['Baith jaiye.', 'Sugar check kijiye.'], lowSugarStep: 'Ek glucose tablet ya meetha lijiye.', lowSugarBelow: 70 },
     { symptom: 'acidity', steps: ['Gungune paani ki chuski lijiye.', 'Seedha baithiye.'] },
     { symptom: 'sleep', steps: ['Aankhen band karke dheere saans lijiye.'] },
@@ -33,7 +39,8 @@ export const seedProtected = (): ProtectedItem => ({
   declarationAccepted: true,
   declaration: { accurate: true, doctorReviewed: true, terms: true },
   activated: true,
-});
+  };
+};
 
 /** Small deterministic random numbers, so the sample history is the same on every load. */
 function random(seed: number) {
@@ -48,7 +55,8 @@ const HISTORY_DAYS = 60;
  * than morning ones (less so this month), the morning dose is confirmed about 20 minutes late,
  * breakfast moved from 8:30 to 9:00 three weeks ago, and dizziness comes in the afternoon.
  */
-function history(p: ProtectedItem, today: string) {
+function history(p: ProtectedItem, today: string, lang: Elder['language'] = 'hi-IN') {
+  const en = lang === 'en-IN';
   const rnd = random(7);
   const dose: Dose[] = [];
   const episode: Episode[] = [];
@@ -73,9 +81,9 @@ function history(p: ProtectedItem, today: string) {
           continue;
         }
         if (recent && roll > 0.985) {
-          dose.push({ ...base, status: 'unsure', attempts: 1, callbacks: 0, transcript: 'yaad nahi' });
+          dose.push({ ...base, status: 'unsure', attempts: 1, callbacks: 0,           transcript: en ? 'not sure' : 'yaad nahi' });
           consult.push({
-            id: `seed-c-${consult.length}`, ts: scheduled + 5 * MINUTE, kind: 'unsure', doseId: base.id, heard: 'yaad nahi',
+                      id: `seed-c-${consult.length}`, ts: scheduled + 5 * MINUTE, kind: 'unsure', doseId: base.id, heard: en ? 'not sure' : 'yaad nahi',
             summary: `Amma is not sure whether she took the ${m.name} dose due at ${s.time}`, options: ['skip', 'take_now', 'will_call'],
             status: 'answered', answer: { choice: 'skip', ts: scheduled + 20 * MINUTE }, relayed: true,
           });
@@ -84,7 +92,7 @@ function history(p: ProtectedItem, today: string) {
         // Morning doses wait for breakfast: about 20 minutes late. Night doses are close to time.
         const delay = night ? 3 + Math.round(rnd() * 12) : 8 + Math.round(rnd() * 25);
         const callbacks = rnd() < 0.08 ? 1 : 0;
-        dose.push({ ...base, status: 'taken', confirmedAt: scheduled + (delay + callbacks * 30) * MINUTE, attempts: 1 + callbacks, callbacks, transcript: 'haan le li' });
+        dose.push({ ...base, status: 'taken', confirmedAt: scheduled + (delay + callbacks * 30) * MINUTE, attempts: 1 + callbacks, callbacks, transcript: en ? 'yes, I took it' : 'haan le li' });
       }
     }
     // Breakfast at 8:30 until three weeks ago, then 9:00; logged every few days.
@@ -93,11 +101,11 @@ function history(p: ProtectedItem, today: string) {
   }
   // Symptoms: afternoon dizziness, more often this month; a little acidity at night.
   for (const [ago, time] of [[27, '14:20'], [19, '15:05'], [11, '14:40'], [3, '14:00'], [45, '15:30']] as const) {
-    add({ ts: at(ago, time), type: 'distress', text: 'Reported dizziness: "chakkar aa raha hai"', salience: 1, confidence: 0.9 });
-    add({ ts: at(ago, time) + MINUTE, type: 'comfort_step', text: 'Baith jaiye. Sugar check kijiye.', salience: 0.5 });
+    add({ ts: at(ago, time), type: 'distress',     text: en ? 'Reported dizziness: "I feel dizzy"' : 'Reported dizziness: "chakkar aa raha hai"', salience: 1, confidence: 0.9 });
+        add({ ts: at(ago, time) + MINUTE, type: 'comfort_step', text: en ? 'Sit down. Check your sugar.' : 'Baith jaiye. Sugar check kijiye.', salience: 0.5 });
     add({ ts: at(ago, time) + 20 * MINUTE, type: 'better', text: 'Felt better after dizziness', salience: 0.5 });
   }
-  for (const ago of [22, 8]) add({ ts: at(ago, '22:10'), type: 'distress', text: 'Reported acidity: "seene mein jalan"', salience: 1, confidence: 0.9 });
+  for (const ago of [22, 8]) add({ ts: at(ago, '22:10'), type: 'distress', text: en ? 'Reported acidity: "burning in my chest"' : 'Reported acidity: "seene mein jalan"', salience: 1, confidence: 0.9 });
   for (const ago of [16, 5]) add({ ts: at(ago, '21:15'), type: 'forgot', text: 'Forgot to take Heart (21:00)', salience: 0.8 });
   return { dose, episode, alert, consult };
 }
@@ -129,24 +137,25 @@ function demoImages(now: number): ImageRecord[] {
 }
 
 /** The demo shown in the app: one medicine in the morning, one at night, with real names and photos. */
-export function demoTables(now = Date.now()): Tables {
-  const p = seedProtected();
+export function demoTables(now = Date.now(), lang: Elder['language'] = 'hi-IN'): Tables {
+  const en = lang === 'en-IN';
+  const p = seedProtected(lang);
   p.medicines = p.medicines.filter((m) => m.id === 'bp' || m.id === 'heart').map((m) => (m.id === 'bp'
     ? { ...m, name: 'Amlodipine 5 mg' }
-    : { ...m, name: 'Clopidogrel 75 mg', description: 'gulabi gol goli', unit: 'goli' as const }));
+    : { ...m, name: 'Clopidogrel 75 mg', description: en ? 'pink round tablet' : 'gulabi gol goli', unit: 'goli' as const }));
   // The demo shows the full emergency flow, so the emergency services are contacted too.
   p.settings = { ...p.settings, callEmergencyServices: true };
   p.combinations = [{ a: 'Clopidogrel 75 mg', b: 'ibuprofen', note: 'Painkillers like ibuprofen should not be taken with Clopidogrel (bleeding risk).' }];
-  const tables = seedTables(now, p);
+  const tables = seedTables(now, p, lang);
   // Enough stock that the demo calls don't also ask for a count.
   tables.stock = p.medicines.map((m) => ({ medicineId: m.id, count: 20, seq: 0 }));
   tables.image = demoImages(now);
   return tables;
 }
 
-export function seedTables(now = Date.now(), p: ProtectedItem = seedProtected()): Tables {
+export function seedTables(now = Date.now(), p: ProtectedItem = seedProtected(), lang: Elder['language'] = 'hi-IN'): Tables {
   const today = dateKey(now);
-  const { dose, episode, alert, consult } = history(p, today);
+  const { dose, episode, alert, consult } = history(p, today, lang);
   const later = atTime(addDays(today, 3), '12:00');
   // Breakfast comes first: it is the belief that is re-checked first in chat.
   const learnedDate = addDays(today, -1);

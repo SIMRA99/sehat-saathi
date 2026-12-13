@@ -28,7 +28,7 @@ const MAX_KEPT = 20;
 const VOICE = 'voice="Polly.Raveena" language="en-IN"';
 
 export type ProgressConfig = { url: string; number: string; authId: string; authToken: string; from: string; publicUrl: string; dailyLimit: number };
-export type ProgressNote = { id: string; listen: boolean; text: string };
+export type ProgressNote = { id: string; listen: false | 'en-IN' | 'hi-IN'; text: string };
 
 /** Settings from the environment, or null when the feature is off (no https file address, number, Plivo keys or public address). */
 export function readProgressCalls(env: Env): ProgressConfig | null {
@@ -46,15 +46,16 @@ export function readProgressCalls(env: Env): ProgressConfig | null {
 const clean = (raw: unknown, max: number): string =>
   typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '';
 
-/** Line 1 is "#id" or "#id listen"; the rest is the words to speak. Anything else gives null. */
+/** Line 1 is "#id", "#id listen" or "#id listen hi" (listen in Hindi); the rest is the words to speak. Anything else gives null. */
 export function parseNote(raw: string): ProgressNote | null {
   const head = raw.slice(0, MAX_FILE_CHARS);
   const nl = head.search(/\r?\n/);
   const first = (nl < 0 ? head : head.slice(0, nl)).replace(/\r$/, '');
-  const m = /^#([A-Za-z0-9._:-]{1,40})( listen)?$/.exec(first);
+  const m = /^#([A-Za-z0-9._:-]{1,40})  ( listen( hi)?)?$/.exec(first);
   if (!m || nl < 0) return null;
   const text = clean(head.slice(nl), MAX_NOTE_CHARS);
-  return text ? { id: m[1], listen: m[2] !== undefined, text } : null;
+    const listen = m[2] === undefined ? false : m[3] === undefined ? 'en-IN' : 'hi-IN';
+    return text ? { id: m[1], listen, text } : null;
 }
 
 /** Cuts text into pieces of at most `max` characters, at the end of a sentence where there is one, otherwise at a space. */
@@ -84,7 +85,7 @@ export function noteXml(note: ProgressNote, base: string): string {
   if (!note.listen) return `${HEAD}${words}${speak('That is all. Goodbye.')}<Hangup/></Response>`;
   // Everything before GetInput is outside it, so it is heard even if listening fails.
   return `${HEAD}${words}${speak('If you have an instruction for me, say it after this message, and then wait.')}`
-    + `<GetInput action="${escapeXml(`${base}/heard`)}" method="POST" inputType="speech" language="en-IN" executionTimeout="20" speechEndTimeout="auto" retries="1" redirect="true" log="false">`
+    + `<GetInput action="${escapeXml(`${base}/heard`)}" method="POST" inputType="speech" language="${note.listen}" executionTimeout="20" speechEndTimeout="auto" retries="1" redirect="true" log="false">`
     + speak('Please speak now.')
     + '</GetInput>'
     + `${speak('I did not hear anything. Goodbye.')}<Hangup/></Response>`;
@@ -197,7 +198,7 @@ export function registerProgressCalls(app: Express, opts: ProgressOpts): { avail
 
   app.all('/voice/progress/:secret/answer', limit, (req, res) => {
     if (req.params.secret !== secret || !speaking) return send(res, EMPTY_XML);
-    console.log(`Progress call answered: ${speaking.id}`);
+    console.log(`Progress call answered: ${speaking.id} (${speaking.listen ? `listening ${speaking.listen}` : 'not listening'})`);
     send(res, noteXml(speaking, base));
   });
 

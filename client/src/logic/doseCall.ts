@@ -64,8 +64,8 @@ const ANCHORS_HI: Record<string, string> = {
   wake: 'सुबह उठने के बाद वाली', prayer: 'पूजा के बाद वाली', sleep: 'सोने से पहले वाली',
 };
 const ANCHORS_EN: Record<string, string> = {
-  breakfast: 'after-breakfast', lunch: 'after-lunch', dinner: 'after-dinner', bath: 'after-bath',
-  wake: 'morning', prayer: 'after-prayer', sleep: 'bedtime',
+  breakfast: 'after breakfast', lunch: 'after lunch', dinner: 'after dinner', bath: 'after your bath',
+  wake: 'after waking up', prayer: 'after prayer', sleep: 'before sleep',
 };
 const ANCHORS_KN: Record<string, string> = {
   breakfast: 'ತಿಂಡಿ ಆದ ಮೇಲಿನ', lunch: 'ಮಧ್ಯಾಹ್ನದ ಊಟ ಆದ ಮೇಲಿನ', dinner: 'ರಾತ್ರಿ ಊಟ ಆದ ಮೇಲಿನ', bath: 'ಸ್ನಾನ ಆದ ಮೇಲಿನ',
@@ -82,7 +82,7 @@ export const startCall = (doses: CallDose[]): Call =>
   ({ state: 'RINGING', doses, index: 0, unclear: 0, silences: 0, notTaken: false, boxChecked: false, lastLine: '' });
 
 const PART_HI: Record<string, string> = { subah: 'सुबह', dopahar: 'दोपहर', shaam: 'शाम', raat: 'रात' };
-const PART_EN: Record<string, string> = { subah: 'morning', dopahar: 'afternoon', shaam: 'evening', raat: 'night' };
+export const PART_EN: Record<string, string> = { subah: 'morning', dopahar: 'afternoon', shaam: 'evening', raat: 'night' };
 const PART_KN: Record<string, string> = { subah: 'ಬೆಳಗಿನ', dopahar: 'ಮಧ್ಯಾಹ್ನದ', shaam: 'ಸಂಜೆಯ', raat: 'ರಾತ್ರಿಯ' };
 const unitHi = (u: CallDose['unit'], plural = false) =>
   u === 'goli' ? (plural ? 'गोलियां' : 'गोली') : 'कैप्सूल';
@@ -95,7 +95,7 @@ const shortAsk = (d: CallDose, lang: Elder['language'] = 'hi-IN') =>
   lang === 'kn-IN' ? 'ತೆಗೆದುಕೊಂಡಿರಾ?' : lang === 'en-IN' ? 'Have you taken it?' : d.unit === 'capsule' ? 'ले लिया आपने?' : 'ले ली आपने?';
 const dawaiName = (d: CallDose, lang: Elder['language'] = 'hi-IN') => {
   if (lang === 'kn-IN') return /ಮೇಲಿನ|ಮುಂಚಿನ/.test(d.name) || !d.anchorPhrase ? d.name : `${d.anchorPhrase} ${d.name}`;
-  if (lang === 'en-IN') return d.anchorPhrase ? `${d.anchorPhrase} ${d.name}` : d.name;
+  if (lang === 'en-IN') return d.anchorPhrase ? `${d.name} ${d.anchorPhrase}` : d.name;
   const name = toDevanagari(d.name);
   return /वाली|वाले/.test(name) || /\bwal[ie]\b/i.test(d.name) || !d.anchorPhrase ? name : `${d.anchorPhrase} ${name}`;
 };

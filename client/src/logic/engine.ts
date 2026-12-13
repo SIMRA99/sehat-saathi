@@ -17,7 +17,7 @@ import { isExtraDose, isLonely, medicineNameAsk, medicineTimeAsk, mentionsCare, 
 import { assessOk, assessRecovery, SELF_HARM, worstDistress } from './distress';
 import { callingFamily, CHECKBACK_MIN, REASSURANCE_RUNG, REASSURANCE_SENT, sendingDetails } from './escalation';
 import { allPassed, checkCombination, checkDoseStatus, checkSuggestion, guard, saysHoldDose } from './guardrails';
-import { anchorPhrase, describePill, FINAL_STATES, LOW_STOCK, PURPOSE_LABEL_EN, PURPOSE_LABEL_HI, PURPOSE_LABEL_KN, startCall, transition, type Call, type CallDose, type CallEffect, type CallEvent } from './doseCall';
+import { anchorPhrase, describePill, FINAL_STATES, LOW_STOCK, PART_EN, PURPOSE_LABEL_EN, PURPOSE_LABEL_HI, PURPOSE_LABEL_KN, startCall, transition, type Call, type CallDose, type CallEffect, type CallEvent } from './doseCall';
 import { extractPurpose, matchIntent, NEGATED_TAKEN, parseYesNo } from './intents';
 import { isBareYes, speechKeyterms } from './interrupt';
 import { directAnswer, directAsk } from './honesty';
@@ -520,7 +520,7 @@ export class Saathi {
         medicineId: activeDose.medicineId,
         medicineName: this.medName(activeDose.medicineId),
         unit: activeDose.unit,
-        partOfDay: activeDose.partOfDay,
+        partOfDay: this.en ? PART_EN[activeDose.partOfDay] ?? activeDose.partOfDay : activeDose.partOfDay,
         notTaken: activeCall.notTaken,
         boxChecked: activeCall.boxChecked,
         followUp: activeDose.followUp,
@@ -1289,7 +1289,7 @@ export class Saathi {
             medicineInHerWords: dose?.name ?? medWords,
             anchorPhrase: dose?.anchorPhrase ?? '',
             unit: dose?.unit ?? 'goli',
-            partOfDay: dose?.partOfDay ?? '',
+            partOfDay: this.en ? PART_EN[dose?.partOfDay ?? ''] ?? '' : dose?.partOfDay ?? '',
             ...(dose?.promised ? { promised: dose.promised } : {}),
             callbacks: dose?.callbacks ?? 0,
             followUp: dose?.followUp ?? false,
@@ -2373,7 +2373,7 @@ export class Saathi {
         medicineId: activeDose.medicineId,
         medicineName: this.medName(activeDose.medicineId),
         unit: activeDose.unit,
-        partOfDay: activeDose.partOfDay,
+        partOfDay: this.en ? PART_EN[activeDose.partOfDay] ?? activeDose.partOfDay : activeDose.partOfDay,
         notTaken: activeCall.notTaken,
         boxChecked: activeCall.boxChecked,
         followUp: activeDose.followUp,

@@ -28,10 +28,13 @@ describe('progress calls settings', () => {
 describe('parseNote', () => {
   it('reads the id, the listen flag and the text', () => {
     expect(parseNote('#step-1.a:b_2\nTests pass.\nNext: deploy.')).toEqual({ id: 'step-1.a:b_2', listen: false, text: 'Tests pass. Next: deploy.' });
-    expect(parseNote('#x listen\r\nShall I go on?')).toEqual({ id: 'x', listen: true, text: 'Shall I go on?' });
+    expect(parseNote('#x listen\r\nShall I go on?')).toEqual({ id: 'x', listen: 'en-IN', text: 'Shall I go on?' });
+    expect(parseNote('#x listen hi\nKya karna hai?')).toEqual({ id: 'x', listen: 'hi-IN', text: 'Kya karna hai?' });
   });
 
   it('refuses a bad first line or empty text', () => {
+    expect(parseNote('#x listen hindi\nText')).toBeNull();
+    expect(parseNote('#x hi\nText')).toBeNull();
     expect(parseNote('hello\nText')).toBeNull();
     expect(parseNote('# x\nText')).toBeNull();
     expect(parseNote('#x listen now\nText')).toBeNull();
@@ -71,12 +74,19 @@ describe('noteXml', () => {
   });
 
   it('listens only when asked, after the note', () => {
-    const xml = noteXml({ id: 'a', listen: true, text: 'Deploy finished.' }, base);
+    const xml = noteXml({ id: 'a', listen: 'en-IN', text: 'Deploy finished.' }, base);
     expect(xml).toContain(`<GetInput action="${base}/heard" method="POST" inputType="speech" language="en-IN" executionTimeout="20" speechEndTimeout="auto" retries="1" redirect="true" log="false">`);
     expect(xml.indexOf('Deploy finished.')).toBeLessThan(xml.indexOf('<GetInput'));
     expect(xml.indexOf('say it after this message')).toBeLessThan(xml.indexOf('<GetInput'));
     expect(xml).toContain('Please speak now.');
     expect(xml).toContain('I did not hear anything. Goodbye.');
+  });
+
+  it('listens in Hindi for "listen hi" while the prompts stay English', () => {
+    const xml = noteXml({ id: 'a', listen: 'hi-IN', text: 'Deploy finished.' }, base);
+    expect(xml).toContain('inputType="speech" language="hi-IN"');
+    expect(xml).toContain('Please speak now.');
+    expect(xml).not.toContain('<GetInput action="' + base + '/heard" method="POST" inputType="speech" language="en-IN"');
   });
 
   it('reads back what was heard', () => {

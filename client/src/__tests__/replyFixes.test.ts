@@ -85,6 +85,59 @@ describe('one AI round trip when the tool only passes something on', () => {
     expect(facts.length).toBeLessThanOrEqual(5);
   });
 
+  it('speaks the "say" written inside alert_family without a second call', async () => {
+    let calls = 0;
+    const t = english(async (req) => {
+      if (req.phrase) return { status: 'ok', reply: '' };
+      calls += 1;
+      return {
+        status: 'ok',
+        toolCalls: [{ id: 'a1', name: 'alert_family', args: { severity: 'info', title: 'Appointment', message: 'She mentioned an appointment tomorrow', say: 'I will tell Rahul about your appointment, Amma.' } }],
+      };
+    });
+    t.open();
+    t.hear('I have a doctor appointment tomorrow');
+    await flush(); await flush();
+
+    expect(calls).toBe(1);
+    expect(t.said()).toContain('I will tell Rahul about your appointment, Amma.');
+    expect(t.db.get('alert').some((a) => a.title === 'Appointment')).toBe(true);
+  });
+
+  it('does not speak a "say" that gives medical advice', async () => {
+    const t = english(async (req) => {
+      if (req.phrase) return { status: 'ok', reply: '' };
+      return {
+        status: 'ok',
+        toolCalls: [{ id: 'a2', name: 'alert_family', args: { severity: 'info', title: 'Tablets', message: 'She asked about tablets', say: 'Yes Amma, you can take two tablets now.' } }],
+      };
+    });
+    t.open();
+    t.hear('can I take two tablets now');
+    await flush(); await flush();
+
+    expect(t.said()).not.toContain('you can take two tablets now');
+  });
+
+  it('ignores "say" on propose_dose_status and makes a second call', async () => {
+    let calls = 0;
+    const t = english(async (req) => {
+      if (req.phrase) return { status: 'ok', reply: '' };
+      calls += 1;
+      const doseId = req.today?.doses.find((d) => d.status === 'pending')?.doseId ?? '';
+      if (!req.steps?.length) {
+        return { status: 'ok', toolCalls: [{ id: 'd2', name: 'propose_dose_status', args: { doseId, status: 'forgot', say: 'No problem, please take it now.' } }] };
+      }
+      return { status: 'ok', reply: '' };
+    });
+    t.open();
+    t.hear('I forgot to take my blood pressure tablet this morning, what now');
+    await flush(); await flush();
+
+    expect(calls).toBe(2);
+    expect(t.said()).not.toContain('No problem, please take it now.');
+  });
+
   it('waits for the result of a dose tool: code decides between "take it now" and "wait"', async () => {
     let calls = 0;
     const t = english(async (req) => {

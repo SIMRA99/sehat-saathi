@@ -377,7 +377,10 @@ export interface AgentToolDef {
   parameters: Record<string, unknown>;
 }
 
-export const AGENT_TOOLS: AgentToolDef[] = [
+const SAY_TOOLS = new Set(['ask_family', 'alert_family', 'record_observation', 'record_routine_time', 'remember_fact', 'schedule_checkin']);
+const SAY_DESCRIPTION = 'Your complete spoken reply to her for this turn, in her language: 1 to 3 short sentences that respond to what she said and say exactly what you are doing. She hears this at once.';
+
+const BASE_AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'read_schedule',
     description: "Read today's medicine schedule, dose statuses, active dose call state, and current time.",
@@ -614,6 +617,19 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   },
 ];
 
+export const AGENT_TOOLS: AgentToolDef[] = BASE_AGENT_TOOLS.map((t) => {
+  if (!SAY_TOOLS.has(t.name)) return t;
+  const p = t.parameters as { properties: Record<string, unknown>; required: string[] };
+  return {
+    ...t,
+    parameters: {
+      ...p,
+      properties: { ...p.properties, say: { type: 'string', description: SAY_DESCRIPTION } },
+      required: [...p.required, 'say'],
+    },
+  };
+});
+
 export const TOOL_NAMES = new Set(AGENT_TOOLS.map((t) => t.name));
 
 export interface AgentToolCall {
@@ -744,6 +760,24 @@ function takeRiskTag(raw: string): { reply: string; risk?: AgentLlmReply['risk']
   return { reply: raw.replace(RISK_TAG, '').trim(), ...(risk ? { risk } : {}) };
 }
 
+/** Cut `say` to 600 characters and lift a trailing risk tag out of it. */
+function cleanSay(toolCalls: AgentToolCall[]): { toolCalls: AgentToolCall[]; risk?: AgentLlmReply['risk'] } {
+  let risk: AgentLlmReply['risk'];
+  const cleaned = toolCalls.map((tc) => {
+    if (typeof tc.args.say !== 'string') return tc;
+    const taken = takeRiskTag(tc.args.say.slice(0, 600));
+    risk = higherRisk(risk, taken.risk);
+    return { ...tc, args: { ...tc.args, say: taken.reply } };
+  });
+  return { toolCalls: cleaned, ...(risk ? { risk } : {}) };
+}
+
+function higherRisk(a?: AgentLlmReply['risk'], b?: AgentLlmReply['risk']): AgentLlmReply['risk'] | undefined {
+  const order = ['low', 'medium', 'high', 'emergency'];
+  if (!a || !b) return a ?? b;
+  return order.indexOf(a) >= order.indexOf(b) ? a : b;
+}
+
 const isPlainObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const stripPhones = (s: string) => s.replace(/(?:\+?\d[\d\s-]{5,}\d)/g, (m) => (m.replace(/\D/g, '').length >= 7 ? '[redacted]' : m));
 const safeStr = (v: unknown, max = 300) => stripPhones(str(v, max));
@@ -766,7 +800,7 @@ function sanitizeSteps(raw: unknown): AgentStep[] | null | undefined {
       if (!isPlainObj(tc) || typeof tc.id !== 'string' || !tc.id || tc.id.length > 80) return null;
       if (typeof tc.name !== 'string' || !TOOL_NAMES.has(tc.name)) return null;
       if (!isPlainObj(tc.args)) return null;
-      if (JSON.stringify(tc.args).length > 1024) return null;
+      if (JSON.stringify(tc.args).length > 2048) return null;
       toolCalls.push({ id: tc.id, name: tc.name, args: tc.args });
     }
     const toolResults: AgentToolResult[] = [];
@@ -1124,8 +1158,9 @@ export function buildAgentSystemPrompt(req: AgentRequest): string {
     '- Call `ask_family` only when she actually asks a medical, food or medicine question, or asks for her family. If you simply did not understand, say so briefly and warmly.',
     '- For chest pain, trouble breathing, a fall, fainting, bleeding, or a cry for help, call `raise_emergency`.',
     '- For ANY other pain, discomfort or worry about her body or safety, in any words, call `alert_family`, then tell her to sit and rest and that her family is being told. Never suggest a medicine or remedy.',
-    'SPEAK IN THE SAME STEP: when you call an action tool (`propose_dose_status`, `schedule_callback`, `ask_family`, `alert_family`, `record_observation`, `record_routine_time`, `remember_fact`, `schedule_checkin`), write your complete spoken reply in the SAME message as the tool call. Do not wait for the tool result before speaking. Assume the tool will succeed and say exactly what you are doing.',
-    'With `propose_dose_status` status "needs_confirm", your reply must name the medicine and ask her to confirm, for example "So you have taken your <medicine>, is that right?".',
+    'SPEAK IN THE SAME STEP: the tools `ask_family`, `alert_family`, `record_observation`, `record_routine_time`, `remember_fact` and `schedule_checkin` take a "say" argument. Put your complete spoken reply there; it is spoken at once and there is no second turn, so answer everything she said in it. If you call two of these tools together, put the whole reply in the first and "" in the other.',
+    'For `propose_dose_status` and `schedule_callback`, call the tool, wait for its result, then reply.',
+    'With `propose_dose_status` status "needs_confirm", once the result arrives your reply must name the medicine and ask her to confirm, for example "So you have taken your <medicine>, is that right?".',
     "Medicines, routine and today's record are already written above. Do not call `read_schedule` or `read_approved_memory` to look them up again.",
     ...memoryLines,
     ...lengthBlock(req.language),
@@ -1225,7 +1260,9 @@ export function parseAgentResponse(provider: LlmConfig['provider'], data: unknow
       }
     }
     if (!reply && !toolCalls.length) return null;
-    return { reply, toolCalls, ...(risk ? { risk } : {}) };
+    const said = cleanSay(toolCalls);
+    const finalRisk = higherRisk(risk, said.risk);
+    return { reply, toolCalls: said.toolCalls, ...(finalRisk ? { risk: finalRisk } : {}) };
   }
 
   if (data.stop_reason === 'refusal') return null;
@@ -1245,7 +1282,9 @@ export function parseAgentResponse(provider: LlmConfig['provider'], data: unknow
   const { reply, risk } = takeRiskTag(textParts.join(' ').trim());
   if (reply.length > 600) return null;
   if (!reply && !toolCalls.length) return null;
-  return { reply, toolCalls, ...(risk ? { risk } : {}) };
+  const said = cleanSay(toolCalls);
+  const finalRisk = higherRisk(risk, said.risk);
+  return { reply, toolCalls: said.toolCalls, ...(finalRisk ? { risk: finalRisk } : {}) };
 }
 
 /** Relay one native tool-calling or phrasing step to OpenAI, Azure OpenAI, or Anthropic. Never logs conversation text or keys. */

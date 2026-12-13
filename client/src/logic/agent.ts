@@ -1005,7 +1005,14 @@ export async function runAgentLoop(
     if (toolCalls.some((tc) => !tc || typeof tc !== 'object' || typeof tc.name !== 'string' || !tc.args || typeof tc.args !== 'object' || Array.isArray(tc.args))) {
       return { outcome: 'fallback', reason: 'invalid_output', detail: 'AI returned malformed tool call entry', checks: session.checks };
     }
-    const reply = typeof res.reply === 'string' ? res.reply.trim() : '';
+    const messageText = typeof res.reply === 'string' ? res.reply.trim() : '';
+    let reply = messageText;
+    if (!reply) {
+      for (const tc of toolCalls) {
+        const say = PASS_ON_TOOLS.has(tc.name) && typeof tc.args.say === 'string' ? tc.args.say.trim() : '';
+        if (say) { reply = say; break; }
+      }
+    }
 
     if (!toolCalls.length) {
       if (!reply && !session.spokenPrompts.length) {
@@ -1032,7 +1039,7 @@ export async function runAgentLoop(
       toolResults.push({ id: tc.id, name: tc.name, result: out.result });
     }
 
-    steps.push({ assistantText: reply || undefined, toolCalls, toolResults });
+    steps.push({ assistantText: messageText || undefined, toolCalls, toolResults });
 
     // Her reply came in the same message as the tools, and no tool result could change what should be
     // said: speak it now and save a second round trip. A reply that fails a check gets its second step.

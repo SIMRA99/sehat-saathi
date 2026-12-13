@@ -3,9 +3,11 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../../server/app';
 import {
+  AGENT_TOOLS,
   callAgentLlm,
   callLlm,
   callPhotoLlm,
+  parseAgentResponse,
   parseReply,
   readConfig,
   sanitizeAgentRequest,
@@ -47,6 +49,40 @@ describe('server LLM route', () => {
     const context = sanitizeContext({ text: 'hi' })!;
     expect(await callLlm(config, context, async () => new Response('no', { status: 500 }))).toBeNull();
     expect(await callLlm(config, context, async () => { throw new Error('timeout'); })).toBeNull();
+  });
+});
+
+describe('"say" inside tool calls', () => {
+  const SAY_TOOLS = ['ask_family', 'alert_family', 'record_observation', 'record_routine_time', 'remember_fact', 'schedule_checkin'];
+
+  it('is required on exactly the pass-on tools', () => {
+    for (const t of AGENT_TOOLS) {
+      const params = t.parameters as { properties: Record<string, unknown>; required?: string[] };
+      if (SAY_TOOLS.includes(t.name)) {
+        expect(params.required).toContain('say');
+        expect(params.properties.say).toBeTruthy();
+      } else {
+        expect(params.properties.say).toBeUndefined();
+      }
+    }
+  });
+
+  it('is kept, cut at 600 characters, and loses a trailing risk tag (OpenAI shape)', () => {
+    const args = JSON.stringify({ reason: 'r', say: `${'a'.repeat(700)} [risk:high]` });
+    const out = parseAgentResponse('openai', { choices: [{ message: { content: '', tool_calls: [{ id: '1', function: { name: 'ask_family', arguments: args } }] } }] });
+    expect((out?.toolCalls[0].args.say as string).length).toBe(600);
+    const tagged = JSON.stringify({ reason: 'r', say: 'I will ask Rahul. [risk:high]' });
+    const out2 = parseAgentResponse('openai', { choices: [{ message: { content: 'Ok [risk:medium]', tool_calls: [{ id: '1', function: { name: 'ask_family', arguments: tagged } }] } }] });
+    expect(out2?.toolCalls[0].args.say).toBe('I will ask Rahul.');
+    expect(out2?.risk).toBe('high');
+  });
+
+  it('is kept and cleaned the same way (Anthropic shape)', () => {
+    const out = parseAgentResponse('anthropic', {
+      content: [{ type: 'tool_use', id: '1', name: 'alert_family', input: { title: 't', message: 'm', say: 'I am telling Rahul. [risk:high]' } }],
+    });
+    expect(out?.toolCalls[0].args.say).toBe('I am telling Rahul.');
+    expect(out?.risk).toBe('high');
   });
 });
 
