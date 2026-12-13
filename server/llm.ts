@@ -10,6 +10,8 @@ export interface LlmConfig {
   model: string;
   endpoint?: string;
   apiVersion?: string;
+  /** OpenAI and Azure reasoning models only: less thinking is a faster reply. Unset = the model's default. */
+  reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high';
 }
 export interface ChatContext {
   text: string; elderName: string;
@@ -64,13 +66,16 @@ export function readConfig(env: Record<string, string | undefined>): LlmConfig |
   const named = env.LLM_MODEL?.trim();
   const model = named && named !== 'model-name-here' ? named : DEFAULT_MODEL[provider];
   if (!model) return null;
+  const effort = env.LLM_REASONING_EFFORT?.trim().toLowerCase();
+  const reasoningEffort: LlmConfig['reasoningEffort'] = effort === 'none' || effort === 'minimal' || effort === 'low' || effort === 'medium' || effort === 'high' ? effort : undefined;
+  const extra = reasoningEffort && provider !== 'anthropic' ? { reasoningEffort } : {};
   if (provider === 'azure') {
     const endpoint = normalizeHttpsEndpoint(env.AZURE_OPENAI_ENDPOINT);
     if (!endpoint) return null;
     const apiVersion = env.AZURE_OPENAI_API_VERSION?.trim() || DEFAULT_AZURE_API_VERSION;
-    return { provider, key, model, endpoint, apiVersion };
+    return { provider, key, model, endpoint, apiVersion, ...extra };
   }
-  return { provider, key, model };
+  return { provider, key, model, ...extra };
 }
 
 const str = (v: unknown, max = 300) => (typeof v === 'string' ? v.slice(0, max) : '');
@@ -127,6 +132,7 @@ export function parseReply(raw: string): LlmReply | null {
 }
 
 export function providerRequest(config: LlmConfig, payload: { openaiBody: object; anthropicBody: object }): { url: string; headers: Record<string, string>; body: object } {
+  if (config.reasoningEffort && config.provider !== 'anthropic') payload = { ...payload, openaiBody: { ...payload.openaiBody, reasoning_effort: config.reasoningEffort } };
   if (config.provider === 'openai') {
     return {
       url: 'https://api.openai.com/v1/chat/completions',
