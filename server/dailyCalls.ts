@@ -6,16 +6,27 @@
  * the browser cannot change or delete that one. It needs Plivo and a public https address, like the
  * emergency calls. Times are Indian time (default 08:00, 14:00 and 20:00).
  *
- * The server does not know whether a dose was taken, so the call never says "take it now": it asks
- * her to open Sehat Saathi, which does know.
+ * Two kinds of call:
+ * - The fixed line: with no medicine details for a number, a short fixed message. The server does not
+ *   know whether a dose was taken, so this call never says "take it now": it asks her to open Sehat Saathi.
+ * - A conversation: when the family has sent medicine details from the family page for a number, the call
+ *   at each medicine time asks her to confirm each dose by voice or keypad (see doseTalk.ts). It is
+ *   rule-based, never says "take it now" and never gives advice. It has not yet been tried on a real call.
+ *
+ * Kept in memory only: the medicine details, the two names and the call results (until the family's app
+ * fetches them, at most 48 hours). The database gets the phone number and the times only, as before.
  */
 import { randomUUID } from 'node:crypto';
-import express, { type Express } from 'express';
-import { phoneNumber, publicUrl } from './calls';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { CALL_COOLDOWN_MS, phoneNumber, plivoXml, publicUrl, readCallConfig, spokenName } from './calls';
 import { EMPTY_XML } from './callTalk';
 import type { Queryable } from './database';
+import {
+  doseHangup, doseOpening, doseTurn, DOSE_PATH, FeedStore, itemsAt, listenLanguage, readHindiListen, sanitizeTalk, SessionStore, talkTimes,
+  type DoseItem, type DoseResult, type DoseSession, type TalkSettings,
+} from './doseTalk';
 import { indianMobile } from './fastTrack';
-import { createRateLimiter, readLimit, sameOriginOnly } from './security';
+import { createDailyCap, createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 type Env = Record<string, string | undefined>;
 
@@ -32,7 +43,8 @@ const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
 /** `fixed` is the number from the environment, if any; the browser cannot change it. */
 export type DailyCallConfig = { authId: string; authToken: string; from: string; fixed: string | null; publicUrl: string; times: number[] };
-type Entry = { phone: string; times: number[]; schedule: DailySchedule };
+type Entry = { phone: string; times: number[]; schedule: DailySchedule; talk: TalkSettings | null; feed: string | null };
+type ReRing = { due: number; phone: string; feed: string; day: string; minute: number; items: DoseItem[] };
 
 /** "08:00, 14:00,20:00" -> minutes after midnight, sorted, no repeats. Anything unreadable gives the defaults. */
 export function parseTimes(raw: string | undefined): number[] {
@@ -106,13 +118,13 @@ export function dailyXml(minute: number): string {
     + '<Hangup/></Response>';
 }
 
-async function ring(config: DailyCallConfig, to: string, answerUrl: string, fetchImpl: typeof fetch): Promise<boolean> {
+async function ring(config: DailyCallConfig, to: string, answerUrl: string, fetchImpl: typeof fetch, hangupUrl?: string, timeoutMs = 8000): Promise<boolean> {
   try {
     const res = await fetchImpl(`https://api.plivo.com/v1/Account/${config.authId}/Call/`, {
       method: 'POST',
       headers: { authorization: `Basic ${Buffer.from(`${config.authId}:${config.authToken}`).toString('base64')}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: config.from, to, answer_url: answerUrl, answer_method: 'POST' }),
-      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ from: config.from, to, answer_url: answerUrl, answer_method: 'POST', ...(hangupUrl ? { hangup_url: hangupUrl, hangup_method: 'POST' } : {}) }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     return res.ok;
   } catch {
@@ -124,7 +136,7 @@ type DailyOpts = { env: Env; fetchImpl: typeof fetch; now: () => number; start?:
 
 export function registerDailyCalls(app: Express, opts: DailyOpts): { available: boolean; check: () => Promise<void> } {
   const config = readDailyCalls(opts.env);
-  const guard = [sameOriginOnly, createRateLimiter({ max: 10, now: opts.now }), express.json({ limit: '2kb' })];
+  const guard = [sameOriginOnly, createRateLimiter({ max: 10, now: opts.now }), express.json({ limit: '8kb' })];
   const post = (path: string, handler: (body: Record<string, unknown>) => Promise<{ status: string; [k: string]: unknown }>) =>
     app.post(path, ...guard, (req, res, next) => {
       if (!config) return void res.json({ status: 'not_available' });
@@ -133,6 +145,7 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
 
   if (!config) {
     for (const path of ['', '/status', '/remove', '/test']) post(`/api/daily-calls${path}`, async () => ({ status: 'not_available' }));
+    app.get('/api/daily-calls/results/:feed', sameOriginOnly, (_req, res) => void res.json({ status: 'not_available' }));
     return { available: false, check: async () => {} };
   }
 
@@ -141,11 +154,19 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
   const limit = createRateLimiter({ max: 30, now: opts.now });
   const db = opts.db;
   const dailyLimit = readLimit(opts.env.DAILY_LIMIT_DAILY_CALLS, DEFAULT_DAILY_LIMIT);
+  const saveCap = createDailyCap({ max: readLimit(opts.env.DAILY_LIMIT_DAILY_CALL_SAVES, 50), now: opts.now });
   const schedules = new Map<string, Entry>();
   const lastTest = new Map<string, number>();
+  const sessions = new SessionStore(opts.now);
+  const feeds = new FeedStore(opts.now);
+  const reRings: ReRing[] = [];
+  const hindiListen = readHindiListen(opts.env.DAILY_CALL_LISTEN_HI);
+  const familyNumber = readCallConfig(opts.env)?.numbers.family;
+  let lastFamilyRing: number | null = null;
   let used = { day: indianTime(opts.now()).day, count: 0 };
 
-  const addEntry = (phone: string, times: number[]) => schedules.set(phone, { phone, times, schedule: new DailySchedule(times, opts.now()) });
+  const addEntry = (phone: string, times: number[], talk: TalkSettings | null = null, feed: string | null = null) =>
+    schedules.set(phone, { phone, times, schedule: new DailySchedule(times, opts.now()), talk, feed });
   if (config.fixed) addEntry(config.fixed, config.times);
   const browserMade = () => schedules.size - (config.fixed ? 1 : 0);
 
@@ -190,6 +211,48 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
   };
   const ready = load();
 
+  const resultsLimit = createRateLimiter({ max: 30, now: opts.now });
+  const pushResult = (feed: string, item: DoseItem, day: string, minute: number, answer: 'postponed' | 'no_answer', note: string) => {
+    const r: DoseResult = { id: randomUUID(), at: opts.now(), day, time: clock(minute), medicine: item.name, answer, said: '', note };
+    feeds.push(feed, r);
+  };
+
+  // A conversation call: its words are fetched at the session's own address.
+  const startTalk = async (entry: Entry, minute: number, kind: DoseSession['kind'], items: DoseItem[], day = indianTime(opts.now()).day): Promise<boolean> => {
+    const talk = entry.talk!;
+    const { token } = sessions.add({
+      feed: entry.feed!, phone: entry.phone, lang: talk.lang, listen: listenLanguage(talk.lang, hindiListen),
+      elder: talk.elder, family: talk.family, day, minute, kind, items,
+    });
+    const base = `${config.publicUrl}${DOSE_PATH}/${token}`;
+    return ring(config, entry.phone, `${base}/answer`, opts.fetchImpl, `${base}/hangup`);
+  };
+
+  // Results go to the family's feed; a promised ring-again is scheduled here.
+  const handOver = (s: DoseSession) => {
+    for (const r of s.results) feeds.push(s.feed, r);
+    s.results = [];
+    if (s.reRing) {
+      reRings.push({ due: opts.now() + s.reRing.minutes * 60_000, phone: s.phone, feed: s.feed, day: s.day, minute: s.minute, items: s.reRing.items });
+      s.reRing = null;
+    }
+  };
+
+  // An emergency is never refused for the medicine-call cap; it can happen once per answered call and once per two minutes.
+  const ringFamilyFor = (s: DoseSession, token: string): (() => Promise<boolean>) | null => {
+    if (!familyNumber || familyNumber === s.phone) return null;
+    return async () => {
+      const now = opts.now();
+      if (lastFamilyRing !== null && now - lastFamilyRing < CALL_COOLDOWN_MS) return false;
+      s.familyRung = true;
+      const ok = await ring(config, familyNumber, `${config.publicUrl}${DOSE_PATH}/${token}/family`, opts.fetchImpl, undefined, 4000);
+      if (ok) lastFamilyRing = now;
+      else s.familyRung = false;
+      console.log(`Medicine call: emergency words heard, family ring ${ok ? 'placed' : 'not placed'}`);
+      return ok;
+    };
+  };
+
   app.all(`${DAILY_PATH}/:secret/:minute`, limit, (req, res) => {
     const minute = Number(req.params.minute);
     const ok = req.params.secret === secret && Number.isInteger(minute) && minute >= 0 && minute < 24 * 60;
@@ -202,27 +265,66 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
     if (!phone) return { status: 'bad_number' };
     await ready;
     const entry = schedules.get(phone);
-    return { status: 'ok', times: entry ? entry.times.map(clock) : null, fixed: phone === config.fixed };
+    return { status: 'ok', times: entry ? entry.times.map(clock) : null, fixed: phone === config.fixed, ...(entry?.talk ? { talk: true } : {}) };
   });
 
-  post('/api/daily-calls', async (body) => {
-    const phone = indianMobile(body.phone);
-    if (!phone) return { status: 'bad_number' };
-    const times = strictTimes(body.times);
-    if (!times) return { status: 'bad_times' };
-    await ready;
-    if (phone === config.fixed) return { status: 'fixed' };
-    if (!schedules.has(phone) && browserMade() >= MAX_SCHEDULES) return { status: 'full' };
-    addEntry(phone, times);
-    await saveRow(phone, times);
-    return { status: 'ok' };
+  // Checks the body and answers the errors itself, so a refused save never uses up the daily cap.
+  type Saved = { phone: string; times: number[]; talk: TalkSettings | null };
+  app.post('/api/daily-calls', ...guard, (req: Request, res: Response, next: NextFunction) => {
+    const validate = async (): Promise<{ status: string } | null> => {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const phone = indianMobile(body.phone);
+      if (!phone) return { status: 'bad_number' };
+      let times: number[] | undefined;
+      let talk: TalkSettings | null = null;
+      if (body.talk === undefined || body.talk === null) {
+        times = strictTimes(body.times);
+        if (!times) return { status: 'bad_times' };
+      } else {
+        const t = sanitizeTalk(body.talk);
+        if (typeof t === 'string') return { status: t };
+        talk = t;
+        times = talkTimes(t);
+      }
+      await ready;
+      if (!talk && phone === config.fixed) return { status: 'fixed' };
+      if (phone !== config.fixed && !schedules.has(phone) && browserMade() >= MAX_SCHEDULES) return { status: 'full' };
+      res.locals.saved = { phone, times, talk } as Saved;
+      return null;
+    };
+    validate().then((refusal) => (refusal ? void res.json(refusal) : next()), next);
+  }, saveCap, (req: Request, res: Response, next: NextFunction) => {
+    const { phone, times, talk } = res.locals.saved as Saved;
+    const existing = schedules.get(phone);
+    const save = async () => {
+      if (!talk) {
+        if (existing?.feed) feeds.close(existing.feed);
+        addEntry(phone, times);
+        await saveRow(phone, times);
+        return res.json({ status: 'ok' });
+      }
+      const wanted = (req.body as Record<string, unknown>).feed;
+      const feed = typeof wanted === 'string' && wanted === existing?.feed ? wanted : feeds.open(phone);
+      addEntry(phone, times, talk, feed);
+      // Only the phone and the times are saved: never the medicine details.
+      if (phone !== config.fixed) await saveRow(phone, times);
+      return res.json({ status: 'ok', feed });
+    };
+    save().catch(next);
   });
 
   post('/api/daily-calls/remove', async (body) => {
     const phone = indianMobile(body.phone);
     if (!phone) return { status: 'bad_number' };
     await ready;
-    if (phone === config.fixed) return { status: 'fixed' };
+    const entry = schedules.get(phone);
+    if (phone === config.fixed) {
+      if (!entry?.talk) return { status: 'fixed' };
+      if (entry.feed) feeds.close(entry.feed);
+      addEntry(config.fixed, config.times);
+      return { status: 'ok', fixed: true };
+    }
+    if (entry?.feed) feeds.close(entry.feed);
     schedules.delete(phone);
     await deleteRow(phone);
     return { status: 'ok' };
@@ -240,24 +342,112 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
     }
     lastTest.set(phone, now);
     const minute = indianTime(now).minute;
-    const ok = await ring(config, phone, `${config.publicUrl}${DAILY_PATH}/${secret}/${minute}`, opts.fetchImpl);
+    const entry = schedules.get(phone);
+    let ok: boolean;
+    if (entry?.talk) {
+      // The medicine time nearest to now; on a tie the earlier one.
+      let nearest = talkTimes(entry.talk)[0];
+      for (const t of talkTimes(entry.talk)) if (Math.abs(t - minute) < Math.abs(nearest - minute)) nearest = t;
+      ok = await startTalk(entry, nearest, 'manual', itemsAt(entry.talk, nearest));
+      console.log(`Daily call test (conversation): ${ok ? 'placed' : 'the phone service refused it or could not be reached'}`);
+    } else {
+      ok = await ring(config, phone, `${config.publicUrl}${DAILY_PATH}/${secret}/${minute}`, opts.fetchImpl);
+      console.log(`Daily call test for ${clock(minute)}: ${ok ? 'placed' : 'the phone service refused it or could not be reached'}`);
+    }
     if (!ok) lastTest.delete(phone);
-    console.log(`Daily call test for ${clock(minute)}: ${ok ? 'placed' : 'the phone service refused it or could not be reached'}`);
     return { status: ok ? 'ok' : 'error' };
+  });
+
+  app.get('/api/daily-calls/results/:feed', sameOriginOnly, resultsLimit, (req, res) => {
+    const results = feeds.take(String(req.params.feed));
+    if (!results) return void res.status(404).json({ status: 'gone' });
+    res.json({ status: 'ok', results });
+  });
+
+  const xml = (res: Response, body: string) => void res.type('application/xml').send(body);
+
+  app.all(`${DOSE_PATH}/:token/answer`, limit, (req, res) => {
+    const token = String(req.params.token);
+    const s = sessions.get(token);
+    console.log(`Medicine call answered: ${s?.state === 'ringing' ? 'conversation' : 'unknown or expired, hung up'}`);
+    xml(res, s?.state === 'ringing' ? doseOpening(s, token, config.publicUrl) : EMPTY_XML);
+  });
+
+  app.all(`${DOSE_PATH}/:token/turn`, limit, express.urlencoded({ extended: false, limit: '16kb' }), express.json({ limit: '16kb' }), (req, res, next) => {
+    const token = String(req.params.token);
+    const s = sessions.get(token);
+    if (!s || (s.state !== 'ask' && s.state !== 'confirm')) return xml(res, EMPTY_XML);
+    const speech = typeof req.body?.Speech === 'string' ? req.body.Speech : '';
+    const digits = typeof req.body?.Digits === 'string' ? req.body.Digits : '';
+    console.log(digits ? 'Medicine call: a key was pressed' : speech ? 'Medicine call: she said something' : 'Medicine call: nothing was heard');
+    doseTurn(s, token, config.publicUrl, { speech, digits }, opts.now(), ringFamilyFor(s, token))
+      .then((out) => {
+        handOver(s);
+        xml(res, out.xml);
+      }, next);
+  });
+
+  app.all(`${DOSE_PATH}/:token/hangup`, limit, express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
+    const s = sessions.get(String(req.params.token));
+    const b = req.body ?? {};
+    const why = [b.HangupCauseName, b.HangupCause, b.HangupSource].filter((x) => typeof x === 'string' && x).join(' / ').replace(/[^\w /.-]/g, '').slice(0, 120);
+    console.log(`Medicine call ended (${why || 'no cause given'}, ${String(b.Duration ?? '?').replace(/\D/g, '')}s, ${s ? 'session found' : 'session gone'})`);
+    if (s) {
+      doseHangup(s, opts.now());
+      handOver(s);
+    }
+    xml(res, '<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+  });
+
+  // The short fixed alert the emergency calls already use. Only if the family ring really went out.
+  app.all(`${DOSE_PATH}/:token/family`, limit, (req, res) => {
+    const s = sessions.get(String(req.params.token));
+    xml(res, s?.familyRung ? plivoXml(spokenName(s.elder)) : EMPTY_XML);
   });
 
   const check = async () => {
     await ready;
     for (const entry of [...schedules.values()]) {
       for (const minute of entry.schedule.due(opts.now())) {
+        const items = entry.talk ? itemsAt(entry.talk, minute) : [];
         if (!takeCall()) {
           console.log(`Daily call for ${clock(minute)} skipped: the daily limit is used up`);
+          // The family is told that this medicine time was not rung.
+          for (const item of items) pushResult(entry.feed!, item, indianTime(opts.now()).day, minute, 'no_answer', 'The call was not placed: the daily limit of calls is used up');
+          continue;
+        }
+        if (items.length) {
+          const ok = await startTalk(entry, minute, 'scheduled', items);
+          console.log(`Daily call for ${clock(minute)} (conversation): ${ok ? 'placed' : 'the phone service refused it or could not be reached'}`);
+          if (!ok) {
+            const { day } = indianTime(opts.now());
+            for (const item of items) pushResult(entry.feed!, item, day, minute, 'no_answer', 'The call could not be placed');
+          }
           continue;
         }
         const ok = await ring(config, entry.phone, `${config.publicUrl}${DAILY_PATH}/${secret}/${minute}`, opts.fetchImpl);
         // Status only: never the number.
         console.log(`Daily call for ${clock(minute)}: ${ok ? 'placed' : 'the phone service refused it or could not be reached'}`);
       }
+    }
+
+    const now = opts.now();
+    const waiting = reRings.filter((r) => r.due <= now);
+    for (const r of waiting) reRings.splice(reRings.indexOf(r), 1);
+    for (const r of waiting) {
+      const entry = schedules.get(r.phone);
+      if (!entry?.talk || entry.feed !== r.feed) continue;
+      const fail = (note: string) => {
+        for (const item of r.items) pushResult(r.feed, item, r.day, r.minute, 'postponed', note);
+      };
+      if ((now - r.due) / 60_000 >= LATE_WINDOW_MIN) {
+        fail('The ring-again was not placed in time');
+        continue;
+      }
+      // The ring-again is about the same day's dose, even just after midnight.
+      const ok = takeCall() && await startTalk(entry, r.minute, 'rering', r.items, r.day);
+      console.log(`Medicine ring-again: ${ok ? 'placed' : 'not placed'}`);
+      if (!ok) fail('The ring-again could not be placed');
     }
   };
   if (opts.start !== false) setInterval(() => void check(), CHECK_EVERY_MS).unref?.();
