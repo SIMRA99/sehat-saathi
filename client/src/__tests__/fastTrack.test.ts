@@ -60,13 +60,13 @@ describe('fast-track registration call (server)', () => {
     expect(s.answers.map((a) => a.q)).toEqual(['caller', 'elder', 'callAs', 'age', 'address', 'medicine', 'more', 'health']);
   });
 
-  it('asks again once after silence, then moves on', () => {
+  it('moves on after silence without repeating the question', () => {
     const store = new FtStore(Date.now);
     const { token, session: s } = store.add('+919876543210', 'en');
     ftOpeningXml(s, token, 'https://x.example');
-    expect(ftTurn(s, token, 'https://x.example', '').xml).toContain('did not catch that');
     const next = ftTurn(s, token, 'https://x.example', '').xml;
-    expect(next).toContain('fill that in the app');
+    expect(next).not.toContain('did not catch that');
+    expect(next).toContain('fill that in the app later');
     expect(next).toContain('full name of the patient');
   });
 

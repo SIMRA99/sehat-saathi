@@ -26,6 +26,8 @@ export interface FtSession {
   pollId: string; phone: string; lang: FtLang; status: FtStatus;
   step: number; answers: FtAnswer[]; silences: number; medicines: number;
   profile: FtProfile | null; aiUsed: boolean; expires: number;
+  /** The caller asked for the built-in demo values: the app is opened as it is, nothing is extracted. */
+  useDefaults: boolean;
 }
 
 /** What the call produced. Every field is checked and trimmed here; the app fills in the rest. */
@@ -44,7 +46,7 @@ export const NUMBER_COOLDOWN_MS = 10 * 60 * 1000;
 const MAX_MEDICINES = 6;
 const LLM_TIMEOUT_MS = 20000;
 
-const QUESTIONS: Record<FtLang, Record<QKey | 'intro' | 'end' | 'again' | 'skip', string>> = {
+const QUESTIONS: Record<FtLang, Record<QKey | 'intro' | 'end' | 'skip' | 'giveUp' | 'defaults', string>> = {
   hi: {
     intro: 'नमस्ते, मैं सेहत साथी बोल रही हूँ। आपने ऐप पर जल्दी रजिस्ट्रेशन के लिए यह कॉल माँगी थी। मैं कुछ छोटे सवाल पूछूँगी। हर सवाल के बाद आराम से बोलिए।',
     caller: 'पहला सवाल: आपका नाम क्या है, और जिनका ध्यान रखना है, उनसे आपका क्या रिश्ता है?',
@@ -56,8 +58,9 @@ const QUESTIONS: Record<FtLang, Record<QKey | 'intro' | 'end' | 'again' | 'skip'
     more: 'और कोई दवाई है? हो तो उसका नाम, वो कैसी दिखती है और समय बताइए। नहीं तो बोलिए, बस।',
     health: 'आख़िरी सवाल: उन्हें कोई बीमारी है, या किसी चीज़ से एलर्जी है?',
     end: 'धन्यवाद। जानकारी ऐप पर भेज दी है। कृपया ऐप में सब जाँचिए और नियम पढ़कर साइन कीजिए। उसके बाद साथी शुरू हो जाएगी। नमस्ते।',
-    again: 'माफ़ कीजिए, मैं सुन नहीं पाई। फिर से बताइए।',
-    skip: 'कोई बात नहीं, यह आप ऐप में भर सकते हैं।',
+    skip: 'कोई बात नहीं, यह आप बाद में ऐप में भर सकते हैं।',
+    giveUp: 'लगता है अभी बात करना ठीक नहीं है। कोई बात नहीं, बाकी जानकारी आप ऐप में भर सकते हैं। नमस्ते।',
+    defaults: 'ठीक है, मैं डिफ़ॉल्ट वैल्यू इस्तेमाल करूँगी। कृपया अब ऐप खोलिए। नमस्ते।',
   },
   en: {
     intro: 'Hello, this is Sehat Saathi. You asked for this call to register quickly in the app. I will ask a few short questions. Please answer after each one.',
@@ -70,8 +73,9 @@ const QUESTIONS: Record<FtLang, Record<QKey | 'intro' | 'end' | 'again' | 'skip'
     more: 'Is there another medicine? If yes, tell me its name, what it looks like and when it is taken. If not, say no.',
     health: 'Last question: do they have any health conditions, or any allergies?',
     end: 'Thank you. The details are now in the app. Please check them there, then read and sign the terms. After that Saathi will start. Goodbye.',
-    again: 'Sorry, I did not catch that. Please say it again.',
-    skip: 'No problem, you can fill that in the app.',
+    skip: 'No problem, you can fill that in the app later.',
+    giveUp: 'It seems this is not a good time. No problem, you can fill in the rest in the app. Goodbye.',
+    defaults: 'All right, I will use the default values. Please open the app now. Goodbye.',
   },
 };
 
@@ -80,6 +84,18 @@ export const QUESTION_COUNT = ORDER.length;
 
 /** "No more medicines." */
 const NO_MORE = /^(no|nope|nothing|none|that'?s all|that is all|bas|nahi|nahin|nahi hai|koi nahi|बस|नहीं|नही|नहीं है|कोई नहीं|और नहीं|बस इतनी ही|इतना ही)[.!। ]*$/i;
+
+/** "Skip this question" as the whole answer. Hindi is matched after NFC, so nukta forms are optional. */
+const SKIP = new RegExp(
+  '^(skip( it| this| that)?|स्किप|next( question)?|pass|leave it|later|not now|i don\'?t know|dont know|no idea|'
+  + 'chho?d(o| do)|chodo|aage( badho)?|baad mein|pata nahi|'
+  + 'छोड\u093C?ो|छोड\u093C? दो|आगे( बढ\u093C?ो)?|बाद में|पता नहीं)[\\s.!?,।]*$', 'i',
+);
+
+/** "Use the default values", said anywhere in the answer. */
+const DEFAULTS = new RegExp(
+  'use (the )?defaults?( values?)?|default values?|demo values?|use demo values|default rakho|default use karo|डिफ\u093C?ॉल्ट', 'i',
+);
 
 /** An Indian mobile number, as +91XXXXXXXXXX, or nothing. */
 export function indianMobile(raw: unknown): string | undefined {
@@ -100,7 +116,7 @@ export class FtStore {
     for (const [k, v] of this.items) if (v.expires <= t) { this.items.delete(k); this.byPoll.delete(v.pollId); }
     const token = randomUUID();
     const session: FtSession = {
-      pollId: randomUUID(), phone, lang, status: 'calling', step: -1, answers: [], silences: 0, medicines: 0, profile: null, aiUsed: false, expires: t + SESSION_TTL_MS,
+      pollId: randomUUID(), phone, lang, status: 'calling', step: -1, answers: [], silences: 0, medicines: 0, profile: null, aiUsed: false, expires: t + SESSION_TTL_MS, useDefaults: false,
     };
     this.items.set(token, session);
     this.byPoll.set(session.pollId, token);
@@ -148,25 +164,36 @@ export function ftOpeningXml(s: FtSession, token: string, base: string): string 
 /** One answer in; the next question out, or the goodbye. `done` is true when the call is over. */
 export function ftTurn(s: FtSession, token: string, base: string, heard: string): { xml: string; done: boolean } {
   const t = QUESTIONS[s.lang];
-  const text = clean(heard, 600);
+  const text = clean(heard, 600).normalize('NFC');
   const q = ORDER[s.step];
   if (!q) return { xml: xml(`${speak(s.lang, t.end)}<Hangup/>`), done: true };
+  if (DEFAULTS.test(text)) {
+    s.useDefaults = true;
+    s.profile = null;
+    s.status = 'ready';
+    return { xml: xml(`${speak(s.lang, t.defaults)}<Hangup/>`), done: true };
+  }
   let pre: string[] = [];
-  if (!text) {
-    s.silences++;
-    // Ask once more; after that, move on and leave it for the app.
-    if (s.silences < 2) return { xml: askXml(s, token, base, [t.again, t[q]]), done: false };
+  const skipped = SKIP.test(text);
+  if (!text || skipped) {
+    // Nothing heard, or they chose to skip: no answer is recorded and the question is not repeated.
+    s.silences = skipped ? 0 : s.silences + 1;
+    if (s.silences >= 3) {
+      s.status = 'extracting';
+      return { xml: xml(`${speak(s.lang, t.giveUp)}<Hangup/>`), done: true };
+    }
     pre = [t.skip];
     if (q === 'medicine' || q === 'more') s.step = ORDER.indexOf('health') - 1; // no medicine heard: go to health
   } else if (q === 'more' && NO_MORE.test(text)) {
+    s.silences = 0;
     // no more medicines
   } else {
+    s.silences = 0;
     s.answers.push({ q, text });
     if (q === 'medicine' || q === 'more') s.medicines++;
   }
-  s.silences = 0;
   // After a medicine, keep asking for more until they say no (or there are enough).
-  const again = (q === 'medicine' || q === 'more') && text && !(q === 'more' && NO_MORE.test(text)) && s.medicines < MAX_MEDICINES;
+  const again = (q === 'medicine' || q === 'more') && text && !skipped && !(q === 'more' && NO_MORE.test(text)) && s.medicines < MAX_MEDICINES;
   s.step = again ? ORDER.indexOf('more') : s.step + 1;
   if (s.step >= ORDER.length) {
     s.status = 'extracting';
@@ -244,6 +271,7 @@ export function extractionPrompt(s: FtSession): string {
 }
 
 export async function extractProfile(s: FtSession, config: LlmConfig | null, fetchImpl: typeof fetch): Promise<void> {
+  if (s.useDefaults) return;
   let profile: FtProfile | null = null;
   if (config && s.answers.length) {
     const prompt = extractionPrompt(s);
@@ -259,7 +287,7 @@ export async function extractProfile(s: FtSession, config: LlmConfig | null, fet
   }
   s.aiUsed = !!profile;
   s.profile = profile ?? rawProfile(s);
-  s.status = 'ready';
+  if (!s.useDefaults) s.status = 'ready';
 }
 
 export function readPlivo(env: Record<string, string | undefined>): { authId: string; authToken: string; from: string; base: string } | null {
@@ -281,7 +309,11 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
   const cap = createDailyCap({ max: readLimit(opts.env.DAILY_LIMIT_REGISTER_CALLS, 5), now: opts.now });
   const lastCall = new Map<string, number>();
   const base = plivo?.base ?? '';
-  const finish = (s: FtSession) => { if (s.status !== 'ready' && s.status !== 'extracting') s.status = 'extracting'; void extractProfile(s, llm, opts.fetchImpl); };
+  const finish = (s: FtSession) => {
+    if (s.useDefaults) return;
+    if (s.status !== 'ready' && s.status !== 'extracting') s.status = 'extracting';
+    void extractProfile(s, llm, opts.fetchImpl);
+  };
 
   app.all(`${FT_PATH}/answer/:token`, voiceLimit, (req, res) => {
     const s = store.get(String(req.params.token));
@@ -354,7 +386,7 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
     if (!s) return void res.status(404).json({ status: 'gone' });
     res.json({
       status: s.status, step: Math.max(0, Math.min(s.step, QUESTION_COUNT)), questions: QUESTION_COUNT,
-      phone: s.phone, profile: s.status === 'ready' ? s.profile : null, aiUsed: s.aiUsed,
+      phone: s.phone, profile: s.status === 'ready' ? s.profile : null, aiUsed: s.aiUsed, defaults: s.useDefaults,
     });
   });
 

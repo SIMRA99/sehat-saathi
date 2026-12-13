@@ -3549,3 +3549,10 @@ summary:focus-visible,
   .chart.wide { padding: 6px 8px 0 16px; }
   .chart.wide text { font-size: 29px; }
 }
+
+/* Fast-track quick add */
+.ft-recent { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.ft-recent-label { font-weight: 600; width: 100%; }
+.ft-recent-item { display: inline-flex; align-items: stretch; max-width: 100%; }
+.ft-recent-pick { min-height: 44px; padding: 6px 12px; max-width: 100%; overflow-wrap: anywhere; }
+.ft-recent-remove { min-height: 44px; min-width: 44px; padding: 0 8px; font-size: 1.1rem; }

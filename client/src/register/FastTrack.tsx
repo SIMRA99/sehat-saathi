@@ -2,13 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { DeclarationFields, ElderFields, MedicineFields, PeopleFields } from '../family/editors';
 import { AlertIcon, BrandMark } from '../icons';
 import { indianMobile, profileToDraft, signatureOk, type FastTrackProfile, type FastTrackStatus } from '../logic/fastTrack';
+import { addRecent, formatPhone, loadRecent, removeRecent, type RecentPerson, type RecentStorage } from '../logic/fastTrackRecent';
 import { dateKey } from '../logic/time';
 import { activationProblems } from '../store/seed';
 import type { ProtectedItem } from '../store/types';
 import type { App } from '../useSaathi';
 
 type Stage = 'phone' | 'calling' | 'review';
-interface Poll { status: FastTrackStatus | 'gone'; step: number; questions: number; phone: string; profile: FastTrackProfile | null; aiUsed: boolean }
+interface Poll { status: FastTrackStatus | 'gone'; step: number; questions: number; phone: string; profile: FastTrackProfile | null; aiUsed: boolean; defaults?: boolean }
+
+// Quick-add numbers live only in this browser's localStorage and are never sent to the server.
+const browserStorage = (): RecentStorage => {
+  try { return window.localStorage; } catch { return { getItem: () => null, setItem: () => undefined }; }
+};
 
 const POLL_MS = 3000;
 const STATUS_TEXT: Record<FastTrackStatus, string> = {
@@ -44,6 +50,7 @@ export default function FastTrack({ app, onDone, onExit, onFullForm }: { app: Ap
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [signature, setSignature] = useState('');
   const [tried, setTried] = useState(false);
+  const [recent, setRecent] = useState<RecentPerson[]>(() => loadRecent(browserStorage()));
   const pollId = useRef<string | null>(null);
   const edit = (change: (d: ProtectedItem) => void) => setDraft((old) => { const next = structuredClone(old); change(next); return next; });
 
@@ -56,8 +63,15 @@ export default function FastTrack({ app, onDone, onExit, onFullForm }: { app: Ap
         const r = await fetch(`/api/fasttrack/${pollId.current}`);
         const data = (await r.json()) as Poll;
         if (stopped) return;
+        if (data.status === 'ready' && data.defaults) {
+          // The caller chose the default values: keep the current (demo) profile exactly as it is.
+          stopped = true;
+          onDone();
+          return;
+        }
         setPoll(data);
         if (data.status === 'ready' && data.profile) {
+          if (data.profile.elder.name) setRecent(addRecent(browserStorage(), { phone: data.phone, name: data.profile.elder.name }));
           const next = profileToDraft(saathi.p, data.profile, data.phone, saathi.now());
           // Saved straight away (not activated), so a reload does not lose the answers.
           db.set('protected_item', next, 'family');
@@ -87,6 +101,7 @@ export default function FastTrack({ app, onDone, onExit, onFullForm }: { app: Ap
       const data = (await r.json().catch(() => ({}))) as { status?: string; id?: string };
       if (data.status === 'ok' && data.id) {
         pollId.current = data.id;
+        setRecent(addRecent(browserStorage(), { phone: number }));
         setPoll(null);
         setStage('calling');
       } else {
@@ -136,6 +151,21 @@ export default function FastTrack({ app, onDone, onExit, onFullForm }: { app: Ap
           <div className="card">
             <h2>Fast-track registration</h2>
             <p className="muted">Saathi rings you and asks about 8 short questions: who you are, the patient's full name and what Saathi should call them, their age, language and address, their medicines and when they take them, and any illness or allergy. It takes about 3 minutes. You then check the answers here and sign the terms.</p>
+            {recent.length > 0 && (
+              <div className="ft-recent" role="group" aria-label={lang === 'hi' ? 'जल्दी जोड़ें' : 'Quick add'}>
+                <span className="ft-recent-label">{lang === 'hi' ? 'जल्दी जोड़ें' : 'Quick add'}</span>
+                {recent.map((p) => (
+                  <span className="ft-recent-item" key={p.phone}>
+                    <button type="button" className="ft-recent-pick" onClick={() => setPhone(formatPhone(p.phone))}>{p.name || formatPhone(p.phone)}</button>
+                    <button
+                      type="button" className="ft-recent-remove"
+                      aria-label={lang === 'hi' ? `${p.name || formatPhone(p.phone)} को हटाएँ` : `Remove ${p.name || formatPhone(p.phone)}`}
+                      onClick={() => setRecent(removeRecent(browserStorage(), p.phone))}
+                    >×</button>
+                  </span>
+                ))}
+              </div>
+            )}
             <label className="field">
               <span>Your mobile number</span>
               <input type="tel" inputMode="tel" autoComplete="tel" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} />
