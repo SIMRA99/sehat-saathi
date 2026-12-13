@@ -437,6 +437,17 @@ export class Saathi {
     if (lang) this.heard = { lang, at: this.now() };
     else if (this.heard && this.now() - this.heard.at < HEARD_LANGUAGE_MS) this.heard.at = this.now();
   }
+  /**
+   * The language switch on her screen. English stays English whatever is spoken, so someone who cannot
+   * read Hindi never gets a Hindi screen; Hindi goes back to following the language she speaks.
+   */
+  setLanguage(language: 'hi-IN' | 'en-IN'): void {
+    const p = this.p;
+    this.db.set('protected_item', { ...p, elder: { ...p.elder, language }, settings: { ...p.settings, followLanguage: language !== 'en-IN' } }, 'family');
+    this.heard = null;
+    this.lastLine = '';
+    this.sync();
+  }
   private get kn(): boolean { return this.lang === 'kn-IN'; }
   private get en(): boolean { return this.lang === 'en-IN'; }
   private get elderSpoken(): string { return this.kn || this.en ? this.p.elder.addressAs : toDevanagari(this.p.elder.addressAs); }

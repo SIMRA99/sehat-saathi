@@ -117,6 +117,10 @@ export default function VoiceAgent({ app, onNavigate, showBrain = false }: { app
       <header className="agent-top">
         <span className="brand"><BrandMark className="icon" /> Sehat Saathi</span>
         <span className="clock"><ClockIcon /> {clockText(saathi.now())}</span>
+        <div className="lang-switch" role="group" aria-label="App language">
+          <button type="button" lang="hi" aria-pressed={!en && !kn} onClick={() => saathi.setLanguage('hi-IN')}>हिंदी</button>
+          <button type="button" aria-pressed={en} onClick={() => saathi.setLanguage('en-IN')}>English</button>
+        </div>
         <button className="family-nav-btn" onClick={() => onNavigate('family')}>
           <span>Family dashboard</span>
           {open > 0 && <span className="badge inline">{open}</span>}
