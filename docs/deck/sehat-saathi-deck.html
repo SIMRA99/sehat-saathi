@@ -315,7 +315,7 @@
       </ul>
     </div>
   </div>
-  <div class="band sm"><b>Not done yet:</b> we have not compared Saathi with any named product, and we have not tested it with families. The list on the left is general knowledge, not research. See slide 9.</div>
+  <div class="band sm"><b>Named alternatives:</b> reminder apps (Medisafe, MyTherapy), pharmacy apps (Tata 1mg, PharmEasy), elder-care services (Emoha, Khyaal) and smart-speaker reminders. They are screen-first apps or paid services. <b>Not done yet:</b> we have not tested Saathi side by side with them, or with families. These lists are general knowledge, not research. See slide 9.</div>
   <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>4</span></div>
 </section>
 
@@ -369,7 +369,7 @@
         <li>A risk level and a decision log entry for every reply.</li>
         <li>A memory that learns her routine and her names for medicines.</li>
         <li>Phone calls through Plivo: see the next slide.</li>
-        <li>39 health scenes, each played against 6 stand-in models that misbehave on purpose. <b>1,435</b> automated tests in all.</li>
+        <li>39 health scenes, each played against 6 stand-in models that misbehave on purpose. <b>1,518</b> automated tests passed, 42 skipped.</li>
       </ul>
     </div>
   </div>
@@ -398,22 +398,22 @@
       <div class="card saffron s">
         <span class="pill s">Phone calls through Plivo</span>
         <ul class="dots xs" style="margin-top:0.12in">
-          <li><b>Emergency.</b> Saathi rings the family, says what happened and answers their questions.</li>
+          <li><b>Emergency.</b> Saathi rings the family and a nearby contact, never the phone she is talking on, says what happened and answers their questions.</li>
           <li><b>Registration.</b> Saathi rings the family and asks the set-up questions. They check and sign the draft.</li>
           <li><b>She phones Saathi.</b> A normal call to Saathi's number is a conversation. General talk is answered; medicine decisions go to the family.</li>
-          <li><b>Medicine time.</b> Saathi rings at set times and asks her to open the app. The call records no dose.</li>
+          <li><b>Medicine time.</b> Saathi rings at set times. With the medicine details from the family she asks about each dose and repeats a yes back (not yet tried on a real call); without them she asks her to open the app.</li>
         </ul>
       </div>
       <div class="card s">
         <span class="pill g">Speed, with the date measured</span>
         <ul class="dots xs" style="margin-top:0.12in">
-          <li><b>13 Dec, live link, 12 scripted sentences:</b> first words after a median 1.6 s in English and 1.7 s in Hindi; 9 and 7 of 12 within 2 s. Plain dose answers skip the AI. On a phone call the AI answered in 1.3 to 1.6 s at the server.</li>
+          <li><b>13 Dec, live link, 12 scripted sentences:</b> first words after a median 1.6 s in English and 1.7 s in Hindi; 9 and 7 of 12 within 2 s. Plain dose answers and medicine times skip the AI. In simulated calls, server time per turn was 1.4 to 2.2 s (a handful of turns, not a benchmark).</li>
           <li><b>30 Nov, one laptop:</b> speech to text 0.2 to 0.45 s, text to speech 0.4 to 0.8 s. Not a benchmark.</li>
         </ul>
       </div>
     </div>
   </div>
-  <div class="band sm"><b>Call status, 13 Dec:</b> a call to Saathi's number was heard and answered on a real phone: the caller heard her, and the server log shows four heard turns and the family number rung on emergency words. On a registration call three of five answers were heard. Calls listen in English.</div>
+  <div class="band sm"><b>Call status, 13 Dec:</b> a call to Saathi's number was answered on a real phone; at 12:26 four of six turns were heard, and at 1:47 PM in the noisy hall none of two (the phone service returned no words). Emergency calls rang and were picked up on two phones at 1:07 PM. On a registration call three of five answers were heard. Calls listen in English and speak in the same Sarvam voice as the app.</div>
   <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>7</span></div>
 </section>
 
@@ -454,7 +454,7 @@
     <div class="card">
       <h3>About the product</h3>
       <ul class="dots">
-        <li>Nobody has confirmed hearing the <b>emergency call</b> to the family, and Hindi listening on calls is unproven.</li>
+        <li>The <b>emergency call</b> rang and was picked up on two phones today, but nobody has confirmed the words heard. Hindi listening on calls is unproven, and in a noisy hall the phone service missed whole turns.</li>
         <li>In-app reminders run only <b>while the app is open</b>.</li>
         <li>There is <b>no login</b>. Records in the browser are not encrypted.</li>
         <li>WhatsApp messages are share links. <b>A person presses send.</b></li>
