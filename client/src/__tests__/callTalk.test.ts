@@ -1,7 +1,7 @@
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
-import { escapeXml, parseTalkReply, sanitizeBrief, talkSystemPrompt, TalkStore } from '../../../server/callTalk';
+import { escapeXml, parseTalkReply, sanitizeBrief, talkSystemPrompt, TalkStore, openingXml, reportedProblem, talkTurn } from '../../../server/callTalk';
 import { registerCalls } from '../../../server/calls';
 import { Saathi } from '../logic/engine';
 import type { CallBrief, PhoneCall } from '../logic/phone';
@@ -38,15 +38,17 @@ describe('Saathi talks to the family on the phone', () => {
 
       const opening = await (await fetch(`${base}${answerPath}`, { method: 'POST' })).text();
       expect(opening).toContain('नमस्ते Rahul, मैं सेहत साथी बोल रही हूँ।');
-      expect(opening).toContain('Amlodipine 5 mg 9:00 am: taken at 9:20 am');
+      expect(opening).toContain('Amma ने अभी-अभी यह तकलीफ़ बताई है: सीने में दर्द।');
+      expect(opening).toContain('कृपया अभी Amma को फ़ोन कीजिए');
+      expect(opening).not.toContain('Amlodipine'); // the long record is not read out; the AI answers from it when asked
       expect(opening).toMatch(/<GetInput action="https:\/\/saathi\.example\.com\/voice\/turn\/[\w-]+" method="POST" inputType="speech" language="en-IN"/); // the phone service cannot listen in Hindi
       expect(opening).not.toMatch(/<GetInput[^>]*language="hi-IN"/);
       // The emergency is spoken before listening starts, so it is heard even if listening fails;
       // the invitation to ask is inside GetInput, so they can speak over it.
       expect(opening.indexOf('नमस्ते')).toBeLessThan(opening.indexOf('<GetInput'));
-      expect(opening.indexOf('Amlodipine')).toBeLessThan(opening.indexOf('<GetInput'));
-      expect(opening.indexOf('आप मुझसे कुछ भी पूछ सकते हैं')).toBeGreaterThan(opening.indexOf('<GetInput'));
-      expect(opening.indexOf('</GetInput>')).toBeGreaterThan(opening.indexOf('आप मुझसे कुछ भी पूछ सकते हैं'));
+      expect(opening.indexOf('सीने में दर्द')).toBeLessThan(opening.indexOf('<GetInput'));
+      expect(opening.indexOf('आप मुझसे अंग्रेज़ी में पूछ सकते हैं')).toBeGreaterThan(opening.indexOf('<GetInput'));
+      expect(opening.indexOf('</GetInput>')).toBeGreaterThan(opening.indexOf('आप मुझसे अंग्रेज़ी में पूछ सकते हैं'));
 
       const turnPath = new URL(/action="([^"]+)"/.exec(opening)![1]).pathname;
       const answer = await (await fetch(`${base}${turnPath}`, form('माँ ने आज दवाई ली थी क्या?'))).text();
@@ -151,5 +153,23 @@ describe('someone phones Saathi (routes)', () => {
       // The running words are used once only.
       expect(await (await fetch(`${base}${turnPath}`, { method: 'POST' })).text()).toContain('I am listening');
     });
+  });
+});
+
+describe('the emergency call is short and clear', () => {
+  it('says who is calling, what she reported and what to do; the record is not read out; silence gets it once more', async () => {
+    expect(reportedProblem('chest pain and a fall at 4:05 pm; she said: "dard".', true)).toBe('सीने में दर्द और गिर जाना');
+    expect(reportedProblem('no time here', false)).toBe('');
+    const store = new TalkStore(() => 0);
+    const token = store.add('family', { ...BRIEF, lang: 'en' });
+    const s = store.get(token)!;
+    const opening = openingXml(s, token, 'https://saathi.example.com');
+    expect(opening).toContain('This is an urgent call about Amma.');
+    expect(opening).toContain('Amma has just reported chest pain.');
+    expect(opening).toContain('Please call Amma now, or go to Amma. If it looks serious, call 112 for an ambulance.');
+    expect(opening).not.toContain('Amlodipine');
+    const again = await talkTurn(s, token, '', 'https://saathi.example.com', null, fetch, false);
+    expect(again).toContain('I will say it once more. Amma has just reported chest pain.');
+    expect(again).toContain('<GetInput');
   });
 });

@@ -134,26 +134,58 @@ export function listenXml(s: TalkSession, token: string, publicUrl: string, said
 const hangupXml = (s: TalkSession, text: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${speak(s, text)}<Hangup/></Response>`;
 export const EMPTY_XML = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
 
+/** What she reported, in Hindi, for the family call. Anything not listed is said as the app sent it. */
+const SYMPTOM_HINDI: Record<string, string> = {
+  'chest pain': 'सीने में दर्द', 'trouble breathing': 'सांस लेने में तकलीफ़', 'a fall': 'गिर जाना', fainting: 'बेहोशी',
+  bleeding: 'खून बहना', 'stroke signs': 'लकवे जैसे लक्षण', seizure: 'दौरा पड़ना', 'poisoning or overdose': 'ज़हर या ज़्यादा दवा खा लेना',
+  'thoughts of self-harm': 'खुद को नुकसान पहुँचाने के ख़याल', dizziness: 'चक्कर आना', weakness: 'कमज़ोरी',
+};
+
+/** The problem named in the app's one-line summary ("chest pain and a fall at 10:30 am; she said: ..."). */
+export function reportedProblem(summary: string, hi: boolean): string {
+  const m = /^(.+?) at \d{1,2}:\d{2} ?[ap]m\b/i.exec(summary.trim());
+  const parts = (m?.[1] ?? '').split(' and ').map((x) => x.trim()).filter((x) => x && x.length <= 40);
+  if (!parts.length) return '';
+  return hi ? parts.map((x) => SYMPTOM_HINDI[x.toLowerCase()] ?? x).join(' और ') : parts.join(' and ');
+}
+
+/**
+ * The family hears three short things, in this order: who is calling, what she reported, what to do now.
+ * The full record (medicines, doses, address) is not read out: it is long and hard to follow on a phone.
+ * It stays with the AI, which answers from it when they ask.
+ */
+function familyLines(s: TalkSession): { said: string[]; ask: string; again: string } {
+  const b = s.brief;
+  const problem = reportedProblem(b.summary, hindi(s));
+  if (hindi(s)) {
+    const what = problem ? `${b.elder} ने अभी-अभी यह तकलीफ़ बताई है: ${problem}।` : `${b.elder} को अभी मदद की ज़रूरत है।`;
+    const act = `कृपया अभी ${b.elder} को फ़ोन कीजिए, या उनके पास पहुँचिए। हालत गंभीर लगे तो 112 पर एम्बुलेंस बुलाइए।`;
+    return {
+      said: [`नमस्ते ${b.recipient}, मैं सेहत साथी बोल रही हूँ। यह ${b.elder} के बारे में ज़रूरी फ़ोन है।`, what, act],
+      ask: `${b.elder} की दवाइयों के बारे में आप मुझसे अंग्रेज़ी में पूछ सकते हैं। मैं सुन रही हूँ।`,
+      again: `मैं फिर बताती हूँ। ${what} ${act}`,
+    };
+  }
+  const what = problem ? `${b.elder} has just reported ${problem}.` : `${b.elder} needs help right now.`;
+  const act = `Please call ${b.elder} now, or go to ${b.elder}. If it looks serious, call 112 for an ambulance.`;
+  return {
+    said: [`Hello ${b.recipient}, this is Sehat Saathi. This is an urgent call about ${b.elder}.`, what, act],
+    ask: `You can ask me about ${b.elder}'s medicines today. I am listening.`,
+    again: `I will say it once more. ${what} ${act}`,
+  };
+}
+
 /** The first thing the person hears when they pick up. */
 export function openingXml(s: TalkSession, token: string, publicUrl: string): string {
   const b = s.brief;
-  const lines = s.role === 'helpline'
-    ? [
+  const family = s.role === 'helpline' ? null : familyLines(s);
+  const lines = family
+    ? [...family.said, family.ask]
+    : [
       `Hello. This is Sehat Saathi, an automated care assistant, calling about a medical emergency for ${b.elder}.`,
       b.details,
       'You can ask me anything about her, and I will answer from what I know.',
-    ]
-    : hindi(s)
-      ? [
-        `नमस्ते ${b.recipient}, मैं सेहत साथी बोल रही हूँ। ${b.elder} के लिए इमरजेंसी है।`,
-        b.details,
-        'आप मुझसे कुछ भी पूछ सकते हैं, मैं बताऊँगी।',
-      ]
-      : [
-        `Hello ${b.recipient}, this is Sehat Saathi. There is an emergency with ${b.elder}.`,
-        b.details,
-        'You can ask me anything, and I will tell you what I know.',
-      ];
+    ];
   s.history.push({ who: 'saathi', text: lines.join(' ') });
   // The emergency itself is always heard in full; only the invitation to ask is inside the listening.
   return listenXml(s, token, publicUrl, lines.slice(-1), lines.slice(0, -1));
@@ -237,8 +269,9 @@ export function talkSystemPrompt(s: TalkSession): string {
     'Facts recorded by Saathi (true, and the only facts you know):',
     b.details,
     'Rules:',
-    '- This is a phone call: reply in 1 to 3 short spoken sentences, no lists, no markdown.',
-    '- Answer their questions using only the facts above. If something is not in them, say you do not know.',
+    '- This is a phone call to a worried person: reply in 1 or 2 short spoken sentences of at most 14 words each, calm and plain, no lists, no markdown.',
+    '- Answer exactly what they asked, using only the facts above. Do not read out the whole record. If something is not in the facts, say you do not know.',
+    '- Their words reach you through speech recognition and may be oddly spelt: answer what they most likely meant.',
     '- Never give medical advice, never diagnose, never suggest a medicine or dose. For what to do medically, say to follow the doctor or the emergency services.',
     '- Never say an ambulance or help is coming unless the facts say so.',
     s.role === 'helpline' ? '- Speak English.' : '- Reply in the language they use: Hindi in Devanagari script, or English. Hinglish is fine.',
@@ -295,6 +328,8 @@ export async function talkTurn(
     const phoned = s.role === 'incoming';
     if (s.silences >= (phoned ? 4 : 2)) return hangupXml(s, phoned ? bye(s) : hindi(s) ? 'मैं फ़ोन रख रही हूँ। धन्यवाद।' : 'I will hang up now. Thank you.');
     if (phoned) return listenXml(s, token, publicUrl, [hindi(s) ? 'मैं सुन रही हूँ। आप बोलिए।' : s.silences === 1 ? 'I am listening. Please go on.' : 'I could not hear that. Please say it once more, a little louder.']);
+    // Nothing heard after the opening: the first words of a call are easily missed, so the message is said once more.
+    if (s.role !== 'helpline' && s.turns === 0) return listenXml(s, token, publicUrl, [familyLines(s).again]);
     return listenXml(s, token, publicUrl, [hindi(s) ? 'क्या आप कुछ पूछना चाहते हैं?' : 'Is there anything you would like to ask?']);
   }
   s.silences = 0;
