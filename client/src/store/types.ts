@@ -47,6 +47,11 @@ export interface Settings {
   followLanguage?: boolean;
   /** let speech-to-text detect the spoken language (Sarvam only; off until tested live) */
   detectSpokenLanguage?: boolean;
+  /**
+   * A room with other voices: Saathi stops talking only for her name, a request to stop, or distress
+   * words, because other people's talk reads the same as hers in a transcript. On unless set to false.
+   */
+  noisyRoom?: boolean;
   /** which voice Saathi speaks with; absent means female */
   voice?: 'female' | 'male';
   /**

@@ -265,6 +265,7 @@ export function VoiceFields({ draft, edit }: Omit<Props, 'app' | 'showErrors'>) 
   return (
     <fieldset><legend>Voice</legend>
       <Check label="Always listening while the app is open (for distress and the wake words)" checked={s.homeListening} onChange={(v) => edit((d) => { d.settings.homeListening = v; })} />
+      <Check label="Busy room: Saathi keeps talking over other voices. To interrupt, say “Saathi” or “stop”." checked={s.noisyRoom !== false} onChange={(v) => edit((d) => { d.settings.noisyRoom = v; })} />
       <Check label="Reply in the language they speak (Hindi, English or Kannada)" checked={s.followLanguage !== false} onChange={(v) => edit((d) => { d.settings.followLanguage = v; })} />
       <Check label="Also detect the spoken language from the microphone (experimental, Sarvam only)" checked={s.detectSpokenLanguage === true} onChange={(v) => edit((d) => { d.settings.detectSpokenLanguage = v; })} />
       <div className="voice-choice" role="group" aria-label="Saathi's voice">

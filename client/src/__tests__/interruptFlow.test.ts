@@ -96,7 +96,7 @@ describe('the listening loop while Saathi is talking', () => {
 
   const QUESTION = 'सफ़ेद गोली का समय हो गया है। ले ली आपने?';
 
-  function make(engaged = true) {
+  function make(engaged = true, noisy = false) {
     const listeners: Array<() => void> = [];
     let endedAt = 0;
     const speaker = {
@@ -119,6 +119,8 @@ describe('the listening loop while Saathi is talking', () => {
       spoke() {},
       earlyYes() { this.early++; return true; },
       forMe: (text: string) => engaged || text.includes('saathi'),
+      noisyRoom: () => noisy,
+      called: (text: string) => /saathi/i.test(text),
     };
     const loop = new ListeningLoop(speaker as unknown as Speaker, brain satisfies Brain, () => {});
     // The private handlers the recognisers call.
@@ -216,6 +218,36 @@ describe('the listening loop while Saathi is talking', () => {
     t.say('आज के समाचार में बताया गया');
     expect(t.speaker.cancels).toBe(0);
     expect(t.brain.heard).toHaveLength(0);
+  });
+
+  it('in a busy room, keeps talking over other people\'s words and passes none of them on', () => {
+    const t = make(true, true);
+    t.speaker.say();
+    t.say('so we went to the other hall and then came back here');
+    t.say('haan');
+    expect(t.speaker.cancels).toBe(0);
+    expect(t.brain.heard).toHaveLength(0);
+    expect(t.brain.early).toBe(0);
+  });
+
+  it('in a busy room, still stops for her name, for "stop", and for distress words', () => {
+    const named = make(true, true);
+    named.speaker.say();
+    named.say('Saathi I took it already');
+    expect(named.speaker.cancels).toBe(1);
+    expect(named.brain.heard[0]).toMatchObject({ text: 'Saathi I took it already', overheard: true });
+
+    const stopped = make(true, true);
+    stopped.speaker.say();
+    stopped.say('stop');
+    expect(stopped.speaker.cancels).toBe(1);
+    expect(stopped.brain.heard).toHaveLength(0);
+
+    const hurt = make(true, true);
+    hurt.speaker.say();
+    hurt.say('saans nahi aa rahi');
+    expect(hurt.speaker.cancels).toBe(1);
+    expect(hurt.brain.heard.map((u) => u.text)).toEqual(['saans nahi aa rahi']);
   });
 
   it('never cuts an emergency line, but still processes distress', () => {

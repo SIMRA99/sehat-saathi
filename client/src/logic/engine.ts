@@ -322,6 +322,10 @@ export class Saathi {
   private engaged(): boolean { return !!this.call || !!this.question || !!this.care.phase || this.inConversation; }
   /** Would these words be taken as meant for Saathi? */
   forMe(text: string): boolean { return this.engaged() || stripWakeWord(text, this.p.settings.wakeWord) !== null; }
+  /** Other voices are around: only her name, a request to stop, or distress words cut Saathi off. */
+  noisyRoom(): boolean { return this.p.settings.noisyRoom !== false; }
+  /** The wake word is in these words. */
+  called(text: string): boolean { return stripWakeWord(text, this.p.settings.wakeWord) !== null; }
   /** A conversation is under way: the only time audio is streamed, since streaming is paid by the minute. */
   conversing(): boolean { return this.engaged() || this.thinking; }
   keyterms(): string[] { return speechKeyterms(this.p, this.db.get('belief')); }

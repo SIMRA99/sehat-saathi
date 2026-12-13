@@ -65,6 +65,10 @@ export interface Brain {
   forMe?(text: string): boolean;
   /** A conversation is under way (including while Saathi thinks): worth streaming audio. */
   conversing?(): boolean;
+  /** Other voices are around, so ordinary words must not cut Saathi off. */
+  noisyRoom?(): boolean;
+  /** The wake word is in these words. */
+  called?(text: string): boolean;
   /** Words to bias speech recognition towards. */
   keyterms?(): string[];
   /**
@@ -187,6 +191,16 @@ export class ListeningLoop {
     this.cancelling = false;
   }
 
+  /**
+   * May ordinary words (not "stop", not distress) cut Saathi off? Not when they are for someone else. In a
+   * room with other voices they must also carry her name, and her name must not be Saathi's own sentence.
+   */
+  private mayCut(text: string, spoken: string): boolean {
+    if (this.brain.forMe?.(text) === false) return false;
+    if (!this.brain.noisyRoom?.()) return true;
+    return this.brain.called?.(text) === true && this.brain.called?.(spoken) !== true;
+  }
+
   private final(u: Utterance): void {
     this.interim = '';
     const { spoken } = this.track(FINAL_WAIT_MS);
@@ -242,7 +256,8 @@ export class ListeningLoop {
   private interrupted(u: Utterance, spoken: string): void {
     const { kind, text, mixed } = classifyInterruption(u.text, spoken);
     if (kind === 'echo' || kind === 'backchannel') return;
-    if (kind === 'affirm') { this.brain.earlyYes?.(); return; }
+    // Among other voices a stray "yes" is as likely theirs as hers: Saathi finishes the question.
+    if (kind === 'affirm') { if (!this.brain.noisyRoom?.()) this.brain.earlyYes?.(); return; }
     if (kind === 'stop') {
       this.patient = true;
       this.stopTalking();
@@ -251,7 +266,7 @@ export class ListeningLoop {
       return;
     }
     // Speech that is not for Saathi (a TV, someone else in the room) does not cut it off.
-    if (kind === 'content' && this.brain.forMe?.(text) === false) return;
+    if (kind === 'content' && !this.mayCut(text, spoken)) return;
     this.stopTalking();
     const alternatives = mixed ? [text] : [...new Set([text, ...u.alternatives])];
     this.deliver({ ...u, text, alternatives, overheard: true, mixed });
@@ -276,7 +291,7 @@ export class ListeningLoop {
     }
     if (this.speaker.speaking) {
       const why = stopReason(text, spoken);
-      if (why && (why !== 'content' || this.brain.forMe?.(text) !== false)) this.stopTalking();
+      if (why && (why !== 'content' || this.mayCut(text, spoken))) this.stopTalking();
     } else {
       // She has started answering: give her time to finish.
       this.clearTimer();
