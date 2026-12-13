@@ -112,7 +112,7 @@ describe('photo routes', () => {
 
   it('rejects non-images and oversized files, and honours the passcode, origin and daily cap', async () => {
     const dir = await tmpDir();
-    const base = await start({ PHOTO_STORE_DIR: dir, DEMO_PASSCODE: 'sesame', DAILY_LIMIT_PHOTO_UPLOAD: '3' });
+    const base = await start({ PHOTO_STORE_DIR: dir, DEMO_PASSCODE: 'sesame', DAILY_LIMIT_PHOTO_UPLOAD: '1' });
     expect((await upload(base, ALICE)).status).toBe(401);
     const pass = { 'x-demo-pass': 'sesame' };
     expect((await upload(base, 'not-a-token', JPEG, pass)).status).toBe(401);

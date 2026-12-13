@@ -99,28 +99,71 @@ export interface DailyCapOptions {
   max: number;
   now?: () => number;
   windowMs?: number;
+  /** Requests let through per window whether or not they succeed. Default: the larger of 3 * max and max + 20. */
+  maxAttempts?: number;
 }
 
+// A handler that never answered may still have spent money, so after this long its outcome counts as used.
+const PENDING_MS = 2 * 60 * 1000;
+
 /**
- * Global (not per-IP) daily cap for one paid API route. In-memory counter that resets
- * every 24 hours. When exceeded, returns 429 { status: 'daily_limit' } so the client
- * falls back to scripted lines and browser voice. max <= 0 disables the route entirely.
+ * Global (not per-IP) daily cap for one paid API route. It counts actions the provider accepted, as far
+ * as the route's answer shows (status under 400 and no non-'ok' `status` in a JSON body). A separate
+ * attempt limit stops failures being used to hammer the provider: the worst case of provider requests
+ * per window is `maxAttempts`. In-memory, resets every 24 hours. When reached, returns
+ * 429 { status: 'daily_limit' } so the client falls back to scripted lines and browser voice.
+ * max <= 0 disables the route entirely.
  */
-export function createDailyCap({ max, now = Date.now, windowMs = 24 * 60 * 60 * 1000 }: DailyCapOptions) {
-  let count = 0;
+export function createDailyCap({
+  max,
+  now = Date.now,
+  windowMs = 24 * 60 * 60 * 1000,
+  maxAttempts = Math.max(3 * max, max + 20),
+}: DailyCapOptions) {
+  let used = 0;
+  let attempts = 0;
   let resetAt = now() + windowMs;
+  const pending = new Map<object, number>();
+
   return (_req: Request, res: Response, next: NextFunction): void => {
     const ts = now();
     if (ts >= resetAt) {
-      count = 0;
+      used = 0;
+      attempts = 0;
       resetAt = ts + windowMs;
     }
-    if (count >= max) {
+    for (const [key, startedAt] of pending) {
+      if (ts - startedAt > PENDING_MS) {
+        pending.delete(key);
+        used++;
+      }
+    }
+    if (max <= 0 || used + pending.size >= max || attempts >= maxAttempts) {
       res.setHeader('Retry-After', String(Math.max(1, Math.ceil((resetAt - ts) / 1000))));
       res.status(429).json({ status: 'daily_limit' });
       return;
     }
-    count++;
+    attempts++;
+    const token = {};
+    pending.set(token, ts);
+
+    const settle = (paid: boolean) => {
+      if (!pending.delete(token)) return;
+      if (paid) used++;
+    };
+    const origJson = res.json.bind(res);
+    const origSend = res.send.bind(res);
+    res.json = ((body?: unknown) => {
+      const status = body && typeof body === 'object' ? (body as { status?: unknown }).status : undefined;
+      settle(res.statusCode < 400 && !(typeof status === 'string' && status !== 'ok'));
+      return origJson(body);
+    }) as typeof res.json;
+    res.send = ((body?: unknown) => {
+      settle(res.statusCode < 400);
+      return origSend(body);
+    }) as typeof res.send;
+    // Not 'close': a dropped client must not make a real call go uncounted.
+    res.once('finish', () => settle(res.statusCode < 400));
     next();
   };
 }

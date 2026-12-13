@@ -37,23 +37,30 @@ describe('server daily caps and demo passcode', () => {
 
   it('returns 429 daily_limit once a route cap is reached and resets after 24h', async () => {
     let t = 1_000_000;
-    const base = await startTestServer({ env: { ...baseEnv, DAILY_LIMIT_CHAT: '2' }, fetchImpl: noFetch, now: () => t });
-    for (let i = 0; i < 2; i++) {
-      const r = await postJson(`${base}/api/chat`, {});
-      expect(r.status).toBe(200);
-      expect(await r.json()).toEqual({ status: 'key_not_set' });
-    }
-    const blocked = await postJson(`${base}/api/chat`, {});
+    const sarvam: typeof fetch = async () => new Response(JSON.stringify({ audios: [Buffer.from('RIFFtest').toString('base64')] }), { status: 200 });
+    const base = await startTestServer({
+      env: { ...baseEnv, SARVAM_API_KEY: 'test-sarvam-key', DAILY_LIMIT_TTS: '2' },
+      fetchImpl: sarvam,
+      now: () => t,
+    });
+    const speak = () => postJson(`${base}/api/tts`, { text: 'hi', lang: 'en-IN' });
+    for (let i = 0; i < 2; i++) expect((await speak()).status).toBe(200);
+    const blocked = await speak();
     expect(blocked.status).toBe(429);
     expect(await blocked.json()).toEqual({ status: 'daily_limit' });
 
     // Other routes have their own caps.
-    const tts = await postJson(`${base}/api/tts`, { text: 'hi', lang: 'en-IN' });
-    expect(tts.status).toBe(503);
+    const chat = await postJson(`${base}/api/chat`, {});
+    expect(chat.status).toBe(200);
+    expect(await chat.json()).toEqual({ status: 'key_not_set' });
 
     t += 24 * 60 * 60 * 1000;
-    const again = await postJson(`${base}/api/chat`, {});
-    expect(again.status).toBe(200);
+    expect((await speak()).status).toBe(200);
+  });
+
+  it('does not let key_not_set replies use up the chat cap', async () => {
+    const base = await startTestServer({ env: { ...baseEnv, DAILY_LIMIT_CHAT: '1' }, fetchImpl: noFetch });
+    for (let i = 0; i < 3; i++) expect((await postJson(`${base}/api/chat`, {})).status).toBe(200);
   });
 
   it('caps TTS, STT and photo routes independently', async () => {
@@ -61,14 +68,10 @@ describe('server daily caps and demo passcode', () => {
       env: { ...baseEnv, DAILY_LIMIT_TTS: '1', DAILY_LIMIT_STT: '1', DAILY_LIMIT_PHOTO: '0' },
       fetchImpl: noFetch,
     });
-    expect((await postJson(`${base}/api/tts`, { text: 'hi', lang: 'en-IN' })).status).toBe(503);
-    expect((await postJson(`${base}/api/tts`, { text: 'hi', lang: 'en-IN' })).status).toBe(429);
+    for (let i = 0; i < 2; i++) expect((await postJson(`${base}/api/tts`, { text: 'hi', lang: 'en-IN' })).status).toBe(503);
 
     const wav = () => fetch(`${base}/api/stt?lang=hi`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: new Uint8Array([1, 2, 3]) });
-    expect((await wav()).status).toBe(503);
-    const sttBlocked = await wav();
-    expect(sttBlocked.status).toBe(429);
-    expect(await sttBlocked.json()).toEqual({ status: 'daily_limit' });
+    for (let i = 0; i < 2; i++) expect((await wav()).status).toBe(503);
 
     const photo = await postJson(`${base}/api/read-photo`, {});
     expect(photo.status).toBe(429);
