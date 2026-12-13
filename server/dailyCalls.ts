@@ -42,7 +42,7 @@ export const LATE_WINDOW_MIN = 10;
 const MAX_TIMES = 6;
 const MAX_SCHEDULES = 5;
 const DEFAULT_DAILY_LIMIT = 20;
-const TEST_COOLDOWN_MS = 2 * 60 * 1000;
+const TEST_COOLDOWN_MS = 15 * 1000;
 const CHECK_EVERY_MS = 30_000;
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -450,7 +450,7 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
     console.log(`Medicine call ended (${why || 'no cause given'}, ${String(b.Duration ?? '?').replace(/\D/g, '')}s, ${s ? 'session found' : 'session gone'})`);
     if (s) {
       doseHangup(s, opts.now());
-      handOver(s);
+      handOver(s); // a cut call is queued to ring again; the 30-second check places it
     }
     xml(res, '<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
   });

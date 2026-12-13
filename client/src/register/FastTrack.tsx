@@ -27,7 +27,7 @@ const STATUS_TEXT: Record<FastTrackStatus, string> = {
 const START_ERRORS: Record<string, string> = {
   not_available: 'Fast-track calls are not switched on for this app. Please use the full registration instead.',
   bad_number: 'Please enter a 10-digit Indian mobile number.',
-  already_called: 'Saathi called this number a few minutes ago. Please wait 10 minutes before trying again.',
+  already_called: 'Saathi is already calling this number. Please pick up, or try again in a moment.',
   limit: 'Saathi has made all of today’s fast-track calls. Please use the full registration, or try again tomorrow.',
   error: 'The call could not be placed. Please try again in a minute.',
 };

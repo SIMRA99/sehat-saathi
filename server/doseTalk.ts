@@ -389,7 +389,11 @@ export async function doseTurn(
 export function doseHangup(s: DoseSession, now: number): void {
   if (s.state === 'done') return;
   const note = s.state === 'ringing' ? 'The call was not picked up' : 'The call ended before she answered';
+  // Cut half way through: ring again at once about what was not answered, within the usual ring-again limit.
+  const again = s.state === 'ringing' ? [] : s.items.slice(s.index).filter((item) => item.reRings < MAX_CALLBACKS);
+  if (again.length) s.reRing = { minutes: 0, items: again.map((item) => ({ ...item, reRings: item.reRings + 1 })) };
   for (const item of s.items.slice(s.index)) {
+    if (again.includes(item)) continue;
     s.results.push({ id: randomUUID(), at: now, day: s.day, time: hhmm(s.minute), medicine: item.name, answer: 'no_answer', said: '', note });
   }
   s.state = 'done';

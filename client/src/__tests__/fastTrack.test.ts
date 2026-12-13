@@ -95,8 +95,6 @@ describe('fast-track registration call (server)', () => {
       expect(call.to).toBe('+919876543210');
       expect(call.hangup_url).toMatch(/\/voice\/fasttrack\/hangup\//);
 
-      // The same number cannot be rung again straight away.
-      expect(await (await fetch(`${base}/api/fasttrack`, post({ phone: '+919876543210' }))).json()).toEqual({ status: 'already_called' });
       expect((await fetch(`${base}/api/fasttrack`, post({ phone: '112' }))).status).toBe(400);
 
       expect((await (await fetch(`${base}/api/fasttrack/${start.id}`)).json()).status).toBe('calling');

@@ -29,6 +29,8 @@ export interface FtSession {
   profile: FtProfile | null; aiUsed: boolean; expires: number;
   /** The caller asked for the built-in demo values: the app is opened as it is, nothing is extracted. */
   useDefaults: boolean;
+  /** Times this call was rung again after being cut; `resume` is set until the ring-again is picked up; `ended` once the goodbye was said. */
+  redials?: number; resume?: boolean; ended?: boolean;
 }
 
 /** What the call produced. Every field is checked and trimmed here; the app fills in the rest. */
@@ -43,7 +45,11 @@ export interface FtProfile {
 
 export const FT_PATH = '/voice/fasttrack';
 const SESSION_TTL_MS = 40 * 60 * 1000;
-export const NUMBER_COOLDOWN_MS = 10 * 60 * 1000;
+/** No wait between two calls to one number: a person trying it twice in a row is rung both times. */
+export const NUMBER_COOLDOWN_MS = 0;
+/** A call cut half way is rung again at once, this many times at most. */
+export const MAX_REDIALS = 2;
+const RESUME = { en: 'Sorry, the call got cut. Let us carry on.', hi: 'माफ़ कीजिए, फ़ोन कट गया था। आगे बढ़ते हैं।' } as const;
 const MAX_MEDICINES = 6;
 const LLM_TIMEOUT_MS = 20000;
 
@@ -136,6 +142,8 @@ export class FtStore {
 
 const voice = (lang: FtLang) => (lang === 'hi' ? { voice: 'Polly.Aditi', lang: 'hi-IN' } : { voice: 'Polly.Raveena', lang: 'en-IN' });
 const speak = (lang: FtLang, text: string) => `<Speak voice="${voice(lang).voice}" language="${voice(lang).lang}">${escapeXml(text)}</Speak>`;
+/** The phone service rejects the whole call ("Invalid Answer XML", cut after 3 seconds) for a listening language it does not have, and it has no Hindi: every call listens with en-IN. */
+const LISTEN = 'en-IN';
 const xml = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
 
 /** Ask one question and listen. Long answers (address, medicines) get more time. */
@@ -144,7 +152,7 @@ function askXml(s: FtSession, token: string, base: string, lines: string[], firs
   const long = q === 'address' || q === 'medicine' || q === 'more';
   return xml(
     first.map((l) => speak(s.lang, l)).join('')
-    + `<GetInput action="${escapeXml(`${base}${FT_PATH}/turn/${token}`)}" method="POST" inputType="speech" language="${voice(s.lang).lang}" `
+    + `<GetInput action="${escapeXml(`${base}${FT_PATH}/turn/${token}`)}" method="POST" inputType="speech" language="${LISTEN}" `
     + `executionTimeout="${long ? 40 : 20}" speechEndTimeout="auto" retries="1" redirect="true" log="false">`
     + lines.map((l) => speak(s.lang, l)).join('')
     + '</GetInput>'
@@ -308,7 +316,7 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
   const limit = createRateLimiter({ max: 3, now: opts.now });
   const pollLimit = createRateLimiter({ max: 60, now: opts.now });
   const voiceLimit = createRateLimiter({ max: 120, now: opts.now });
-  const cap = createDailyCap({ max: readLimit(opts.env.DAILY_LIMIT_REGISTER_CALLS, 5), now: opts.now });
+  const cap = createDailyCap({ max: readLimit(opts.env.DAILY_LIMIT_REGISTER_CALLS, 40), now: opts.now });
   const lastCall = new Map<string, number>();
   const base = plivo?.base ?? '';
   const finish = (s: FtSession) => {
@@ -317,10 +325,37 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
     void extractProfile(s, llm, opts.fetchImpl);
   };
 
+  /** Asks the phone service to ring the number for this session. */
+  const place = async (token: string, phone: string): Promise<boolean> => {
+    try {
+      const r = await opts.fetchImpl(`https://api.plivo.com/v1/Account/${plivo!.authId}/Call/`, {
+        method: 'POST',
+        headers: { authorization: `Basic ${Buffer.from(`${plivo!.authId}:${plivo!.authToken}`).toString('base64')}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          from: plivo!.from, to: phone, answer_method: 'POST', hangup_method: 'POST',
+          answer_url: `${base}${FT_PATH}/answer/${token}`, hangup_url: `${base}${FT_PATH}/hangup/${token}`,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!r.ok) console.warn(`Registration call was refused by the phone service (HTTP ${r.status})`);
+      return r.ok;
+    } catch {
+      console.warn('Could not reach the phone service');
+      return false;
+    }
+  };
+
   app.all(`${FT_PATH}/answer/:token`, voiceLimit, async (req, res) => {
     const s = store.get(String(req.params.token));
     console.log(`Registration call answered (${s ? 'session found' : 'unknown or expired'}, ${s?.lang ?? '?'})`);
-    res.type('application/xml').send(s && s.step < 0 ? await voice.voiced(ftOpeningXml(s, String(req.params.token), base)) : xml('<Hangup/>'));
+    const token = String(req.params.token);
+    if (s && s.step < 0) return void res.type('application/xml').send(await voice.voiced(ftOpeningXml(s, token, base)));
+    // Rung again after the call was cut: carry on from the question she was on.
+    if (s && s.resume && s.status === 'in_call' && ORDER[s.step]) {
+      s.resume = false;
+      return void res.type('application/xml').send(await voice.voiced(askXml(s, token, base, [QUESTIONS[s.lang][ORDER[s.step]]], [RESUME[s.lang]])));
+    }
+    res.type('application/xml').send(xml('<Hangup/>'));
   });
 
   app.all(`${FT_PATH}/turn/:token`, voiceLimit, express.urlencoded({ extended: false, limit: '16kb' }), express.json({ limit: '16kb' }), async (req, res) => {
@@ -330,7 +365,7 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
     const heard = typeof req.body?.Speech === 'string' ? req.body.Speech : '';
     console.log(`Registration call: answer ${s.step + 1} ${heard ? 'heard' : 'empty'}`);
     const out = ftTurn(s, token, base, heard);
-    if (out.done) finish(s);
+    if (out.done) { s.ended = true; finish(s); }
     res.type('application/xml').send(await voice.voiced(out.xml));
   });
 
@@ -342,7 +377,13 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
     console.log(`Registration call ended (${why || 'no cause given'}, ${String(b.Duration ?? '?').replace(/\D/g, '')}s, ${s ? `after question ${s.step + 1}` : 'session gone'}, ${s?.lang ?? '?'})`);
     if (s && (s.status === 'in_call' || s.status === 'calling')) {
       if (s.status === 'calling') s.status = 'failed'; // never picked up
-      else finish(s);
+      else if (!s.ended && ORDER[s.step] && (s.redials ?? 0) < MAX_REDIALS) {
+        // Cut half way: ring again at once and carry on.
+        s.redials = (s.redials ?? 0) + 1;
+        s.resume = true;
+        console.log(`Registration call was cut: ringing again (${s.redials} of ${MAX_REDIALS})`);
+        void place(String(req.params.token), s.phone).then((ok) => { if (!ok) finish(s); });
+      } else finish(s);
     }
     res.type('application/xml').send(xml(''));
   });
@@ -359,23 +400,7 @@ export function registerFastTrack(app: Express, opts: { env: Record<string, stri
     const lang: FtLang = req.body?.lang === 'en' ? 'en' : 'hi';
     lastCall.set(phone, opts.now());
     const { token, session } = store.add(phone, lang);
-    try {
-      const r = await opts.fetchImpl(`https://api.plivo.com/v1/Account/${plivo!.authId}/Call/`, {
-        method: 'POST',
-        headers: { authorization: `Basic ${Buffer.from(`${plivo!.authId}:${plivo!.authToken}`).toString('base64')}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          from: plivo!.from, to: phone, answer_method: 'POST', hangup_method: 'POST',
-          answer_url: `${base}${FT_PATH}/answer/${token}`, hangup_url: `${base}${FT_PATH}/hangup/${token}`,
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!r.ok) {
-        console.warn(`Registration call was refused by the phone service (HTTP ${r.status})`);
-        store.delete(token); lastCall.delete(phone);
-        return void res.json({ status: 'error' });
-      }
-    } catch {
-      console.warn('Could not reach the phone service');
+    if (!(await place(token, phone))) {
       store.delete(token); lastCall.delete(phone);
       return void res.json({ status: 'error' });
     }

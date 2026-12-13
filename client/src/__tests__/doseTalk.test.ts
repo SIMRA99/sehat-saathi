@@ -379,8 +379,8 @@ describe('the medicine-time conversation', () => {
   it('records a hang-up half way, and a call nobody picked up', () => run(async (s) => {
     const { feed, call } = await s.start(TALK_EN);
     await fetch(`${s.base}${pathOf(call.hangup)}`, form({ HangupCause: 'Normal Hangup', Duration: '5' }));
-    const got = (await s.results(feed)).results!;
-    expect(got[0]).toMatchObject({ answer: 'no_answer', note: 'The call ended before she answered' });
+    // Cut half way: nothing is written as unanswered, because she is rung again at once.
+    expect(((await s.results(feed)).results ?? []).some((r) => r.answer === 'no_answer')).toBe(false);
     const saved = await s.save(TALK_EN);
     const [ring] = await s.fire(ist('09:00') + 24 * 60 * 60 * 1000);
     await fetch(`${s.base}${pathOf(ring.hangup_url)}`, form({ HangupCause: 'No Answer' }));
