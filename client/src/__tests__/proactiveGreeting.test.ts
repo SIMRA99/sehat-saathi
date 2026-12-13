@@ -46,7 +46,7 @@ describe('the greeting asks about a medicine that is not recorded yet', () => {
     t.saathi.greetOnVoiceEnable();
     expect(t.spoken).toEqual([
       "Hello Amma. Your medicines for 9 o'clock in the morning are not in my record yet.",
-      'Have you taken your after-breakfast chhoti safed gol goli?',
+      'Have you taken your chhoti safed gol goli after breakfast?',
     ]);
     expect(t.said()).not.toMatch(DEVANAGARI);
   });

@@ -234,7 +234,7 @@ function runCallEvent(session: Session, ctx: AgentContext, event: CallEvent): { 
 }
 
 /** Tools that only pass something on or note it down: their result holds no decision the reply depends on. */
-const PASS_ON_TOOLS = new Set(['ask_family', 'alert_family', 'record_observation', 'record_routine_time', 'remember_fact', 'schedule_checkin']);
+const PASS_ON_TOOLS = new Set(['ask_family', 'alert_family', 'record_observation', 'remember_fact', 'schedule_checkin']);
 
 /**
  * True when the words written beside a tool call are already final. A dose tool decides things in code
@@ -242,6 +242,8 @@ const PASS_ON_TOOLS = new Set(['ask_family', 'alert_family', 'record_observation
  * outside a call, which always ends in "do not take another, the family is being told".
  */
 function resultCannotChangeReply(tc: AgentToolCall, res: AgentToolResult | undefined, ctx: AgentContext): boolean {
+  // A tool that refused did not do what the reply says: the model must see the refusal first.
+  if ((res?.result as { ok?: boolean } | undefined)?.ok === false) return false;
   if (PASS_ON_TOOLS.has(tc.name)) return true;
   return tc.name === 'propose_dose_status' && !ctx.call && (res?.result as { status?: string } | undefined)?.status === 'unsure';
 }
@@ -258,7 +260,8 @@ function doseSheMeans(ctx: AgentContext): Dose | undefined {
     return name.length > 3 && norm.includes(` ${name} `);
   });
   const pool = named.length ? named : today;
-  return pool.find((d) => d.scheduled <= ctx.now + 30 * 60_000) ?? pool[pool.length - 1];
+  // Never a dose that is not due yet: with nothing due, the made-up id stays and the rules ask the family.
+  return pool.find((d) => d.scheduled <= ctx.now + 30 * 60_000);
 }
 
 function execDoseStatus(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolOutcome {

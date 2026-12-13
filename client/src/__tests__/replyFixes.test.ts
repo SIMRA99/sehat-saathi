@@ -39,7 +39,8 @@ describe('praise is not food', () => {
 
   it('lets "you are very sweet" through, and still stops sweets as food', () => {
     expect(checkAvoid('You are very sweet, Amma. I am with you.', elder).passed).toBe(true);
-    expect(checkAvoid('How sweet of Rahul to call you.', elder).passed).toBe(true);
+    expect(checkAvoid('How sweet of you, Amma.', elder).passed).toBe(true);
+    expect(checkAvoid('Have the sweet of your choice.', elder).passed).toBe(false);
     expect(checkAvoid('Have something sweet with your tea.', elder).passed).toBe(false);
     expect(checkAvoid('You can eat sweets today.', elder).passed).toBe(false);
     expect(checkAvoid('Thodi mithai kha lijiye.', elder).passed).toBe(false);
@@ -81,7 +82,7 @@ describe('one AI round trip when the tool only passes something on', () => {
     // A health question is high risk, so the second AI saw it, with the facts that make the reply true.
     const facts = t.policed.at(-1)?.verifiedFacts ?? [];
     expect(facts.some((f) => /passed to Rahul/.test(f))).toBe(true);
-    expect(facts.some((f) => /is taken at \d\d:\d\d/.test(f))).toBe(true);
+    expect(facts.some((f) => /is scheduled for \d\d:\d\d/.test(f))).toBe(true);
     expect(facts.length).toBeLessThanOrEqual(5);
   });
 

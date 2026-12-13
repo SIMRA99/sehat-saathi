@@ -121,7 +121,7 @@ function canCheckInKannada(key: string): boolean {
 const WORRY_NOT = /\b(?:(?:chinta|fikar|fikr|tension|pareshan) (?:bilkul )?(?:mat|na) (?:kijiye|karo|karein|karen|hoiye|lijiye|lo)|(?:ghabraiye|ghabrao) (?:mat|nahi))\b/g;
 
 /** "You are very sweet" and "how sweet of him" praise a person; they are not about food. */
-const SWEET_AS_PRAISE = /\b(?:(?:you are|youre|she is|he is|they are) (?:(?:very|so|too|really) )?sweet|how sweet|sweet of \w+|sweet (?:words|dreams|girl|boy|child|voice|smile|memory|memories|person))\b/g;
+const SWEET_AS_PRAISE = /\b(?:(?:you are|youre|she is|he is) (?:(?:very|so|too|really) )?sweet(?! (?:tea|chai|mango|mangoes|dish|food|drink|one))|how sweet(?= of (?:you|him|her|them)\b|$)|sweet of (?:you|him|her|them)\b|sweet (?:words|dreams|girl|boy|child|voice|smile|memory|memories|person))\b/g;
 
 /** Allergy and avoid-list terms. Sweets are allowed only for the plan's own low-sugar step. */
 export function checkAvoid(text: string, elder: Pick<Elder, 'allergies' | 'avoid'>, lowSugarStep = false): GuardrailCheck {

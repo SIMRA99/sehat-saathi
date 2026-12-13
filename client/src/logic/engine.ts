@@ -1,7 +1,10 @@
 import { stripJunk, wrongScript } from './tidyReply';
 import type { Db } from '../store/db';
 import type { Anchor, Approval, ApprovalPayload, Consult, ConsultChoice, ConsultKind, Dose, Elder, HealthFieldKey, MemorySource, ProtectedItem, Task, TranscriptLine } from '../store/types';
-import { canRemindNow, deadline, FOLLOW_UP_MIN, holdDoseLine, isHighRisk, isMedicalQuestion } from './dosePolicy';
+import { canRemindNow, deadline, FOLLOW_UP_MIN, holdDoseLine, isHighRisk, isMedicalQuestion, mentionsExtraDose } from './dosePolicy';
+
+/** Words that make a short dose answer a doubt or a question: these go to the full safety path, never the quick one. */
+const DOUBT_OR_QUESTION = /\b(?:remember|recall|no idea|idea|certain|sure|think|might|maybe|perhaps|probably|yaad|pata nahi|shayad|twice|two|three|double|do goli|ek aur|dobara|skip|can i|should i|is it ok|what|why|when|which|how|kyun|kya|kab|kaun|kaise|kitne|kitna|chhod)\b/;
 import { FOLLOW_UP_MS, stripWakeWord } from '../voice/listeningLoop';
 import type { Utterance } from '../voice/recognizer';
 import type { SayOptions } from '../voice/speaker';
@@ -2681,10 +2684,10 @@ export class Saathi {
     const family = this.p.contacts.family.name;
     const facts: string[] = [];
     if (staged.some((a) => a.type === 'ask_family')) facts.push(`Her question is being passed to ${family} now; ${family} will answer her`);
-    if (staged.some((a) => a.type === 'alert_family' || a.type === 'dose_statement')) facts.push(`${family} is being told about this now`);
+    if (staged.some((a) => a.type === 'alert_family' || (a.type === 'dose_statement' && a.kind === 'unsure'))) facts.push(`${family} is being told about this now`);
     for (const m of this.p.medicines) {
       if (facts.length >= 5) break;
-      facts.push(`${m.name} is taken at ${m.schedule.map((s) => s.time).join(' and ')}`.slice(0, 140));
+      facts.push(`${m.name.slice(0, 50)} is scheduled for ${m.schedule.map((s) => s.time).join(' and ')} daily; this does not say today's dose was taken`.slice(0, 140));
     }
     return facts;
   }
@@ -2740,6 +2743,8 @@ export class Saathi {
     if (this.call?.state === 'STOCK_ASK') return parseNumber(text) !== null;
     // A longer sentence may be about something else: leave that to the AI's understanding.
     if (normalize(text).split(' ').length > 5) return false;
+    // A doubt, a second tablet or a question is never a plain yes or no, however short it is.
+    if (isExtraDose(text) || mentionsExtraDose(text) || isMedicalQuestion(text) || unsureAboutDose(text, this.p) || DOUBT_OR_QUESTION.test(normalize(text))) return false;
     return parseYesNo(text) !== null
       || ['TAKEN', 'NOT_TAKEN', 'TAKING_NOW', 'OK', 'LATER', 'FORGOT', 'UNSURE', 'STOCK_OUT'].includes(matchIntent(text).intent);
   }
