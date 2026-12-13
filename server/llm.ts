@@ -1010,7 +1010,7 @@ const lengthBlock = [
 
 export function buildAgentSystemPrompt(req: AgentRequest): string {
   const langLine = req.language === 'en-IN'
-    ? 'Reply in simple, warm spoken Indian English, in short spoken sentences.'
+    ? 'Reply in simple, warm spoken Indian English, in short spoken sentences. Reply only in English this turn, in English letters, even if she spoke Hindi or the earlier conversation was in Hindi.'
     : req.language === 'kn-IN'
       ? 'Reply in casual, warm Bengaluru Kannada written in Kannada script, in short spoken sentences. Kannada typed in English letters is Kannada. Reply only in Kannada this turn.'
       : 'Reply in simple, warm spoken Hindi written in Devanagari script (e.g., "ठीक है अम्मा, मैं यहीं हूँ।"), in short spoken sentences. Hindi typed in English letters is Hindi. Reply only in Hindi this turn.';
