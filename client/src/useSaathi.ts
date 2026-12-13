@@ -67,7 +67,7 @@ function create(onChange: () => void) {
   const db = new Db(window.localStorage, blankTables);
   const speaker = new Speaker({ onSpoken: (chars) => meter.record({ spokenChars: chars }) });
   const phone = phoneVia(() => saathi.p.settings.voice);
-  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi, { police: policeAi, phone, fastClearAnswers: true });
+  const saathi = new Saathi(db, { say: (t, o) => speaker.say(t, o), stop: () => speaker.cancel(true) }, Date.now, askAi, { police: policeAi, phone, fastClearAnswers: false });
   const loop = new ListeningLoop(speaker, saathi, onChange);
   // The family's encrypted copy on the server (only when the server has a database).
   const cloud = new CloudSync({ db, storage: window.localStorage, onChange, onReplaced: () => { saathi.forget(); meter.clear(); onChange(); } });
@@ -75,8 +75,8 @@ function create(onChange: () => void) {
 }
 
 /** Builds the app once, ticks the clock and re-renders when anything changes. */
-/** How long the AI may be silent before she hears that Saathi is still with her. */
-const WAITING_AFTER_MS = 700;
+/** How long the AI may be silent before she hears that Saathi is still with her. Most replies arrive in 1 to 2 seconds, so this is heard only when one is slow. */
+const WAITING_AFTER_MS = 2500;
 /** A short line that promises nothing and answers nothing. No Kannada line: that wording is not reviewed. */
 export function waitingLine(lang: string): { text: string; lang: 'hi-IN' | 'en-IN' } | null {
   if (lang === 'hi-IN') return { text: 'एक पल।', lang: 'hi-IN' };
