@@ -1,2 +1,2 @@
-#0
-Progress calls are being set up. The next note will be a real update.
+#1
+Hello, this is your progress call from Claude, at about eleven A M. Done so far: I measured real A I replies on the live link. In English, nine of twelve sentences were answered in the A I own words. In Hindi, six of twelve. Only two of twelve began within two seconds. I found the causes and I am fixing them now. Progress calls are live. Copilot finished the English only screens and I am reviewing them. I have read the rules you sent. Submission is between one thirty and two thirty, so next I rebuild the deck around the four judging areas. Two questions for when you are back at the chat. One: on the nine twenty five call, did you hear Saathi speak? Two: should I set a demo passcode on the public link?
