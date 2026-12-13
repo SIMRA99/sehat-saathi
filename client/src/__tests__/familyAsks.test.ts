@@ -123,6 +123,28 @@ describe('the family phones Saathi and asks about today', () => {
     }
   });
 
+  it('with a backup number, the family phone and the backup phone each get the other rung; the app never rings the backup', async () => {
+    const BACKUP = '+919000000005';
+    for (const [caller, other] of [[ENV.CALL_FAMILY_NUMBER, BACKUP], [BACKUP, ENV.CALL_FAMILY_NUMBER]]) {
+      const fetchImpl = vi.fn(async (url: unknown) => (String(url).includes('plivo.com') ? new Response('{}', { status: 201 }) : new Response('{}', { status: 500 })));
+      const app = express();
+      registerCalls(app, { env: { ...ENV, CALL_GUARDIAN_NUMBER: undefined, CALL_BACKUP_NUMBER: BACKUP }, fetchImpl, now: Date.now });
+      const server = app.listen(0);
+      try {
+        const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        const opening = await (await fetch(`${base}/voice/incoming`, form({ From: caller }))).text();
+        // The backup number is talked to like any caller; only the saved family number is told today's record.
+        expect(opening.includes('medicines today') || opening.includes('has not sent')).toBe(caller === ENV.CALL_FAMILY_NUMBER);
+        const turnPath = new URL(/action="([^"]+)"/.exec(opening)![1]).pathname;
+        await (await fetch(`${base}${turnPath}`, form({ Speech: 'I have chest pain' }))).text();
+        const rings = fetchImpl.mock.calls.filter((c) => String((c as unknown[])[0]).includes('plivo.com'));
+        expect(rings).toHaveLength(1);
+        expect(JSON.parse(((rings[0] as unknown[])[1] as { body: string }).body).to).toBe(other);
+        expect(await (await fetch(`${base}/api/call`, json({ role: 'backup', name: 'Amma' }))).status).toBe(400);
+      } finally { server.close(); }
+    }
+  });
+
   it('one person saved as both contacts is rung once by the app, and not at all on their own call', async () => {
     const fetchImpl = vi.fn(async (url: unknown) => (String(url).includes('plivo.com') ? new Response('{}', { status: 201 }) : new Response('{}', { status: 500 })));
     const app = express();

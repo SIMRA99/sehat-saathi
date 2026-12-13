@@ -165,7 +165,7 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
   const feeds = new FeedStore(opts.now);
   const reRings: ReRing[] = [];
   const hindiListen = readHindiListen(opts.env.DAILY_CALL_LISTEN_HI);
-  const contacts = readCallConfig(opts.env)?.numbers;
+  const contacts = readCallConfig(opts.env);
   let lastFamilyRing: number | null = null;
   let used = { day: indianTime(opts.now()).day, count: 0 };
 
@@ -245,7 +245,7 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
   // An emergency is never refused for the medicine-call cap; it can happen once per answered call and once per two minutes.
   const ringFamilyFor = (s: DoseSession, token: string): (() => Promise<boolean>) | null => {
     // Never the phone this call is on: the other saved contact is rung.
-    const other = otherContact(contacts, s.phone);
+    const other = otherContact(contacts?.numbers, s.phone, contacts?.backup);
     if (!other) return null;
     const familyNumber = other.to;
     return async () => {

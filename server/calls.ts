@@ -25,6 +25,8 @@ export type CallRole = (typeof CALL_ROLES)[number];
 
 export type CallConfig = {
   numbers: Partial<Record<CallRole, string>>;
+  /** Rung in an emergency heard on a phone call when the saved contacts are the ones on the line. The app never rings it. */
+  backup?: string;
 } & (
   | { provider: 'twilio'; accountSid: string; authToken: string; from: string }
   | { provider: 'plivo'; authId: string; authToken: string; from: string; publicUrl: string }
@@ -46,12 +48,12 @@ const EMERGENCY_NUMBERS = new Set(['100', '101', '102', '108', '112', '14416']);
  * Who is rung when emergency words are heard on a phone call: the first saved contact who is not
  * the person already on the line. Two people who look after each other each get the other's call.
  */
-export function otherContact(numbers: CallConfig['numbers'] | undefined, onCall: string | undefined): { role: 'family' | 'guardian'; to: string } | null {
+export function otherContact(numbers: CallConfig['numbers'] | undefined, onCall: string | undefined, backup?: string): { role: 'family' | 'guardian' | 'backup'; to: string } | null {
   for (const role of ['family', 'guardian'] as const) {
     const to = numbers?.[role];
     if (to && to !== onCall) return { role, to };
   }
-  return null;
+  return backup && backup !== onCall ? { role: 'backup', to: backup } : null;
 }
 
 /**
@@ -90,18 +92,19 @@ export function readCallConfig(env: Record<string, string | undefined>): CallCon
     if (n) numbers[role] = n;
   }
   if (!Object.keys(numbers).length) return null;
+  const backup = phoneNumber(env.CALL_BACKUP_NUMBER);
 
   // Plivo first: it speaks Saathi's own words.
   const authId = env.PLIVO_AUTH_ID?.trim() ?? '';
   const plivoToken = env.PLIVO_AUTH_TOKEN?.trim() ?? '';
   const plivoFrom = phoneNumber(env.PLIVO_FROM_NUMBER);
   const url = publicUrl(env);
-  if (authId && plivoToken && plivoFrom && url) return { provider: 'plivo', authId, authToken: plivoToken, from: plivoFrom, publicUrl: url, numbers };
+  if (authId && plivoToken && plivoFrom && url) return { provider: 'plivo', authId, authToken: plivoToken, from: plivoFrom, publicUrl: url, numbers, backup };
 
   const accountSid = env.TWILIO_ACCOUNT_SID?.trim() ?? '';
   const authToken = env.TWILIO_AUTH_TOKEN?.trim() ?? '';
   const from = phoneNumber(env.TWILIO_FROM_NUMBER);
-  if (/^AC[0-9a-f]{32}$/i.test(accountSid) && authToken && from) return { provider: 'twilio', accountSid, authToken, from, numbers };
+  if (/^AC[0-9a-f]{32}$/i.test(accountSid) && authToken && from) return { provider: 'twilio', accountSid, authToken, from, numbers, backup };
   return null;
 }
 
@@ -275,7 +278,7 @@ export function registerCalls(app: Express, opts: {
     // The voice cache is keyed by the text, so the turn finds the audio ready.
     void answer.then((a) => { if (a) void voice.voiced(speakOnlyXml(talk, a.reply)).catch(() => undefined); });
   };
-  const lastCall = new Map<CallRole, number>();
+  const lastCall = new Map<CallRole | 'backup', number>();
   /** Family calls set off by emergency words on an incoming call: a small number a day. */
   const incomingRings = { used: 0, max: 3 };
   const plivoUrl = config?.provider === 'plivo' ? config.publicUrl : '';
@@ -314,7 +317,7 @@ export function registerCalls(app: Express, opts: {
     // The person on the line is never the one rung: a saved contact who phones in and speaks of their own
     // emergency gets the other contact rung. Their questions about her are answered from the record below.
     if (talk.role === 'incoming' && heard && detectDistress(heard) && !(talk.guardian && aboutSomeoneElse(heard, talk.brief.elder))) {
-      const other = otherContact(config?.numbers, talk.caller);
+      const other = otherContact(config?.numbers, talk.caller, config?.backup);
       const at = other ? lastCall.get(other.role) : undefined;
       let rung = false;
       if (other && (at === undefined || opts.now() - at >= CALL_COOLDOWN_MS) && incomingRings.used < incomingRings.max) {
