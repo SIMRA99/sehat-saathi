@@ -3341,6 +3341,158 @@ button.linkish { background: none; border: 0; padding: 0; color: var(--teal-dark
 /* Which build this is, so a person can check on the phone that a deploy arrived (set in pwa/swRegister.ts). */
 .lp-fine::after { content: var(--build-stamp, ''); display: block; margin-top: var(--space-2); }
 
+/* ---------- Visual polish: calm surfaces, one confident primary colour ---------- */
+:root {
+  --text-xs: 15px;
+  --text-sm: 17px;
+  --primary: #0b5b54;
+  --primary-hover: #084a45;
+  --shadow-sm: 0 1px 2px rgba(27, 20, 15, 0.05), 0 2px 8px rgba(27, 20, 15, 0.04);
+  --shadow-md: 0 2px 6px rgba(27, 20, 15, 0.06), 0 10px 24px rgba(27, 20, 15, 0.08);
+  --shadow-lg: 0 6px 16px rgba(27, 20, 15, 0.1), 0 18px 40px rgba(27, 20, 15, 0.14);
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+body {
+  font-size: max(17px, var(--text-base));
+  line-height: 1.55;
+}
+
+h1, h2, h3 {
+  color: var(--ink);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+h2 { font-size: 24px; }
+h3 { font-size: 20px; margin: var(--space-6) 0 var(--space-2); }
+.muted, .brain-why, .pill, .field { font-size: var(--text-sm); }
+.card h2 + .muted { margin-top: var(--space-2); }
+
+.card,
+.today-hero {
+  border: 1px solid rgba(205, 191, 166, 0.55);
+  border-radius: var(--radius-xl);
+  padding: var(--space-6);
+  margin-bottom: var(--space-5);
+  box-shadow: var(--shadow-sm);
+}
+
+.sub, .rx-block, .suggestion-box, .daily, .family-code, .meet-stage {
+  border-radius: var(--radius-lg);
+}
+
+input, select, textarea {
+  border-color: var(--line-strong);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+}
+
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px rgba(11, 91, 84, 0.18);
+}
+
+button {
+  border-radius: var(--radius-lg);
+  transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease),
+    box-shadow 0.2s var(--ease), transform 0.15s var(--ease);
+}
+
+button.primary,
+.button.wa {
+  background: var(--primary);
+  border-color: var(--primary);
+  box-shadow: 0 2px 6px rgba(11, 91, 84, 0.25);
+}
+
+button.primary:hover:not(:disabled),
+.button.wa:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+.tabs button.active { background: var(--primary); }
+.brain-filters button.active { background: var(--primary); border-color: var(--primary); }
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+/* The talk button is the focal point of her screen. */
+.action-primary {
+  max-width: 340px;
+  min-height: 76px;
+  background: linear-gradient(180deg, #0f766e 0%, var(--primary) 100%);
+  color: var(--ink-inverse);
+  font-size: 26px;
+  box-shadow: 0 10px 24px rgba(11, 91, 84, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.action-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%);
+}
+
+.action-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 4px 10px rgba(11, 91, 84, 0.3);
+}
+
+.action-primary.live {
+  box-shadow: 0 0 0 8px rgba(255, 182, 39, 0.4), 0 10px 24px rgba(11, 91, 84, 0.34);
+}
+
+.action-primary.answer {
+  background: var(--green-dark);
+}
+
+.action-primary .icon-lg { color: #fff; }
+
+.action-secondary {
+  background: var(--card);
+  border: 2px solid var(--line-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.orb-state { font-size: var(--text-sm); }
+.caption-box { padding: 0 var(--space-3); }
+.agent-center { gap: var(--space-5); }
+.controls { gap: var(--space-4); margin-top: var(--space-6); }
+
+.menu, .demo-body { border-radius: var(--radius-xl); }
+.topbar, .reg-top { box-shadow: 0 1px 0 rgba(205, 191, 166, 0.4), 0 6px 16px rgba(27, 20, 15, 0.04); border-bottom: 0; }
+.stepper li { border-radius: var(--radius-lg); }
+.tile strong { color: var(--primary); }
+.status.unsure, .status.missed, .status.taken { color: #fff; }
+
+/* Alerts stay unmistakably red and high contrast. */
+.banner.danger,
+.call-card,
+.er-card {
+  border-color: var(--red);
+  color: var(--red-ink);
+}
+
+.banner.danger { border-width: 2px; background: var(--red-soft); }
+.call-card, .er-card { border-width: 2px; background: #fff; }
+.dial a { background: var(--red); color: #fff; font-weight: 700; min-height: var(--touch-min); display: inline-flex; align-items: center; }
+
+@media (max-width: 600px) {
+  .card, .today-hero { padding: var(--space-5) var(--space-4); border-radius: var(--radius-lg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  button:active:not(:disabled), .action-primary:active:not(:disabled) { transform: none; }
+}
+
 /* ---------- Phones (360 to 600 px wide): fit, tap size, text size ---------- */
 @media (max-width: 600px) {
   /* A long medicine name or link wraps instead of running off the screen. */
