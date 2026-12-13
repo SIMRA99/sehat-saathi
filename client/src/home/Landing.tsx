@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BrandMark } from '../icons';
+import LangSwitch from '../agent/LangSwitch';
 import { JoinFamily } from '../family/CloudSave';
 import type { App } from '../useSaathi';
 
@@ -13,11 +14,11 @@ const CALL: Array<{ who: 'saathi' | 'amma'; hi: string; en: string }> = [
 ];
 
 /** What she can say, and what Saathi does with it. */
-const REPLIES: Array<[string, string]> = [
-  ['हाँ, ले ली', 'Logged as taken, once she confirms the repeat-back'],
-  ['अभी लेती हूँ', 'Saathi checks back in ten minutes'],
-  ['बाद में', 'Saathi rings again in half an hour, twice at most'],
-  ['याद नहीं', 'She checks the pill box. Still unsure? The family decides'],
+const REPLIES: Array<[string, string, string]> = [
+  ['हाँ, ले ली', 'Yes, I took it', 'Logged as taken, once she confirms the repeat-back'],
+  ['अभी लेती हूँ', 'I will take it now', 'Saathi checks back in ten minutes'],
+  ['बाद में', 'Later', 'Saathi rings again in half an hour, twice at most'],
+  ['याद नहीं', 'I do not remember', 'She checks the pill box. Still unsure? The family decides'],
 ];
 
 const STEP_MS = 1900;
@@ -39,6 +40,7 @@ function useCallStep(lines: number): number {
 export default function Landing({ app, onRegister, onFastTrack, onDemo, onOpen, onJoined }: { app: App; onRegister(): void; onFastTrack?(): void; onDemo(): void; onOpen?(): void; onJoined?(): void }) {
   const stage = app.db.get('state').onboarding?.stage ?? 1;
   const registered = app.saathi.p.activated;
+  const en = app.saathi.p.elder.language === 'en-IN';
   const started = stage > 1 || !!app.saathi.p.elder.name;
   const step = useCallStep(CALL.length);
   const shown = CALL.slice(0, Math.min(step, CALL.length));
@@ -48,16 +50,23 @@ export default function Landing({ app, onRegister, onFastTrack, onDemo, onOpen, 
   return (
     <main className="lp">
       <header className="lp-top">
-        <span className="lp-brand"><BrandMark className="icon-lg" /> Sehat Saathi <span lang="hi">सेहत साथी</span></span>
-        <span className="lp-langs">हिंदी · Hinglish · English · ಕನ್ನಡ <em>beta</em></span>
+        <span className="lp-brand"><BrandMark className="icon-lg" /> Sehat Saathi {!en && <span lang="hi">सेहत साथी</span>}</span>
+        <LangSwitch app={app} />
+        <span className="lp-langs">{en ? 'Hindi · Hinglish · English · Kannada' : 'हिंदी · Hinglish · English · ಕನ್ನಡ'} <em>beta</em></span>
       </header>
 
       <section className="lp-hero">
         <div className="lp-copy">
           <p className="lp-kicker"><i aria-hidden="true" /> A voice companion for your parents' medicines</p>
           <h1>
-            <span className="lp-hi" lang="hi">दवाई<br /><mark>ली?</mark></span>
-            <span className="lp-gloss">“Did you take your medicine?”</span>
+            {en ? (
+              <span className="lp-hi">Did you<br /><mark>take it?</mark></span>
+            ) : (
+              <>
+                <span className="lp-hi" lang="hi">दवाई<br /><mark>ली?</mark></span>
+                <span className="lp-gloss">“Did you take your medicine?”</span>
+              </>
+            )}
           </h1>
           <p className="lp-lead">
             You ask it on every phone call home. Saathi asks it for you, out loud and in their language, at the moment the tablet is due.
@@ -87,8 +96,7 @@ export default function Landing({ app, onRegister, onFastTrack, onDemo, onOpen, 
           <ol className="lp-lines">
             {shown.map((m, i) => (
               <li key={i} className={m.who}>
-                <span lang="hi">{m.hi}</span>
-                <small>{m.en}</small>
+                {en ? <span>{m.en}</span> : <><span lang="hi">{m.hi}</span><small>{m.en}</small></>}
               </li>
             ))}
             {next && <li className={`${next.who} waiting`} aria-hidden="true"><i /><i /><i /></li>}
@@ -102,18 +110,18 @@ export default function Landing({ app, onRegister, onFastTrack, onDemo, onOpen, 
           <h2>She just talks.</h2>
           <p>No reading, no tapping, no app to learn. One medicine at a time, tied to her day: after breakfast, after prayer, before sleep.</p>
           <ul className="lp-replies">
-            {REPLIES.map(([said, does]) => <li key={said}><q lang="hi">{said}</q><span>{does}</span></li>)}
+            {REPLIES.map(([said, saidEn, does]) => <li key={said}><q lang={en ? undefined : 'hi'}>{en ? saidEn : said}</q><span>{does}</span></li>)}
           </ul>
         </article>
         <article className="b-doctor">
           <h2>It never plays doctor.</h2>
-          <p className="lp-ask" lang="hi">“क्या मैं आम खा सकती हूँ?”</p>
-          <p className="lp-answer" lang="hi">“मैं राहुल से पूछ लूँगी।”</p>
+          <p className="lp-ask" lang={en ? undefined : 'hi'}>{en ? '“Can I eat a mango?”' : '“क्या मैं आम खा सकती हूँ?”'}</p>
+          <p className="lp-answer" lang={en ? undefined : 'hi'}>{en ? '“I will ask Rahul.”' : '“मैं राहुल से पूछ लूँगी।”'}</p>
           <p>Health questions go to the family, never to an AI.</p>
         </article>
         <article className="b-distress">
           <h2>It hears trouble.</h2>
-          <p><q lang="hi">चक्कर आ रहा है</q> starts the comfort steps you approved. <q lang="hi">सीने में दर्द</q> alerts family, a neighbour and 112, from fixed scripts. No wake word needed.</p>
+          <p><q lang={en ? undefined : 'hi'}>{en ? 'I feel dizzy' : 'चक्कर आ रहा है'}</q> starts the comfort steps you approved. <q lang={en ? undefined : 'hi'}>{en ? 'chest pain' : 'सीने में दर्द'}</q> alerts family, a neighbour and 112, from fixed scripts. No wake word needed.</p>
           <small>Calls are simulated on screen in this prototype.</small>
         </article>
         <article className="b-code">

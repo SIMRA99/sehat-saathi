@@ -35,7 +35,7 @@ export default function FastTrack({ app, onDone, onExit, onFullForm }: { app: Ap
   const { saathi, db } = app;
   const [stage, setStage] = useState<Stage>('phone');
   const [phone, setPhone] = useState('');
-  const [lang, setLang] = useState<'hi' | 'en'>('hi');
+  const [lang, setLang] = useState<'hi' | 'en'>(() => (saathi.p.elder.language === 'en-IN' ? 'en' : 'hi'));
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -143,7 +143,7 @@ export default function FastTrack({ app, onDone, onExit, onFullForm }: { app: Ap
             <label className="field">
               <span>Language for the call</span>
               <select value={lang} onChange={(e) => setLang(e.target.value as 'hi' | 'en')}>
-                <option value="hi">हिंदी (Hindi)</option>
+                <option value="hi">Hindi</option>
                 <option value="en">English</option>
               </select>
             </label>

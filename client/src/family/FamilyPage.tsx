@@ -1,6 +1,7 @@
 import SafetyPanel from '../elder/SafetyPanel';
 import type { App } from '../useSaathi';
 import AgentBrain from './AgentBrain';
+import LangSwitch from '../agent/LangSwitch';
 import Dashboard from './Dashboard';
 import MemoryMap from './MemoryMap';
 import Report from './Report';
@@ -23,6 +24,7 @@ export default function FamilyPage({ app, view, onNavigate }: { app: App; view: 
           {tab('memory', 'What Saathi knows')}
           {tab('brain', 'Agent brain')}
         </nav>
+        <LangSwitch app={app} />
         <span className="muted">Caring for {app.saathi.p.elder.name}</span>
       </header>
       <main>
