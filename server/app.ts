@@ -208,7 +208,7 @@ export function createApp(opts: CreateAppOptions = {}) {
   const callVoice = createCallVoice(app, { env, sarvamKey, fetchImpl, now, publicUrl: publicUrl(env) });
   const calls = registerCalls(app, { env, fetchImpl, now, knownCaller: (phone) => callers.find(phone), voice: callVoice });
   const fastTrack = registerFastTrack(app, { env, fetchImpl, now, voice: callVoice });
-  const dailyCalls = registerDailyCalls(app, { env, fetchImpl, now, db: opts.db ?? undefined, voice: callVoice });
+  const dailyCalls = registerDailyCalls(app, { env, fetchImpl, now, db: opts.db ?? undefined, voice: callVoice, llm });
   callers.find = dailyCalls.talkFor;
   const progress = registerProgressCalls(app, { env, fetchImpl, now, voice: callVoice });
 

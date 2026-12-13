@@ -112,7 +112,6 @@ export function redactPrivate(text: string, p: ProtectedItem): string {
     p.elder.address,
     p.contacts.family.phone,
     p.contacts.guardian.phone,
-    p.contacts.emergency.phone,
     p.contacts.guardian.name,
   ]
     .map((s) => s?.trim())

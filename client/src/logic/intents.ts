@@ -39,6 +39,7 @@ const TAKEN_PAST_WEAK = ['li thi', 'maine li'];
 const TAKEN_YES = ['haan', 'yes', 'ji haan', 'yeah', 'yup', 'ಹೌದು', 'ಹೌದ್ರಿ', 'ಹೂಂ', 'ಹೂ', 'haudu', 'houdu', 'howdu'];
 const TAKING = [
   'abhi leti', 'abhi leta', 'abhi le rahi', 'abhi le raha', 'le rahi', 'le raha', 'abhi kha rahi', 'kha rahi', 'leti hoon', 'leta hoon', 'abhi khati', 'taking now', 'taking it', 'am taking',
+  'abhi lungi', 'abhi lunga', 'abhi le lungi', 'abhi le lunga', 'abhi khaungi', 'abhi khaunga', 'take it now', 'take it right now', 'taking right now',
   'ಈಗ ತೆಗೆದುಕೊಳ್ಳುತ್ತಿದ್ದೇನೆ', 'ಈಗ ತಗೋತಿದ್ದೇನೆ', 'ಈಗ ತಗೊಳ್ಳುತ್ತಿದ್ದೇನೆ', 'ತೆಗೆದುಕೊಳ್ಳುತ್ತಿದ್ದೇನೆ', 'ತಗೋತಿದ್ದೇನೆ', 'ತಗೊಳ್ಳುತ್ತಿದ್ದೇನೆ', 'ಈಗ ತಿನ್ನುತ್ತಿದ್ದೇನೆ', 'ಈಗಲೇ ತೆಗೆದುಕೊಳ್ಳುತ್ತೇನೆ', 'ಈಗ ತೆಗೆದುಕೊಳ್ಳುತ್ತೇನೆ', 'ಈಗ ತಗೋತೀನಿ', 'ಈಗಲೇ ತಗೋತೀನಿ',
   'iga tagotiddene', 'eega tagotini', 'iga tegedukolluttiddene',
 ];
@@ -91,7 +92,8 @@ export function extractMinutes(norm: string): number | undefined {
     const before = t[i - 1] ?? '';
     const before2 = t[i - 2] ?? '';
     if (MINUTE_TOKENS.has(t[i])) {
-      const ones = numberValue(before);
+      // "In a minute", "give me a minute": one minute, not the half-hour default.
+      const ones = before === 'a' || before === 'an' ? 1 : numberValue(before);
       if (ones !== null && ones > 0) {
         const tens = numberValue(before2);
         if (ones < 10 && tens !== null && TENS_WORDS.has(tens)) return tens + ones;
@@ -156,8 +158,8 @@ export function matchIntent(text: string): IntentResult {
   const negated = findPhrase(norm, NEGATED_TAKEN);
   const past = findPhrase(norm, TAKEN_PAST) ?? (findPhrase(norm, WHETHER) ? undefined : findPhrase(norm, TAKEN_PAST_WEAK));
   const minutes = extractMinutes(norm);
-  // Kannada "right now I'll take it" contains the plain "I'll take it": the "now" wins.
-  const kannadaNow = /[ಀ-೿]/.test(norm) && findPhrase(norm, TAKING);
+  // "Right now I'll take it" contains the plain "I'll take it": the "now" wins, in every language.
+  const kannadaNow = findPhrase(norm, TAKING);
   const later = findPhrase(norm, LATER) ?? (kannadaNow ? null : findPhrase(norm, WILL_TAKE));
   // "khaane ke baad le li" means taken; "baad mein lungi" means later.
   if ((later || minutes !== undefined) && (!past || negated)) return result('LATER', later ?? 'minute baad', { extracted: { minutes } });

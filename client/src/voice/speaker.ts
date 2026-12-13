@@ -20,7 +20,11 @@ export interface SpeakerDeps {
   onSpoken?: (chars: number) => void;
 }
 
-export const splitSentences = (text: string): string[] => (text.match(/[^.?!।॥]+[.?!।॥]*/g) ?? [text]).map((s) => s.trim()).filter(Boolean);
+/** A decimal point ("2.5 mg") is not the end of a sentence. */
+export const splitSentences = (text: string): string[] => {
+  const kept = text.replace(/(\d)\.(\d)/g, '$1\u0001$2');
+  return (kept.match(/[^.?!।॥]+[.?!।॥]*/g) ?? [kept]).map((s) => s.replace(/\u0001/g, '.').trim()).filter(Boolean);
+};
 
 /** How long after the last word we still treat the mic input as a possible echo. */
 const ECHO_TAIL_MS = 600;

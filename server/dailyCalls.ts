@@ -29,6 +29,8 @@ import {
   type DoseItem, type DoseResult, type DoseSession, type TalkSettings,
 } from './doseTalk';
 import { indianMobile } from './fastTrack';
+import { anthropicQuick, fetchProviderText, providerRequest, type LlmConfig } from './llm';
+import { checkSpokenToHer } from '../client/src/logic/guardrails';
 import { createDailyCap, createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 type Env = Record<string, string | undefined>;
@@ -135,7 +137,53 @@ async function ring(config: DailyCallConfig, to: string, answerUrl: string, fetc
   }
 }
 
-type DailyOpts = { env: Env; fetchImpl: typeof fetch; now: () => number; start?: boolean; db?: Queryable; voice?: CallVoice };
+const MEDICINE_WORD = /\b(?:tablets?|pills?|medicines?|medication|capsules?|doses?|syrup|insulin)\b|दवाई|दवा|गोली|खुराक/i;
+const ADVICE_WORD = /\b(?:take|skip|stop|double)\b[^.!?।]{0,40}/i;
+const MAX_REPLY = 300;
+
+/** One short AI line for the medicine call. Returns null on any failure or if the line gives medicine advice. */
+export function doseChat(config: LlmConfig, fetchImpl: typeof fetch, max: number, now: () => number) {
+  let used = 0;
+  let resetAt = now() + 24 * 60 * 60 * 1000;
+  return async (heard: string, s: DoseSession): Promise<string | null> => {
+    try {
+      if (now() >= resetAt) { used = 0; resetAt = now() + 24 * 60 * 60 * 1000; }
+      if (used >= max) return null;
+      used++;
+      const hindi = s.lang === 'hi';
+      const names = s.items.map((i) => i.name).join(', ');
+      const facts = s.items.map((i) => i.name).join('; ');
+      const family = s.family || 'your family';
+      const system = [
+        `You are Saathi, a warm voice companion on a phone call with an elderly person${s.elder ? ` called ${s.elder}` : ''}.`,
+        `Reply in ${hindi ? 'Hindi in Devanagari script' : 'English'}, in one or two short spoken sentences.`,
+        `She was just asked about her ${names}.`,
+        'Answer small talk and general questions (the day, cooking, cricket, festivals) yourself, briefly.',
+        `Her medicines on this call are: ${facts}. You may state these facts.`,
+        `Never give medical advice, never say whether to take, skip, stop or double a medicine, never suggest a remedy. For any such question, say you will ask ${family}.`,
+        'Do not ask about the dose yourself; the call does that next.',
+        'Plain words only, no lists, no emojis.',
+      ].join('\n');
+      const req = providerRequest(config, {
+        openaiBody: { model: config.model, max_completion_tokens: 300, messages: [{ role: 'system', content: system }, { role: 'user', content: heard }] },
+        // Room for a model that thinks a little before it answers.
+        anthropicBody: { model: config.model, max_tokens: 700, ...anthropicQuick(config.model), system, messages: [{ role: 'user', content: heard }] },
+      });
+      const raw = await fetchProviderText(config, req, 3500, fetchImpl);
+      const reply = raw?.replace(/\s+/g, ' ').trim().slice(0, MAX_REPLY) ?? '';
+      if (!reply || !checkSpokenToHer(reply, s.elder).passed) return null;
+      const advice = ADVICE_WORD.exec(reply);
+      if (advice && MEDICINE_WORD.test(advice[0])) return null;
+      // The same in Hindi: a line that tells her to take, leave or stop a medicine is not spoken.
+      if (MEDICINE_WORD.test(reply) && /लीजिए|ले लो|खा ल|छोड़|बंद कर|दोगुन|दुगुन/.test(reply)) return null;
+      return reply;
+    } catch {
+      return null;
+    }
+  };
+}
+
+type DailyOpts = { env: Env; fetchImpl: typeof fetch; now: () => number; start?: boolean; db?: Queryable; voice?: CallVoice; llm?: LlmConfig | null };
 
 export function registerDailyCalls(app: Express, opts: DailyOpts): { available: boolean; check: () => Promise<void>; talkFor: (phone: string) => TalkSettings | null } {
   const voice = opts.voice ?? PLAIN_VOICE;
@@ -370,6 +418,8 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
     res.json({ status: 'ok', results });
   });
 
+  const talk = opts.llm ? doseChat(opts.llm, opts.fetchImpl, readLimit(opts.env.DAILY_LIMIT_DOSE_CALL_CHATS, 100), opts.now) : undefined;
+
   const xml = (res: Response, body: string) => void res.type('application/xml').send(body);
 
   app.all(`${DOSE_PATH}/:token/answer`, limit, async (req, res) => {
@@ -386,7 +436,7 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
     const speech = typeof req.body?.Speech === 'string' ? req.body.Speech : '';
     const digits = typeof req.body?.Digits === 'string' ? req.body.Digits : '';
     console.log(digits ? 'Medicine call: a key was pressed' : speech ? 'Medicine call: she said something' : 'Medicine call: nothing was heard');
-    doseTurn(s, token, config.publicUrl, { speech, digits }, opts.now(), ringFamilyFor(s, token))
+    doseTurn(s, token, config.publicUrl, { speech, digits }, opts.now(), ringFamilyFor(s, token), talk)
       .then(async (out) => {
         handOver(s);
         xml(res, await voice.voiced(out.xml));

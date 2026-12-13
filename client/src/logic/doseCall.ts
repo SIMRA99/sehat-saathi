@@ -357,7 +357,7 @@ export function transition(call: Call, event: CallEvent, ctx: CallContext): { ca
           ? `ಪರವಾಗಿಲ್ಲ. ನಿಮ್ಮ ಮಾತ್ರೆ ಪೆಟ್ಟಿಗೆ ನೋಡಿ. ಇವತ್ತಿನ ${PART_KN[dose().partOfDay] ?? ''} ${unitKn(dose().unit)} ಇನ್ನೂ ಇದೆಯಾ?`
           : en
             ? `No problem. Please check your medicine box. Is today's ${PART_EN[dose().partOfDay] ?? ''} ${unitEn(dose().unit)} still there?`
-            : `कोई बात नहीं। अपना दवाई का डिब्बा देखिए। आज ${PART_HI[dose().partOfDay] ?? ''} वाली ${unitHi(dose().unit)} डिब्बे में अभी भी ${dose().unit === 'capsule' ? 'रखा' : 'रखी'} है?`,
+            : `कोई बात नहीं। अपना दवाई का डिब्बा देखिए। आज ${PART_HI[dose().partOfDay] ?? ''} ${dose().unit === 'capsule' ? 'वाला' : 'वाली'} ${unitHi(dose().unit)} डिब्बे में अभी भी ${dose().unit === 'capsule' ? 'रखा' : 'रखी'} है?`,
       );
     }
   } else if (intent.intent === 'FORGOT') {

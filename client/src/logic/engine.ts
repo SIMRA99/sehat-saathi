@@ -2408,11 +2408,19 @@ export class Saathi {
   private passToFamily(text: string, why: 'call' | 'lonely' | 'note' | 'message'): void {
     const family = this.p.contacts.family.name;
     const who = this.p.elder.addressAs;
+    if (why === 'lonely') {
+      // Company, not a note: the family is told only about medical doubts, emergencies, or what she asks to pass on.
+      this.rec.decision({ heard: text, route: 'habit', intent: 'LONELY', chosen: 'Fixed line; keep her company' });
+      return this.say(this.kn
+        ? `${this.elderSpoken}, ನಾನು ಇಲ್ಲೇ ಇದ್ದೇನೆ, ನಿಮ್ಮ ಜೊತೆ ಮಾತಾಡುತ್ತಿದ್ದೇನೆ.`
+        : this.en
+          ? `${this.elderSpoken}, I am right here with you. Tell me, how has your day been?`
+          : `${this.elderSpoken}, मैं यहीं हूँ, आपके साथ हूँ। बताइए, आज का दिन कैसा रहा?`);
+    }
     if (why === 'call') this.rec.alert('watch', `${who} would like ${family} to call`, `Saathi heard: "${text}"`);
-    else if (why === 'lonely') this.rec.alert('watch', `${who} is feeling lonely`, `Saathi heard: "${text}". A call from family would help.`);
     else if (why === 'message') this.rec.alert('info', `A message from ${who}`, `${who} asked Saathi to tell you: "${text}"`);
     else this.rec.alert('info', `${who} said something about medicines or food`, `Saathi heard: "${text}". Saathi did not answer it; please follow up.`);
-    this.rec.decision({ heard: text, route: 'habit', intent: why === 'call' ? 'ASK_FAMILY_CALL' : why === 'lonely' ? 'LONELY' : why === 'message' ? 'MESSAGE_FOR_FAMILY' : 'NOTE_FOR_FAMILY', chosen: `Fixed line; tell ${family}`, contacted: [family] });
+    this.rec.decision({ heard: text, route: 'habit', intent: why === 'call' ? 'ASK_FAMILY_CALL' : why === 'message' ? 'MESSAGE_FOR_FAMILY' : 'NOTE_FOR_FAMILY', chosen: `Fixed line; tell ${family}`, contacted: [family] });
     if (why === 'note' || why === 'message') {
       return this.say(this.kn ? `ಸರಿ ${this.elderSpoken}. ಈ ವಿಷಯವನ್ನು ${family} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ.` : this.en ? `Okay ${this.elderSpoken}. I will pass this on to ${family}.` : `ठीक है ${this.elderSpoken}। यह बात मैं ${family} को बता देती हूँ।`);
     }

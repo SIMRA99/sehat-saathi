@@ -18,6 +18,7 @@ export const MAX_TALK_MEDICINES = 6;
 export const MAX_TIMES_PER_MEDICINE = 4;
 export const MAX_CALL_TIMES = 6;
 export const MAX_TURNS = 18;
+export const MAX_CHATS = 4;
 export const RE_RING_MIN = 5;
 export const RE_RING_MAX = 180;
 export const SESSION_TTL_MS = 30 * 60 * 1000;
@@ -51,6 +52,8 @@ export interface DoseSession {
   kind: 'scheduled' | 'manual' | 'rering';
   items: DoseItem[]; index: number; state: DoseState;
   retries: number;
+  /** how many times the AI has answered her this call; capped by MAX_CHATS */
+  chats: number;
   turns: number;
   results: DoseResult[];
   reRing: { minutes: number; items: DoseItem[] } | null;
@@ -123,7 +126,7 @@ export class SessionStore {
     for (const [k, v] of this.items) if (v.expires <= t) this.items.delete(k);
     const token = randomUUID();
     const session: DoseSession = {
-      ...init, state: 'ringing', index: 0, retries: 0, turns: 0, results: [], reRing: null, familyRung: false, expires: t + SESSION_TTL_MS,
+      ...init, state: 'ringing', index: 0, retries: 0, chats: 0, turns: 0, results: [], reRing: null, familyRung: false, expires: t + SESSION_TTL_MS,
     };
     this.items.set(token, session);
     return { token, session };
@@ -239,6 +242,7 @@ type Act = { kind: 'taken' | 'yes' | 'unsure' | 'unclear' } | { kind: 'later' | 
 export async function doseTurn(
   s: DoseSession, token: string, base: string, input: { speech: string; digits: string }, now: number,
   ringFamily: (() => Promise<boolean>) | null,
+  talk?: (heard: string, s: DoseSession) => Promise<string | null>,
 ): Promise<{ xml: string; done: boolean }> {
   if (s.state !== 'ask' && s.state !== 'confirm') return { xml: HANGUP_XML, done: true };
   const w = words(s);
@@ -364,6 +368,15 @@ export async function doseTurn(
       push(current(), 'unsure');
       return next([...w.unsure, w.noted]);
     default:
+      // Small talk gets an answer, then the waiting dose is asked again. It is not a failed try.
+      // Health and extra-dose words never reach the AI, even when the rules found no intent in them.
+      if (talk && text && !digit && s.chats < MAX_CHATS && !mentionsExtraDose(text) && !isMedicalQuestion(text)) {
+        s.chats++;
+        let line: string | null = null;
+        try { line = await talk(text, s); } catch { line = null; }
+        line = typeof line === 'string' ? line.trim() : null;
+        if (line) return { xml: listening(s, token, base, [line, s.state === 'confirm' ? w.confirmAgain(name) : w.askAgain(name)]), done: false };
+      }
       if (s.retries < 1) {
         s.retries++;
         return { xml: listening(s, token, base, [s.state === 'confirm' ? w.confirmAgain(name) : w.askAgain(name)]), done: false };

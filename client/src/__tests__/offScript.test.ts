@@ -75,12 +75,16 @@ describe('without the AI, the rules still give real answers', () => {
     expect(t.db.get('alert').some((a) => a.severity === 'urgent' && /extra dose/.test(a.title))).toBe(true);
     expect(t.said).toContain('108');
   });
-  it('passes loneliness and "ask Rahul to call" on to the family', async () => {
-    for (const line of ['Main bahut akeli mehsoos kar rahi hoon', 'Rahul ko bolo mujhe phone kare']) {
-      const t = await noAi(line);
-      expect(t.said).toContain('Rahul');
-      expect(t.db.get('alert').some((a) => a.severity === 'watch')).toBe(true);
-    }
+  it('passes "ask Rahul to call" on to the family', async () => {
+    const t = await noAi('Rahul ko bolo mujhe phone kare');
+    expect(t.said).toContain('Rahul');
+    expect(t.db.get('alert').some((a) => a.severity === 'watch')).toBe(true);
+  });
+  it('keeps her company when she is lonely, without a note to the family', async () => {
+    const t = await noAi('Main bahut akeli mehsoos kar rahi hoon');
+    expect(t.said).toContain('मैं यहीं हूँ');
+    expect(t.said).not.toContain('Rahul');
+    expect(t.db.get('alert').some((a) => /lonely/i.test(a.title))).toBe(false);
   });
   it('is honest when it did not understand words it heard clearly', async () => {
     const t = await noAi('What is the capital of France?');

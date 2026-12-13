@@ -103,8 +103,8 @@ docker compose --profile whisper up --build
 | `DAILY_LIMIT_CHAT` / `_TTS` / `_STT` / `_PHOTO` | `2000` / `3000` / `2000` / `100` | Global per-route requests per 24h (in memory, resets on restart). Over the cap the server returns `429` and the app falls back to scripted lines and browser voice. `0` turns a route off |
 | `DEMO_PASSCODE` | empty (off) | When set, every `/api/*` call except `/api/health` must send header `x-demo-pass` (or `?pass=`) with this value. Not set on the live link |
 | `TRUST_PROXY` | empty | Set `1` behind a hosting proxy (Render) so per-IP rate limits see the real client IP |
-| `DAILY_LIMIT_STT_STREAM` | `3600` | Seconds of audio per 24h for realtime speech-to-text (see [Interrupting Saathi](#interrupting-saathi)). `0` turns streaming off |
-| `STT_STREAM_MAX_SESSIONS` | `4` | Realtime streams that may be open at once |
+| `DAILY_LIMIT_STT_STREAM` | `14400` | Seconds of audio per 24h for realtime speech-to-text (see [Interrupting Saathi](#interrupting-saathi)). `0` turns streaming off |
+| `STT_STREAM_MAX_SESSIONS` | `12` | Realtime streams that may be open at once |
 | `PLIVO_AUTH_ID` / `PLIVO_AUTH_TOKEN` / `PLIVO_FROM_NUMBER` | empty (off) | Plivo account for real phone calls (see [Phone calls](#phone-calls)). Server-side only |
 | `PUBLIC_URL` | empty | The server's public https address, which Plivo fetches the spoken message from. On Render, `RENDER_EXTERNAL_URL` is used if this is empty |
 | `CALL_FAMILY_NUMBER` / `CALL_GUARDIAN_NUMBER` / `CALL_HELPLINE_NUMBER` | empty | The numbers rung in an emergency. They are set on the server: the browser can only name a role, never a number |
