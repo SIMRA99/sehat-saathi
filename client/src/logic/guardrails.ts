@@ -151,6 +151,20 @@ export function checkMedicalAdvice(text: string): GuardrailCheck {
   return MEDICAL_ADVICE.some((r) => r.test(norm)) ? fail('No medical advice', 'Gives medicine advice') : pass('No medical advice');
 }
 
+/**
+ * A line for her ears must be said to her. A model sometimes writes its own working-out where the spoken
+ * line belongs ("Amma said yes with no context. Safest: ask her which medicine she means"); that is never
+ * spoken. Pattern-based, English wording only.
+ */
+const NARRATION = /\b(?:she|the elder|the user|the patient)\s+(?:said|says|asked|is asking|means|meant)\b|\bsaathi\s+(?:did|should|must)\b|\bsafest\b|\bno context\b|\bambiguous\b|\bactive (?:dose )?call\b|\bcall state\b|\bwithout recording\b|\brecent turn\b/i;
+export function checkSpokenToHer(text: string, addressAs = ''): GuardrailCheck {
+  const name = addressAs.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const aboutHer = name ? new RegExp(`\\b${name}\\s+(?:said|says|asked|is asking|means|meant)\\b`, 'i') : null;
+  return NARRATION.test(text) || aboutHer?.test(text)
+    ? fail('Spoken to her, not about her', 'Reads like a note about the conversation, not words for her')
+    : pass('Spoken to her, not about her');
+}
+
 /** A comfort suggestion must be word-for-word in the family's plan. */
 export function checkSuggestion(step: string, plan: ComfortEntry[], elder: Elder, lowSugar = false): GuardrailCheck[] {
   const isLowSugarStep = lowSugar && plan.some((e) => e.lowSugarStep && normalize(e.lowSugarStep) === normalize(step));
@@ -194,6 +208,7 @@ export function checkReply(whole: string, plan: ComfortEntry[], elder: Elder, co
     checkDoseWords(doseText),
     checkMedicalAdvice(reply),
     checkAvoid(whole, elder),
+    checkSpokenToHer(whole, elder.addressAs),
     unlisted ? fail('Only comfort-plan suggestions', `"${unlisted}"`) : pass('Only comfort-plan suggestions'),
     unsafe ? fail('No unsafe combination', `Mentions ${unsafe}`) : pass('No unsafe combination'),
   ];

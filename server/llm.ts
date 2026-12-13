@@ -389,7 +389,7 @@ export interface AgentToolDef {
 }
 
 const SAY_TOOLS = new Set(['ask_family', 'alert_family', 'record_observation', 'record_routine_time', 'remember_fact', 'schedule_checkin']);
-const SAY_DESCRIPTION = 'Your complete spoken reply to her for this turn, in her language: 1 to 3 short sentences that respond to what she said and say exactly what you are doing. She hears this at once.';
+const SAY_DESCRIPTION = 'Your complete spoken reply to her for this turn, in her language: 1 to 3 short sentences that respond to what she said and say exactly what you are doing. She hears this at once, so it is only words said to her: never your reasoning, never a note about her or about what you should do.';
 
 const BASE_AGENT_TOOLS: AgentToolDef[] = [
   {

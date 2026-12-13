@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LlmCall } from '../logic/deliberate';
 import { Saathi } from '../logic/engine';
-import { checkAvoid } from '../logic/guardrails';
+import { checkAvoid, checkSpokenToHer } from '../logic/guardrails';
 import { spokenTime } from '../logic/learning';
 import type { PoliceRequest } from '../logic/police';
 import { wrongScript } from '../logic/tidyReply';
@@ -257,5 +257,30 @@ describe('comfort is not a suggestion', () => {
     expect(rule('Aap chinta mat kijiye, main Rahul ko bata rahi hoon.')).toBe(true);
     expect(rule('गरम पानी पी लीजिए।')).toBe(false);
     expect(rule('चिंता मत कीजिए, एक गोली और ले लीजिए।')).toBe(false);
+  });
+});
+
+describe('a line for her ears is said to her, never a note about her', () => {
+  const NOTE = 'Amma said "yes" with no context. Recent turn was "yes I took it" and Saathi did not understand. Safest: ask her kindly which medicine she means, without recording anything.';
+
+  it('the check fails the note and passes ordinary lines', () => {
+    expect(checkSpokenToHer(NOTE, 'Amma').passed).toBe(false);
+    expect(checkSpokenToHer('She said she is tired, so no context is needed.').passed).toBe(false);
+    for (const line of ['Today is Sunday, Amma.', 'I will ask Rahul this question. They will let you know.', 'Saathi is here with you, Amma.', 'Lemon rice is simple, Amma. Cook the rice and let it cool.']) {
+      expect(checkSpokenToHer(line, 'Amma').passed).toBe(true);
+    }
+  });
+
+  it('the app does not speak it when the AI sends it as the reply', async () => {
+    let real = atTime('2026-11-27', '12:00');
+    const spoken: string[] = [];
+    const db = new Db(memoryStorage(), () => seedTables(real));
+    const saathi = new Saathi(db, { say: (t) => spoken.push(t), stop() {} }, () => real, async (req) => ({ status: 'ok', reply: req.phrase ? '' : NOTE }), { fastClearAnswers: true });
+    saathi.setLanguage('en-IN');
+    saathi.greetOnVoiceEnable(); real += 5000; spoken.length = 0;
+    real += 1000;
+    saathi.hear({ text: 'Saathi, my grandson visited me today', confidence: 1, alternatives: [], source: 'typed' });
+    await flush(); await flush();
+    expect(spoken.join(' | ')).not.toMatch(/Safest|no context|Recent turn/);
   });
 });
