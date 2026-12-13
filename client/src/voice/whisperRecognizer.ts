@@ -16,6 +16,7 @@
  * the operating system and is often not cancelled at all. So some of Saathi's voice is expected to
  * get through, and the text filter in `logic/interrupt.ts` is what keeps it from being acted on.
  */
+import { NearVoiceGate } from './nearVoiceGate';
 import { meter } from '../logic/meter';
 import { RealtimeStream, type StreamEvent, type StreamOptions } from './realtimeStream';
 import type { MicStatus, RecognizerHandlers } from './recognizer';
@@ -55,6 +56,7 @@ export class WhisperRecognizer {
   private ctx: AudioContext | null = null;
   private node: ScriptProcessorNode | null = null;
   private noise = 0.01;
+  private gate = new NearVoiceGate();
   private loudMs = 0;
   private quietMs = 0;
   private speaking = false;
@@ -132,15 +134,17 @@ export class WhisperRecognizer {
     if (!this.ctx) return;
     const data = new Float32Array(input);
     const ms = (data.length / this.ctx.sampleRate) * 1000;
-    const streaming = this.useStream();
-    if (streaming && this.live) {
-      this.live.push(downsample(data, this.ctx.sampleRate, TARGET_RATE));
-      meter.record({ listenSeconds: ms / 1000 });
-    }
-    if (this.busy()) { this.reset(); this.preRoll = []; this.level = 0; return; }
     let sum = 0;
     for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
     const rms = Math.sqrt(sum / data.length);
+    const streaming = this.useStream();
+    if (streaming && this.live) {
+      // Only the near voice goes to the live speech-to-text; the room goes out as silence.
+      const near = this.gate.pass(data, rms, ms);
+      if (near) this.live.push(downsample(near, this.ctx.sampleRate, TARGET_RATE));
+      meter.record({ listenSeconds: ms / 1000 });
+    }
+    if (this.busy()) { this.reset(); this.preRoll = []; this.level = 0; return; }
     this.level = Math.min(1, rms * 9);
     const threshold = Math.max(0.012, this.noise * 3.5);
 
