@@ -174,6 +174,23 @@ export function placeCall(config: CallConfig, to: string, name: string, answers:
   return config.provider === 'plivo' ? placePlivoCall(config, to, name, answers, fetchImpl, talkToken) : placeTwilioCall(config, to, name, fetchImpl);
 }
 
+/** Today's dose record as the app last sent it. */
+export interface TodayRecord { elder: string; family: string; today: string; at: number }
+const plain = (raw: unknown, max: number): string =>
+  typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '';
+/** What a family caller may be told: the record and how old it is, or plainly that there is none. */
+export function guardianBrief(record: TodayRecord | null, now: number): CallBrief {
+  const age = record ? Math.max(0, Math.round((now - record.at) / 60_000)) : 0;
+  const fresh = record && age <= 12 * 60;
+  return {
+    recipient: record?.family ?? '', relation: 'family', elder: record?.elder ?? '', lang: 'en',
+    summary: fresh ? record.today : '',
+    details: fresh
+      ? `${record.today} The app last sent this record ${age < 1 ? 'less than a minute' : `${age} ${age === 1 ? 'minute' : 'minutes'}`} ago; it is only as fresh as that.`
+      : "The Saathi app has not sent today's record to the server, so nothing is known about today's doses. The family page in the app has the record.",
+  };
+}
+
 /** What a saved medicine-call entry tells Saathi about a caller, as plain facts for the conversation. */
 export interface KnownCaller { lang: 'hi' | 'en'; elder: string; family: string; medicines: Array<{ name: string; purpose: string; times: number[] }> }
 const clockWords = (minute: number): string => `${Math.floor(minute / 60) % 12 || 12}:${String(minute % 60).padStart(2, '0')} ${minute < 720 ? 'am' : 'pm'}`;
@@ -236,7 +253,7 @@ export function registerCalls(app: Express, opts: {
     // Only the names of what the phone service sent, never the words: enough to see why nothing was heard.
     console.log(`${talk.role === 'incoming' ? 'Incoming call' : 'Emergency call'}: they ${heard ? 'said something' : `said nothing that was heard (sent: ${Object.keys(req.body ?? {}).filter((k) => /^[A-Za-z]{1,30}$/.test(k)).slice(0, 20).join(',') || 'nothing'})`}`);
     // Someone who phoned and describes an emergency is told to call 112 at once, and the family number is rung.
-    if (talk.role === 'incoming' && heard && detectDistress(heard)) {
+    if (talk.role === 'incoming' && !talk.guardian && heard && detectDistress(heard)) {
       const to = config?.numbers.family;
       const at = lastCall.get('family');
       let rung = false;
@@ -274,6 +291,16 @@ export function registerCalls(app: Express, opts: {
     res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
   });
 
+  // The app sends today's dose record here in plain words. Only the latest is kept, in memory, and it is
+  // read only to a caller whose number is the saved family or guardian number. One household per server.
+  let todayRecord: TodayRecord | null = null;
+  app.post('/api/family-brief', sameOriginOnly, createRateLimiter({ max: 30, now: opts.now }), express.json({ limit: '8kb' }), (req, res) => {
+    const today = plain(req.body?.today, 1500);
+    if (!today) return void res.status(400).json({ status: 'error' });
+    todayRecord = { elder: plain(req.body?.elder, 40), family: plain(req.body?.family, 40), today, at: opts.now() };
+    res.json({ status: 'ok' });
+  });
+
   // Someone phones Saathi's number: a conversation, when the AI and the public address are set; else the fixed message.
   const incomingLang: 'hi' | 'en' = opts.env.INCOMING_CALL_LANG?.trim() === 'hi' ? 'hi' : 'en';
   const incomingCap = { used: 0, day: '', max: readLimit(opts.env.DAILY_LIMIT_INCOMING_CALLS, 40) };
@@ -286,6 +313,14 @@ export function registerCalls(app: Express, opts: {
     }
     incomingCap.used++;
     const from = indianMobile(typeof req.body?.From === 'string' ? req.body.From : typeof req.query.From === 'string' ? req.query.From : '');
+    // The saved family or guardian number is told today's record; anyone else is talked to as the elder.
+    const asks = from && config ? (['family', 'guardian'] as const).find((r) => config.numbers[r] === from) : undefined;
+    if (asks) {
+      const token = talks.add('incoming', guardianBrief(todayRecord, opts.now()));
+      talks.get(token)!.guardian = true;
+      console.log(`Incoming call answered: ${asks} asking about today (${todayRecord ? 'record on hand' : 'no record yet'})`);
+      return void res.type('application/xml').send(incomingOpeningXml(talks.get(token)!, token, plivoUrl));
+    }
     const known = from ? opts.knownCaller?.(from) ?? null : null;
     const token = talks.add('incoming', incomingBrief(known, incomingLang));
     console.log(`Incoming call answered: conversation (${known ? 'saved caller' : 'unknown caller'})`);

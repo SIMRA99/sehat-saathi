@@ -29,6 +29,8 @@ export interface TalkSession {
   role: TalkRole; brief: CallBrief; history: Turn[]; turns: number; silences: number; expires: number;
   /** What the phone service has made out so far in this turn, sent while the person is still speaking. */
   interim?: string;
+  /** The caller is the saved family or guardian number, asking about her; not the elder herself. */
+  guardian?: boolean;
 }
 
 export const TURN_PATH = '/voice/turn';
@@ -141,6 +143,13 @@ export function openingXml(s: TalkSession, token: string, publicUrl: string): st
 /** The first words when someone phones Saathi: short, then it listens at once. */
 export function incomingOpeningXml(s: TalkSession, token: string, publicUrl: string): string {
   const name = s.brief.elder;
+  if (s.guardian) {
+    const who = s.brief.recipient;
+    const about = name || 'her';
+    const said = [`Hello${who ? ` ${who}` : ''}, this is Saathi.`, `You can ask me about ${about === 'her' ? 'her' : `${about}'s`} medicines today.`];
+    s.history.push({ who: 'saathi', text: said.join(' ') });
+    return listenXml(s, token, publicUrl, said);
+  }
   const lines = hindi(s)
     ? [`नमस्ते${name ? ` ${name}` : ''}, मैं साथी बोल रही हूँ।`, 'आप दवाइयों के बारे में पूछ सकते हैं, या बस बात कर सकते हैं। आज आप कैसे हैं?']
     : [`Hello${name ? ` ${name}` : ''}, this is Saathi.`, 'You can ask me about your medicines, or just talk. How are you today?'];
@@ -153,7 +162,31 @@ export const indiaNow = (at: number): string =>
   new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(at));
 
 /** Saathi was phoned: it handles the talk itself, and leaves to the family only what an AI must not decide. */
+/** The family or guardian phoned: Saathi answers from today's record the app sent, and nothing else. */
+export function guardianSystemPrompt(s: TalkSession, at: number = Date.now()): string {
+  const b = s.brief;
+  const elder = b.elder || 'the elder';
+  return [
+    `You are Saathi (Sehat Saathi), an AI companion that looks after ${elder}, an elderly person at home.`,
+    `${b.recipient || 'A family member or guardian'} has phoned you to ask about ${elder}. You are NOT talking to ${elder}.`,
+    "Today's record from the Saathi app (true, and the only facts you have):",
+    b.details,
+    `The time in India now: ${indiaNow(at)}.`,
+    'Rules:',
+    '- This is a phone call: reply in 1 or 2 short spoken sentences, plain words, no lists, no markdown.',
+    '- Answer exactly what they ask first: how many doses are confirmed taken, which are not confirmed, and at what times. Count carefully from the record.',
+    `- "Confirmed taken" means ${elder} told Saathi she took it and repeated it back. Saathi did not see it. Say "she confirmed", never that you saw her take it.`,
+    '- Use only the record above. If something is not in it, say you do not know, and that the family page in the app has the full record.',
+    '- Never give medical advice, never diagnose, never say what to do about a missed or repeated dose: for that, say to ask the doctor.',
+    '- You cannot phone or message anyone, or change anything, on this call. Never say that you did.',
+    '- Speak simple English. If their words arrive oddly spelt, answer what they most likely meant.',
+    '- If they say goodbye or have nothing more to ask, say a short warm goodbye and set "end" to true.',
+    'Return only JSON: {"reply": "...", "end": true|false}',
+  ].join('\n');
+}
+
 export function incomingSystemPrompt(s: TalkSession, at: number = Date.now()): string {
+  if (s.guardian) return guardianSystemPrompt(s, at);
   const b = s.brief;
   const family = b.recipient || 'your family';
   return [
@@ -249,7 +282,7 @@ export async function talkTurn(
     if (raw !== null && !answer) console.warn(`Call turn: the AI answered ${raw.length} characters with no usable words`);
   }
   // No AI, or it failed: repeat the key facts rather than leave silence.
-  const reply = answer?.reply ?? (s.role === 'incoming'
+  const reply = answer?.reply ?? (s.role === 'incoming' && !s.guardian
     ? (hindi(s) ? 'माफ़ कीजिए, मैं समझ नहीं पाई। एक बार फिर बोलिए?' : 'Sorry, I did not catch that. Could you say it once more?')
     : hindi(s)
     ? `माफ़ कीजिए, मैं अभी ठीक से जवाब नहीं दे पा रही। मुख्य बात: ${s.brief.summary || s.brief.details.slice(0, 300)}`

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useReducer, useState } from 'react';
 import { AGENT_TIMEOUT_MS, type LlmCall, type LlmResponse } from './logic/deliberate';
 import { CloudSync } from './logic/cloudSync';
 import { Saathi } from './logic/engine';
+import { familyBrief, FamilyBriefSender } from './logic/familyBrief';
 import { forgetStoredPhotos } from './logic/photoApi';
 import type { PoliceCall, PoliceResponse } from './logic/police';
 import type { PhoneCall, PhoneResult } from './logic/phone';
@@ -142,6 +143,15 @@ export function useSaathi() {
     }, 1000);
     return () => { unsubscribe.forEach((u) => u()); clearInterval(timer); app.cloud.dispose(); };
   }, [app]);
+
+  // Today's dose record goes to the server when it changes, so a family member who phones Saathi can be told.
+  const briefSender = useMemo(() => new FamilyBriefSender((b) => {
+    void fetch('/api/family-brief', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).catch(() => undefined);
+  }), []);
+  useEffect(() => {
+    if (!app.saathi.callsReady) return;
+    briefSender.offer(familyBrief(app.saathi.p, app.db.get('dose'), app.saathi.now()), Date.now());
+  }, [app, version, briefSender]);
 
   // After every render the mic and the silence timer follow the brain's state.
   useEffect(() => { app.loop.refresh(); }, [app, version, voiceOn]);
