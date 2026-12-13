@@ -39,7 +39,8 @@ describe('Saathi talks to the family on the phone', () => {
       const opening = await (await fetch(`${base}${answerPath}`, { method: 'POST' })).text();
       expect(opening).toContain('नमस्ते Rahul, मैं सेहत साथी बोल रही हूँ।');
       expect(opening).toContain('Amlodipine 5 mg 9:00 am: taken at 9:20 am');
-      expect(opening).toMatch(/<GetInput action="https:\/\/saathi\.example\.com\/voice\/turn\/[\w-]+" method="POST" inputType="speech" language="hi-IN"/);
+      expect(opening).toMatch(/<GetInput action="https:\/\/saathi\.example\.com\/voice\/turn\/[\w-]+" method="POST" inputType="speech" language="en-IN"/); // the phone service cannot listen in Hindi
+      expect(opening).not.toMatch(/<GetInput[^>]*language="hi-IN"/);
       // The emergency is spoken before listening starts, so it is heard even if listening fails;
       // the invitation to ask is inside GetInput, so they can speak over it.
       expect(opening.indexOf('नमस्ते')).toBeLessThan(opening.indexOf('<GetInput'));

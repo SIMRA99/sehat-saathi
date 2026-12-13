@@ -94,7 +94,9 @@ export const escapeXml = (s: string): string =>
 
 /** Hindi voice for the family (it also reads English words), Indian English for the helpline. */
 const voiceOf = (s: TalkSession) => (s.brief.lang === 'hi' && s.role !== 'helpline'
-  ? { voice: 'Polly.Aditi', speak: 'hi-IN', listen: 'hi-IN' }
+  // Plivo cannot listen in Hindi: a GetInput with language="hi-IN" is "Invalid Answer XML" and the call is
+  // cut in silence after a few seconds (seen on a real emergency call). She speaks Hindi; listening is en-IN.
+  ? { voice: 'Polly.Aditi', speak: 'hi-IN', listen: 'en-IN' }
   : { voice: 'Polly.Raveena', speak: 'en-IN', listen: 'en-IN' });
 const hindi = (s: TalkSession) => voiceOf(s).speak === 'hi-IN';
 
