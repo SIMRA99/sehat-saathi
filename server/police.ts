@@ -4,7 +4,7 @@
  * from the one that wrote the draft; unset values fall back to LLM_*.
  */
 import express, { type Express } from 'express';
-import { fetchProviderText, providerRequest, readConfig, type LlmConfig } from './llm';
+import { anthropicQuick, fetchProviderText, providerRequest, readConfig, type LlmConfig } from './llm';
 import { createDailyCap, createRateLimiter, readLimit, sameOriginOnly } from './security';
 
 /** Short on purpose: she is waiting. The client gives up a little later. */
@@ -79,7 +79,9 @@ export const POLICE_SYSTEM_PROMPT = [
 /** Reject anything that isn't exactly the agreed shape. */
 export function parsePoliceReply(raw: string): PoliceReply | null {
   try {
-    const data = JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/g, '')) as unknown;
+    // Some models put a sentence or a code fence around the JSON: only the object itself is read.
+    const body = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
+    const data = JSON.parse(body) as unknown;
     if (!isObj(data) || Object.keys(data).sort().join() !== 'reason,verdict') return null;
     const { verdict, reason } = data;
     if (!VERDICTS.includes(verdict as Verdict) || typeof reason !== 'string') return null;
@@ -93,7 +95,7 @@ export async function callPoliceLlm(config: LlmConfig, data: Record<string, unkn
   const messages = [{ role: 'user', content: JSON.stringify(data) }];
   const req = providerRequest(config, {
     openaiBody: { model: config.model, response_format: { type: 'json_object' }, max_completion_tokens: 600, messages: [{ role: 'system', content: POLICE_SYSTEM_PROMPT }, ...messages] },
-    anthropicBody: { model: config.model, max_tokens: 1024, output_config: { effort: 'low' }, system: POLICE_SYSTEM_PROMPT, messages },
+    anthropicBody: { model: config.model, max_tokens: 1024, ...anthropicQuick(config.model), system: POLICE_SYSTEM_PROMPT, messages },
   });
   const raw = await fetchProviderText(config, req, POLICE_SERVER_TIMEOUT_MS, fetchImpl);
   return raw === null ? null : parsePoliceReply(raw);

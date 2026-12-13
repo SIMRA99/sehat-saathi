@@ -8,7 +8,7 @@
  * never waits long to be heard. Only facts the app sent are used: nothing is made up, no medical advice.
  */
 import { randomUUID } from 'node:crypto';
-import { fetchProviderText, providerRequest, type LlmConfig } from './llm';
+import { anthropicQuick, fetchProviderText, providerRequest, type LlmConfig } from './llm';
 
 export type TalkRole = 'family' | 'guardian' | 'helpline';
 export interface CallBrief {
@@ -174,7 +174,7 @@ export async function talkTurn(
     const system = talkSystemPrompt(s);
     const req = providerRequest(config, {
       openaiBody: { model: config.model, response_format: { type: 'json_object' }, max_completion_tokens: 1000, messages: [{ role: 'system', content: system }, ...messages] },
-      anthropicBody: { model: config.model, max_tokens: 600, system, messages },
+      anthropicBody: { model: config.model, max_tokens: 600, ...anthropicQuick(config.model), system, messages },
     });
     const raw = await fetchProviderText(config, req, LLM_TIMEOUT_MS, fetchImpl);
     answer = raw === null ? null : parseTalkReply(raw);

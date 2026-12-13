@@ -133,6 +133,15 @@ export function parseReply(raw: string): LlmReply | null {
   }
 }
 
+/**
+ * Anthropic settings for a spoken reply: the least effort, and no thinking step on Haiku, which is
+ * where its speed comes from. Other Claude models refuse "disabled", so they keep their default.
+ */
+export const anthropicQuick = (model: string): Record<string, unknown> => ({
+  output_config: { effort: 'low' },
+  ...(/haiku/i.test(model) ? { thinking: { type: 'disabled' } } : {}),
+});
+
 export function providerRequest(config: LlmConfig, payload: { openaiBody: object; anthropicBody: object }): { url: string; headers: Record<string, string>; body: object } {
   if (config.reasoningEffort && config.provider !== 'anthropic') payload = { ...payload, openaiBody: { ...payload.openaiBody, reasoning_effort: config.reasoningEffort } };
   if (config.provider === 'openai') {
@@ -163,7 +172,7 @@ function request(config: LlmConfig, context: ChatContext): { url: string; header
   const messages = [{ role: 'user', content: context.text }];
   return providerRequest(config, {
     openaiBody: { model: config.model, response_format: { type: 'json_object' }, max_completion_tokens: 1000, messages: [{ role: 'system', content: system }, ...messages] },
-    anthropicBody: { model: config.model, max_tokens: 4000, system, messages },
+    anthropicBody: { model: config.model, max_tokens: 4000, ...anthropicQuick(config.model), system, messages },
   });
 }
 
@@ -1227,7 +1236,7 @@ export function buildAgentProviderRequest(config: LlmConfig, req: AgentRequest):
       model: config.model,
       // Current Claude models always think: give room for it, keep effort low for voice latency.
       max_tokens: phrasingOnly ? 1024 : 2048,
-      output_config: { effort: 'low' },
+      ...anthropicQuick(config.model),
       system,
       ...(phrasingOnly ? {} : { tools: AGENT_TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) }),
       messages,
