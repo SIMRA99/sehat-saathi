@@ -18,6 +18,9 @@ import { playRing } from './voice/tone';
  * so anyone can see that Saathi keeps working on its rules and fixed lines.
  */
 const plug = { aiOff: false };
+/** The voice setting, sent with each AI request so the server can make the first sentences' audio ahead. */
+let currentVoice: 'female' | 'male' = 'female';
+const rememberVoice = (voice: 'female' | 'male' | undefined) => { currentVoice = voice === 'male' ? 'male' : 'female'; };
 
 const askAi: LlmCall = async (request, opts) => {
   if (plug.aiOff) return { status: 'error' };
@@ -27,7 +30,7 @@ const askAi: LlmCall = async (request, opts) => {
   opts?.signal?.addEventListener('abort', onAbort, { once: true });
   try {
     const res = await fetch('/api/chat', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request), signal: controller.signal,
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...request, tts: { voice: currentVoice } }), signal: controller.signal,
     });
     if (!res.ok) return { status: 'error' };
     const body = (await res.json()) as LlmResponse;
@@ -141,6 +144,7 @@ export function useSaathi() {
       app.loop.recognizer.lang = app.saathi.p.elder.language;
       app.loop.recognizer.detect = app.saathi.p.settings.detectSpokenLanguage === true;
       app.speaker.setVoice(app.saathi.p.settings.voice);
+      rememberVoice(app.saathi.p.settings.voice);
       bump();
     }, 1000);
     return () => { unsubscribe.forEach((u) => u()); clearInterval(timer); app.cloud.dispose(); };
@@ -181,6 +185,7 @@ export function useSaathi() {
   const enableVoice = () => {
     app.loop.enable();
     app.speaker.setVoice(app.saathi.p.settings.voice);
+    rememberVoice(app.saathi.p.settings.voice);
     const waiting = waitingLine(app.saathi.p.elder.language);
     app.speaker.prime([...app.saathi.urgentLines(), ...(waiting ? [waiting] : [])]);
     if (!voiceOn && !app.saathi.call) {

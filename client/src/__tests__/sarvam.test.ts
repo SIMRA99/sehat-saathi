@@ -116,7 +116,7 @@ describe('server Sarvam TTS/STT and security', () => {
       const ttsErrRes = await fetch(`${srv.baseUrl}/api/tts`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: srv.baseUrl },
-        body: JSON.stringify({ text: 'नमस्ते', lang: 'hi-IN' }),
+        body: JSON.stringify({ text: 'नमस्ते अम्मा', lang: 'hi-IN' }),
       });
       const ttsErrText = await ttsErrRes.text();
       expect(ttsErrRes.status).toBe(502);

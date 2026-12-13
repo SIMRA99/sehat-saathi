@@ -13,8 +13,14 @@ import {
   SARVAM_TTS_MODEL,
   sanitizeTtsRequest,
   sarvamRefusing,
+  ttsSpeakerFor,
+  MAX_TTS_CHARS,
   wantsDetection,
+  type TtsLang,
+  type TtsRequest,
 } from './sarvam';
+import { sentencesOf, TtsCache } from './ttsCache';
+import { toDevanagari } from '../client/src/logic/normalize';
 import { registerPhotoRoutes } from './photoRoutes';
 import { registerRealtimeStt, type StreamLimits, type UpstreamCtor } from './realtime';
 import { registerPolice } from './police';
@@ -64,6 +70,31 @@ export function createApp(opts: CreateAppOptions = {}) {
   const ttsCap = createDailyCap({ max: readLimit(env.DAILY_LIMIT_TTS, 3000), now });
   const sttCap = createDailyCap({ max: readLimit(env.DAILY_LIMIT_STT, 2000), now });
   const photoCap = createDailyCap({ max: readLimit(env.DAILY_LIMIT_PHOTO, 100), now });
+
+  const ttsCache = new TtsCache({ now });
+  // Sentences made ahead of the browser's request have their own daily cap.
+  const aheadCap = { used: 0, day: '', max: readLimit(env.DAILY_LIMIT_TTS_AHEAD, 1000) };
+  const allowAhead = () => {
+    const day = new Date(now()).toISOString().slice(0, 10);
+    if (aheadCap.day !== day) { aheadCap.day = day; aheadCap.used = 0; }
+    return aheadCap.used++ < aheadCap.max;
+  };
+  /** Starts the audio for the first sentences of a reply so it is ready when the browser asks. Never throws, never logs words. */
+  const makeAhead = (reply: string, lang: TtsLang, body: unknown) => {
+    if (!sarvamKey || sarvamRefusing()) return;
+    const tts = (body as { tts?: { voice?: unknown; slow?: unknown } } | null | undefined)?.tts;
+    // The man's voice is English-only.
+    const voice = tts?.voice === 'male' && lang === 'en-IN' ? 'male' : undefined;
+    const slow = tts?.slow === true;
+    for (const sentence of sentencesOf(reply).slice(0, 3)) {
+      const text = (lang === 'hi-IN' ? toDevanagari(sentence) : sentence).trim().slice(0, MAX_TTS_CHARS);
+      if (!text) continue;
+      const ttsReq: TtsRequest = { text, lang, slow, ...(voice ? { voice } : {}) };
+      const key = TtsCache.key(ttsSpeakerFor(voice, env), lang, slow, text);
+      if (ttsCache.has(key) || !allowAhead()) continue;
+      void ttsCache.fetch(key, () => callSarvamTts(sarvamKey, ttsReq, fetchImpl)).catch(() => undefined);
+    }
+  };
 
   // Optional passcode for public demos (no-op when DEMO_PASSCODE is unset).
   app.use('/api', createDemoPasscodeGate(env.DEMO_PASSCODE));
@@ -115,7 +146,8 @@ export function createApp(opts: CreateAppOptions = {}) {
     if (!sarvamKey) return void res.status(503).json({ status: 'tts_off' });
     const ttsReq = sanitizeTtsRequest(req.body);
     if (!ttsReq) return void res.status(400).json({ status: 'error' });
-    const audio = await callSarvamTts(sarvamKey, ttsReq, fetchImpl);
+    const key = TtsCache.key(ttsSpeakerFor(ttsReq.voice, env), ttsReq.lang, ttsReq.slow, ttsReq.text);
+    const audio = await ttsCache.fetch(key, () => callSarvamTts(sarvamKey, ttsReq, fetchImpl));
     if (!audio) return void res.status(502).json({ status: 'error' });
     res.status(200).type('audio/wav').send(audio);
   });
@@ -156,6 +188,7 @@ export function createApp(opts: CreateAppOptions = {}) {
     const context = sanitizeAgentRequest(req.body);
     if (!context) return void res.status(400).json({ status: 'error' });
     const reply = await callAgentLlm(llm, context, fetchImpl);
+    if (reply?.reply) makeAhead(reply.reply, context.language, req.body);
     res.json(reply ? { status: 'ok', ...reply } : { status: 'error' });
   });
 
