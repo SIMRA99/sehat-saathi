@@ -153,7 +153,9 @@ export function demoTables(now = Date.now(), lang: Elder['language'] = 'hi-IN'):
   return tables;
 }
 
-export function seedTables(now = Date.now(), p: ProtectedItem = seedProtected(), lang: Elder['language'] = 'hi-IN'): Tables {
+export function seedTables(now = Date.now(), given?: ProtectedItem, lang: Elder['language'] = 'hi-IN'): Tables {
+  // Without her own details, the sample is in the language asked for.
+  const p = given ?? seedProtected(lang);
   const today = dateKey(now);
   const { dose, episode, alert, consult } = history(p, today, lang);
   const later = atTime(addDays(today, 3), '12:00');

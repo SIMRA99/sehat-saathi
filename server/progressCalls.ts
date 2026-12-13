@@ -51,11 +51,11 @@ export function parseNote(raw: string): ProgressNote | null {
   const head = raw.slice(0, MAX_FILE_CHARS);
   const nl = head.search(/\r?\n/);
   const first = (nl < 0 ? head : head.slice(0, nl)).replace(/\r$/, '');
-  const m = /^#([A-Za-z0-9._:-]{1,40})  ( listen( hi)?)?$/.exec(first);
+  const m = /^#([A-Za-z0-9._:-]{1,40})( listen( hi)?)?$/.exec(first);
   if (!m || nl < 0) return null;
   const text = clean(head.slice(nl), MAX_NOTE_CHARS);
-    const listen = m[2] === undefined ? false : m[3] === undefined ? 'en-IN' : 'hi-IN';
-    return text ? { id: m[1], listen, text } : null;
+  const listen = m[2] === undefined ? false : m[3] === undefined ? 'en-IN' : 'hi-IN';
+  return text ? { id: m[1], listen, text } : null;
 }
 
 /** Cuts text into pieces of at most `max` characters, at the end of a sentence where there is one, otherwise at a space. */
