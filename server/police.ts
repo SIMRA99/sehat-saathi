@@ -19,10 +19,13 @@ export function readPoliceConfig(env: Record<string, string | undefined>): LlmCo
   const provider = env.POLICE_LLM_PROVIDER?.trim().toLowerCase() || mainProvider;
   // A key or model name belongs to one provider: never send the main key to a different company.
   const same = provider === mainProvider;
+  const ownKey = own(env.POLICE_LLM_API_KEY, 'your-key-here');
   return readConfig({
     ...env,
     LLM_PROVIDER: provider,
-    LLM_API_KEY: own(env.POLICE_LLM_API_KEY, 'your-key-here') ?? (same ? env.LLM_API_KEY : undefined),
+    // The checker's own key wins over the shared Anthropic key.
+    ANTHROPIC_API_KEY: ownKey ? undefined : env.ANTHROPIC_API_KEY,
+    LLM_API_KEY: ownKey ?? (same ? env.LLM_API_KEY : undefined),
     LLM_MODEL: own(env.POLICE_LLM_MODEL, 'model-name-here') ?? (same ? env.LLM_MODEL : undefined),
   });
 }

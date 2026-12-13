@@ -27,6 +27,11 @@ describe('server LLM route', () => {
     expect(readConfig({ LLM_PROVIDER: 'anthropic', LLM_API_KEY: 'your-key-here' })).toBeNull();
     expect(readConfig({ LLM_PROVIDER: 'anthropic', LLM_API_KEY: 'k', LLM_MODEL: 'model-name-here' })).toBeNull();
     expect(readConfig({ LLM_PROVIDER: 'anthropic', LLM_API_KEY: 'k', LLM_MODEL: 'my-model' })?.model).toBe('my-model');
+    // Anthropic's own key and model leave the Azure settings untouched, so switching back is one setting.
+    const both = { LLM_API_KEY: 'azure-k', LLM_MODEL: 'gpt-dep', AZURE_OPENAI_ENDPOINT: 'https://x.openai.azure.com', ANTHROPIC_API_KEY: 'ant-k' };
+    expect(readConfig({ ...both, LLM_PROVIDER: 'anthropic' })).toMatchObject({ provider: 'anthropic', key: 'ant-k', model: 'claude-haiku-5-5' });
+    expect(readConfig({ ...both, LLM_PROVIDER: 'anthropic', ANTHROPIC_MODEL: 'claude-sonnet-5-5' })?.model).toBe('claude-sonnet-5-5');
+    expect(readConfig({ ...both, LLM_PROVIDER: 'azure' })).toMatchObject({ provider: 'azure', key: 'azure-k', model: 'gpt-dep' });
     expect(readConfig({ LLM_PROVIDER: 'openai', LLM_API_KEY: 'k' })?.model).toBe('gpt-4o-mini');
   });
   it('rejects malformed replies', () => {

@@ -61,9 +61,11 @@ function normalizeHttpsEndpoint(raw: string | undefined): string | null {
 /** null means the AI route is off: no key, no provider, missing Azure settings, or placeholders. */
 export function readConfig(env: Record<string, string | undefined>): LlmConfig | null {
   const provider = env.LLM_PROVIDER?.trim().toLowerCase();
-  const key = env.LLM_API_KEY?.trim();
+  // Anthropic may keep its own key and model, so switching provider and back is one setting and no key is retyped.
+  const anthropicOwn = provider === 'anthropic' ? env.ANTHROPIC_API_KEY?.trim() : undefined;
+  const key = anthropicOwn || env.LLM_API_KEY?.trim();
   if ((provider !== 'openai' && provider !== 'anthropic' && provider !== 'azure') || !key || key === 'your-key-here') return null;
-  const named = env.LLM_MODEL?.trim();
+  const named = anthropicOwn ? env.ANTHROPIC_MODEL?.trim() || 'claude-haiku-5-5' : env.LLM_MODEL?.trim();
   const model = named && named !== 'model-name-here' ? named : DEFAULT_MODEL[provider];
   if (!model) return null;
   const effort = env.LLM_REASONING_EFFORT?.trim().toLowerCase();
