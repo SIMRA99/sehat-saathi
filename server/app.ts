@@ -21,7 +21,7 @@ import { registerCalls } from './calls';
 import { registerFastTrack } from './fastTrack';
 import { registerDailyCalls } from './dailyCalls';
 import { registerProgressCalls } from './progressCalls';
-import { createDailyCap, createDemoPasscodeGate, createRateLimiter, readLimit, sameOriginOnly } from './security';
+import { createDailyCap, createDemoPasscodeGate, createRateLimiter, provenSameOriginOnly, readLimit, sameOriginOnly } from './security';
 
 export interface CreateAppOptions {
   env?: Record<string, string | undefined>;
@@ -155,6 +155,10 @@ export function createApp(opts: CreateAppOptions = {}) {
     const reply = await callAgentLlm(llm, context, fetchImpl);
     res.json(reply ? { status: 'ok', ...reply } : { status: 'error' });
   });
+
+  // Phone routes need positive same-origin proof, not just "no cross-origin header". This stops a bare
+  // request (curl); a script can still forge Origin. Plivo's /voice webhooks and the poll are not matched.
+  app.post(['/api/call', '/api/fasttrack', '/api/daily-calls', '/api/daily-calls/:action'], provenSameOriginOnly);
 
   registerPhotoRoutes(app, { env, llm, fetchImpl, now, aiCap: photoCap, db: opts.db ?? null });
   const vault = registerVault(app, { store: opts.vaultStore ?? (opts.db ? new PgVaultStore(opts.db) : null), env, now });

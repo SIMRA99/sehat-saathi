@@ -39,6 +39,26 @@ export function sameOriginOnly(req: Request, res: Response, next: NextFunction):
   next();
 }
 
+/**
+ * True only with positive proof that the app's own page sent the request. A browser always sends
+ * `Origin` on a POST from the page, so the app's own `fetch` calls pass. This refuses a bare request
+ * (plain curl); a script can still forge the header, so it is not authentication.
+ */
+export function hasSameOriginProof(req: Pick<Request, 'headers'>): boolean {
+  if (!isSameOriginRequest(req)) return false;
+  if (headerFirst(req.headers.origin)) return true;
+  if (headerFirst(req.headers['sec-fetch-site']).toLowerCase() === 'same-origin') return true;
+  return Boolean(headerFirst(req.headers.referer));
+}
+
+export function provenSameOriginOnly(req: Request, res: Response, next: NextFunction): void {
+  if (!hasSameOriginProof(req)) {
+    res.status(403).json({ status: 'forbidden' });
+    return;
+  }
+  next();
+}
+
 export interface RateLimiterOptions {
   windowMs?: number;
   max: number;
