@@ -71,7 +71,9 @@ Target: a reply starts within 2 seconds, nine times in ten. Ideas, cheapest firs
 - The second "police" AI has a 3-second budget; make sure it runs only on high-risk replies.
 
 ### 3. One real phone call that speaks
-The checklist says calls were cutting with nothing spoken. The medicine-time call only speaks (no listening), so it is the simplest test: press **Call me now** and read the Render log for "Daily call test … placed" and "Daily call answered". Then retest the emergency call and the fast-track call. I am willing to spend about ₹500 today on calls and AI.
+The checklist says calls were cutting with nothing spoken. The medicine-time call only speaks (no listening), so it is the simplest test. A scheduled one went out at 09:25 today: the Render log shows "Daily call for 09:25: placed" and "Daily call answered: 09:25" (twice), so Plivo rang my phone and fetched the words. **Ask me whether I heard Saathi speak.** If I did, the fault in the other calls is in the listening step (`GetInput`), not in placing the call. Then retest the emergency call and the fast-track call. The same log has "Registration call answered (unknown or expired)" and "LLM call failed: TimeoutError" from the last hour; look at both.
+
+My number is set on Render as `DAILY_CALL_NUMBER`, with `DAILY_CALL_TIMES` of 08:00, 09:25, 14:00 and 20:00 (09:25 was the test). A number set there cannot be changed in the app; remove both variables on Render if I want to manage my own number from the app instead. I am willing to spend about ₹500 today on calls and AI.
 
 ### 4. Phone-only use (new, wanted)
 Saathi must also work for someone with no app, only a phone. Build the medicine-time call into a conversation, reusing the pattern in `server/callTalk.ts` and `server/fastTrack.ts` (Plivo `GetInput` with speech):
