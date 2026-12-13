@@ -23,7 +23,10 @@ export default function DemoPanel({ app, open, onOpenChange }: { app: App; open:
   const [routineTime, setRoutineTime] = useState('13:00');
   const [result, setResult] = useState('');
   const hasTarget = slots.some((t) => `slot:${t}` === target) || meds.some((m) => `med:${m.id}` === target);
-  const activeTarget = hasTarget ? target : slots[0] ? `slot:${slots[0]}` : meds[0] ? `med:${meds[0].id}` : '';
+  // A choice left over from other data (the sample data was just loaded, or the profile changed) falls back to
+  // the next slot at or after the clock, never to an earlier one that may already be taken.
+  const nextSlot = slots.find((t) => t >= hhmm(now)) ?? slots[0];
+  const activeTarget = hasTarget ? target : nextSlot ? `slot:${nextSlot}` : meds[0] ? `med:${meds[0].id}` : '';
 
   const trigger = () => {
     if (!activeTarget) return;
