@@ -45,15 +45,19 @@ export const HANGUP_PATH = '/voice/hangup';
 const EMERGENCY_NUMBERS = new Set(['100', '101', '102', '108', '112', '14416']);
 
 /**
- * Who is rung when emergency words are heard on a phone call: the first saved contact who is not
- * the person already on the line. Two people who look after each other each get the other's call.
+ * Who is rung when emergency words are heard on a phone call: every saved contact except the person
+ * already on the line. When the family phone is the one on the line, the backup number stands in for it,
+ * so two people who look after each other each get the other's call. No number is rung twice.
  */
-export function otherContact(numbers: CallConfig['numbers'] | undefined, onCall: string | undefined, backup?: string): { role: 'family' | 'guardian' | 'backup'; to: string } | null {
-  for (const role of ['family', 'guardian'] as const) {
-    const to = numbers?.[role];
-    if (to && to !== onCall) return { role, to };
-  }
-  return backup && backup !== onCall ? { role: 'backup', to: backup } : null;
+export function otherContacts(numbers: CallConfig['numbers'] | undefined, onCall: string | undefined, backup?: string): Array<{ role: 'family' | 'guardian' | 'backup'; to: string }> {
+  const out: Array<{ role: 'family' | 'guardian' | 'backup'; to: string }> = [];
+  const add = (role: 'family' | 'guardian' | 'backup', to: string | undefined) => {
+    if (to && to !== onCall && !out.some((o) => o.to === to)) out.push({ role, to });
+  };
+  add('family', numbers?.family);
+  add('guardian', numbers?.guardian);
+  if (!out.some((o) => o.role === 'family')) add('backup', backup);
+  return out;
 }
 
 /**
@@ -317,16 +321,19 @@ export function registerCalls(app: Express, opts: {
     // The person on the line is never the one rung: a saved contact who phones in and speaks of their own
     // emergency gets the other contact rung. Their questions about her are answered from the record below.
     if (talk.role === 'incoming' && heard && detectDistress(heard) && !(talk.guardian && aboutSomeoneElse(heard, talk.brief.elder))) {
-      const other = otherContact(config?.numbers, talk.caller, config?.backup);
-      const at = other ? lastCall.get(other.role) : undefined;
-      let rung = false;
-      if (other && (at === undefined || opts.now() - at >= CALL_COOLDOWN_MS) && incomingRings.used < incomingRings.max) {
-        lastCall.set(other.role, opts.now());
+      const others = otherContacts(config?.numbers, talk.caller, config?.backup)
+        .filter((o) => { const at = lastCall.get(o.role); return at === undefined || opts.now() - at >= CALL_COOLDOWN_MS; });
+      const placed: string[] = [];
+      if (others.length && incomingRings.used < incomingRings.max) {
         incomingRings.used++;
-        rung = await placeCall(config!, other.to, spokenName(talk.brief.elder), answers, opts.fetchImpl);
-        if (!rung) lastCall.delete(other.role);
+        await Promise.all(others.map(async (o) => {
+          lastCall.set(o.role, opts.now());
+          if (await placeCall(config!, o.to, spokenName(talk.brief.elder), answers, opts.fetchImpl)) placed.push(o.role);
+          else lastCall.delete(o.role);
+        }));
       }
-      console.log(`Incoming call: emergency words heard, ${other ? `${other.role} ${rung ? 'call placed' : 'not rung'}` : 'nobody else to ring'}`);
+      const rung = placed.length > 0;
+      console.log(`Incoming call: emergency words heard, ${rung ? `call placed to ${placed.join(' and ')}` : 'nobody rung'}`);
       const hi = talk.brief.lang === 'hi';
       const lines = hi
         ? ['यह गंभीर लग रहा है। कृपया अभी 112 पर फ़ोन कीजिए।', rung ? 'मैंने आपके परिवार को फ़ोन लगाया है।' : 'कृपया अपने परिवार को भी बताइए।', 'क्या आपके पास कोई है?']

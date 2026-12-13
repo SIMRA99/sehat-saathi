@@ -145,6 +145,25 @@ describe('the family phones Saathi and asks about today', () => {
     }
   });
 
+  it('family, an always-rung second contact and a backup: everyone except the caller is rung, the backup only in place of the family phone', async () => {
+    const BACKUP = '+919000000005';
+    const [FAMILY, ALWAYS] = [ENV.CALL_FAMILY_NUMBER, ENV.CALL_GUARDIAN_NUMBER];
+    for (const [caller, expected] of [[BACKUP, [FAMILY, ALWAYS]], [FAMILY, [ALWAYS, BACKUP]], ['+919000000009', [FAMILY, ALWAYS]]] as Array<[string, string[]]>) {
+      const fetchImpl = vi.fn(async (url: unknown) => (String(url).includes('plivo.com') ? new Response('{}', { status: 201 }) : new Response('{}', { status: 500 })));
+      const app = express();
+      registerCalls(app, { env: { ...ENV, CALL_BACKUP_NUMBER: BACKUP }, fetchImpl, now: Date.now });
+      const server = app.listen(0);
+      try {
+        const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        const opening = await (await fetch(`${base}/voice/incoming`, form({ From: caller }))).text();
+        const turnPath = new URL(/action="([^"]+)"/.exec(opening)![1]).pathname;
+        await (await fetch(`${base}${turnPath}`, form({ Speech: 'I have chest pain' }))).text();
+        const to = fetchImpl.mock.calls.filter((c) => String((c as unknown[])[0]).includes('plivo.com')).map((c) => JSON.parse(((c as unknown[])[1] as { body: string }).body).to).sort();
+        expect(to).toEqual([...expected].sort());
+      } finally { server.close(); }
+    }
+  });
+
   it('one person saved as both contacts is rung once by the app, and not at all on their own call', async () => {
     const fetchImpl = vi.fn(async (url: unknown) => (String(url).includes('plivo.com') ? new Response('{}', { status: 201 }) : new Response('{}', { status: 500 })));
     const app = express();

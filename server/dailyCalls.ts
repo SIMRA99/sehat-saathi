@@ -20,7 +20,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
-import { CALL_COOLDOWN_MS, otherContact, phoneNumber, plivoXml, publicUrl, readCallConfig, spokenName } from './calls';
+import { CALL_COOLDOWN_MS, otherContacts, phoneNumber, plivoXml, publicUrl, readCallConfig, spokenName } from './calls';
 import { EMPTY_XML } from './callTalk';
 import { PLAIN_VOICE, type CallVoice } from './callVoice';
 import type { Queryable } from './database';
@@ -245,14 +245,13 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
   // An emergency is never refused for the medicine-call cap; it can happen once per answered call and once per two minutes.
   const ringFamilyFor = (s: DoseSession, token: string): (() => Promise<boolean>) | null => {
     // Never the phone this call is on: the other saved contact is rung.
-    const other = otherContact(contacts?.numbers, s.phone, contacts?.backup);
-    if (!other) return null;
-    const familyNumber = other.to;
+    const others = otherContacts(contacts?.numbers, s.phone, contacts?.backup);
+    if (!others.length) return null;
     return async () => {
       const now = opts.now();
       if (lastFamilyRing !== null && now - lastFamilyRing < CALL_COOLDOWN_MS) return false;
       s.familyRung = true;
-      const ok = await ring(config, familyNumber, `${config.publicUrl}${DOSE_PATH}/${token}/family`, opts.fetchImpl, undefined, 4000);
+      const ok = (await Promise.all(others.map((o) => ring(config, o.to, `${config.publicUrl}${DOSE_PATH}/${token}/family`, opts.fetchImpl, undefined, 4000)))).some(Boolean);
       if (ok) lastFamilyRing = now;
       else s.familyRung = false;
       console.log(`Medicine call: emergency words heard, family ring ${ok ? 'placed' : 'not placed'}`);
