@@ -11,13 +11,17 @@ const say = (app: App, text: string) => app.saathi.hear({ text, confidence: 1, a
 export default function DemoPanel({ app, open, onOpenChange }: { app: App; open: boolean; onOpenChange(open: boolean): void }) {
   const { saathi, db } = app;
   const setOpen = onOpenChange;
-  const [target, setTarget] = useState('slot:09:00');
-  const [anchor, setAnchor] = useState<Anchor>('breakfast');
-  const [routineTime, setRoutineTime] = useState('10:00');
-  const [result, setResult] = useState('');
   const now = saathi.now();
   const meds = saathi.p.medicines;
   const slots = [...new Set(meds.flatMap((m) => m.schedule.map((s) => s.time)))].sort();
+  // Start on the next slot at or after the demo clock, otherwise on the first one.
+  const [target, setTarget] = useState(() => {
+    const next = slots.find((t) => t >= hhmm(now)) ?? slots[0];
+    return next ? `slot:${next}` : 'slot:09:00';
+  });
+  const [anchor, setAnchor] = useState<Anchor>('lunch');
+  const [routineTime, setRoutineTime] = useState('13:00');
+  const [result, setResult] = useState('');
   const hasTarget = slots.some((t) => `slot:${t}` === target) || meds.some((m) => `med:${m.id}` === target);
   const activeTarget = hasTarget ? target : slots[0] ? `slot:${slots[0]}` : meds[0] ? `med:${meds[0].id}` : '';
 
@@ -31,7 +35,7 @@ export default function DemoPanel({ app, open, onOpenChange }: { app: App; open:
     { title: 'Dose call', hint: 'Saathi rings for the next medicine. Tap Answer, then say or type “haan, le li”.', run: trigger, disabled: !!saathi.call || !activeTarget },
     { title: 'Dizziness', hint: '“Chakkar aa raha hai” starts the comfort steps the family approved.', run: () => say(app, 'Chakkar aa raha hai') },
     { title: 'Emergency', hint: '“Seene mein dard” raises the alarm with fixed lines, no AI, and rings the family when calling is set up.', run: () => say(app, 'Seene mein dard ho raha hai') },
-    { title: 'Routine shift', hint: 'Breakfast an hour late today: reminders follow the routine, or ask the family.', run: () => { const t = hhmm(now + 60 * 60_000); saathi.logRoutine('breakfast', t, `Demo: aaj nashta ${t} baje`); setResult(`Breakfast logged at ${t}.`); } },
+    { title: 'Routine shift', hint: 'Lunch an hour late today: reminders follow the routine, or ask the family.', run: () => { const t = hhmm(now + 60 * 60_000); saathi.logRoutine('lunch', t, `Demo: aaj khana ${t} baje`); setResult(`Lunch logged at ${t}.`); } },
     { title: 'Family decision', hint: 'A food question Saathi won’t answer itself: it goes to the family dashboard.', run: () => say(app, male ? 'Kya main aam kha sakta hoon?' : 'Kya main aam kha sakti hoon?') },
   ];
   const reset = () => {
@@ -107,7 +111,7 @@ export default function DemoPanel({ app, open, onOpenChange }: { app: App; open:
           </div>
           <h3>Data</h3>
           <div className="row">
-            <button onClick={() => { if (window.confirm('Reload the sample data (Amma, 72, with two months of history)?')) app.loadDemo(); }}>Reload sample data</button>
+            <button onClick={() => { if (window.confirm('Reload the sample data (Amma, 72: three medicines a day and a multivitamin every other day)?')) app.loadDemo(); }}>Reload sample data</button>
             <button onClick={reset}>Reset data</button>
           </div>
         </div>

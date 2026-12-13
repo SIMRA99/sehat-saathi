@@ -65,7 +65,7 @@ describe.each(Object.entries(MODES))('off-script, with %s', (_mode, llm) => {
 describe('without the AI, the rules still give real answers', () => {
   const noAi = (line: string) => talk(undefined, line);
   it('reads medicine times from the schedule the family entered', async () => {
-    expect((await noAi('Meri BP ki goli kitne baje hai?')).said).toContain('सुबह 9 बजे');
+    expect((await noAi('Meri BP ki goli kitne baje hai?')).said).toContain('रात 9 बजे');
   });
   it('says what it is', async () => {
     expect((await noAi('Tum kaun ho?')).said).toContain('AI');

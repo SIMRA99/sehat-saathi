@@ -11,7 +11,7 @@ import type { Question } from './learning';
 import { summarizeHistoryPatterns } from './memory';
 import { normalize, toDevanagari } from './normalize';
 import { ANCHORS, planRoutineShift } from './routine';
-import { stockLeft } from './scheduler';
+import { dueOn, stockLeft } from './scheduler';
 import { clockText, dateKey, hhmm, minutesOf } from './time';
 import type { Anchor, Belief, Dose, Episode, GuardrailCheck, ProtectedItem, Reminder, StockRecord, Summary } from '../store/types';
 
@@ -506,6 +506,7 @@ function execTool(tc: AgentToolCall, session: Session, ctx: AgentContext): ToolO
             purpose: m.purpose,
             description: m.description,
             times: m.schedule,
+            ...((m.everyDays ?? 1) >= 2 ? { everyDays: m.everyDays, dueToday: dueOn(m, dateKey(ctx.now)) } : {}),
             unit: m.unit,
             storage: m.storage ?? '',
             flexMin: m.flexMin,

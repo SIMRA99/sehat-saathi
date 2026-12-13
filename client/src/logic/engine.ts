@@ -887,7 +887,7 @@ export class Saathi {
       ? { kind: promise.kind, minutes: promise.promisedMin, at: promise.promisedAt, said: promise.said }
       : undefined;
     return {
-      doseId: d.id, medicineId: med.id, name: learned ?? med.description, anchorPhrase: anchorPhrase(slot?.anchor ?? '', this.lang),
+      doseId: d.id, medicineId: med.id, name: learned ?? med.description, anchorPhrase: anchorPhrase(slot?.anchor ?? '', this.lang, slot?.food),
       unit: med.unit, partOfDay: partOfDay(d.slot), callbacks: d.callbacks,
       // No stock count recorded yet: don't nag about low stock after every dose.
       stock: ((rec) => (rec ? stockLeft(med, rec, this.db.get('dose')) : 9999))(this.db.get('stock').find((s) => s.medicineId === med.id)),

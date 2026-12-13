@@ -39,8 +39,10 @@ export function talkPayload(p: ProtectedItem, lang: CallLang): TalkPayload {
     lang,
     elder: p.elder.addressAs || p.elder.name,
     family: p.contacts.family.name,
+    // The server keeps these as daily times, so a medicine taken every other day is left out of the phone
+    // calls and is reminded in the app only.
     medicines: p.medicines
-      .filter((m) => m.schedule.length > 0)
+      .filter((m) => m.schedule.length > 0 && (m.everyDays ?? 1) < 2)
       .map((m) => ({ name: m.name, purpose: m.purpose, times: m.schedule.map((s) => s.time) })),
   };
 }

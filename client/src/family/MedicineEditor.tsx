@@ -1,7 +1,8 @@
 import { useRef, type ReactNode } from 'react';
 import { CameraIcon } from '../icons';
 import { ANCHOR_LABEL } from '../logic/routine';
-import type { Anchor, ExtraDoseRisk, Medicine } from '../store/types';
+import { dateKey } from '../logic/time';
+import type { Anchor, ExtraDoseRisk, Medicine, Slot } from '../store/types';
 import { Field, Text } from './fields';
 
 interface Props {
@@ -22,6 +23,20 @@ export default function MedicineEditor({ medicine: m, stockLeft, count, photo, p
   const set = (patch: Partial<Medicine>) => onChange({ ...m, ...patch });
   const slot = (i: number, patch: Partial<Medicine['schedule'][number]>) => set({ schedule: m.schedule.map((s, k) => (k === i ? { ...s, ...patch } : s)) });
   const slotKeys = useRef<string[]>([]);
+  // "After food" is the default, so it stores nothing.
+  const food = (i: number, v: NonNullable<Slot['food']>) => set({ schedule: m.schedule.map((s, k) => {
+    if (k !== i) return s;
+    const next: Slot = { time: s.time, anchor: s.anchor };
+    return v === 'after' ? next : { ...next, food: v };
+  }) });
+  const often = (v: string) => {
+    if (Number(v) === (m.everyDays ?? 1)) return;
+    if (v === '2') return set({ everyDays: 2, startDate: dateKey(Date.now()) });
+    const next: Medicine = { ...m };
+    delete next.everyDays;
+    delete next.startDate;
+    onChange(next);
+  };
   while (slotKeys.current.length < m.schedule.length) slotKeys.current.push(`slot-${Math.random().toString(36).slice(2, 8)}`);
   if (slotKeys.current.length > m.schedule.length) slotKeys.current.length = m.schedule.length;
   return (
@@ -35,7 +50,7 @@ export default function MedicineEditor({ medicine: m, stockLeft, count, photo, p
           <Text label="Medicine name (as on the strip)" value={m.name} invalid={showErrors && !m.name.trim()} onChange={(name) => set({ name })} />
           <Field label="What is it for?">
             <select value={m.purpose} onChange={(e) => set({ purpose: e.target.value })}>
-              <option value="bp">Blood pressure</option><option value="sugar">Sugar / diabetes</option><option value="heart">Heart</option><option value="other">Other</option>
+              <option value="bp">Blood pressure</option><option value="sugar">Sugar / diabetes</option><option value="heart">Heart</option><option value="thyroid">Thyroid</option><option value="vitamin">Vitamin</option><option value="other">Other</option>
             </select>
           </Field>
           <Text label="How it looks, in their words" value={m.description} invalid={showErrors && !m.description.trim()} onChange={(description) => set({ description })} />
@@ -49,6 +64,14 @@ export default function MedicineEditor({ medicine: m, stockLeft, count, photo, p
         <Field label={`Count in stock now${stockLeft ? ` (Saathi thinks ${stockLeft})` : ''}`}><input type="number" min="0" value={count} placeholder="e.g. 30" onChange={(e) => onCount(e.target.value)} /></Field>
       </div>
       <h4>When is it taken?</h4>
+      <div className="grid">
+        <Field label="How often">
+          <select value={(m.everyDays ?? 1) >= 2 ? String(m.everyDays) : '1'} onChange={(e) => often(e.target.value)}>
+            <option value="1">Every day</option><option value="2">Every other day</option>
+            {(m.everyDays ?? 1) > 2 && <option value={String(m.everyDays)}>Every {m.everyDays} days</option>}
+          </select>
+        </Field>
+      </div>
       {m.schedule.map((s, i) => (
         <div className="row med-slot" key={slotKeys.current[i]}>
           <input type="time" aria-label={`${m.name.trim() || 'Medicine'} time ${i + 1}`} value={s.time} onChange={(e) => e.target.value && slot(i, { time: e.target.value })} />
@@ -57,6 +80,9 @@ export default function MedicineEditor({ medicine: m, stockLeft, count, photo, p
             {Object.entries(ANCHOR_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
           {m.schedule.length > 1 && <button type="button" onClick={() => { slotKeys.current.splice(i, 1); set({ schedule: m.schedule.filter((_, k) => k !== i) }); }}>Remove time</button>}
+          <select aria-label={`${m.name.trim() || 'Medicine'} with food ${i + 1}`} value={s.food ?? 'after'} onChange={(e) => food(i, e.target.value as NonNullable<Slot['food']>)}>
+            <option value="after">After food</option><option value="before">Before food</option><option value="empty">Empty stomach</option>
+          </select>
         </div>
       ))}
       <h4>Safety, as told by the doctor</h4>

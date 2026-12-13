@@ -130,12 +130,14 @@ describe('"what is my medicine called?" is answered from the names the family en
   };
   it.each(['बेटा, मेरा दवाई का नाम क्या है?', 'beta meri dawai ka naam kya hai', 'what is the name of my medicine', 'मेरी दवाइयों के नाम बताओ', 'kaun kaun si dawai leti hoon main'])('%s', async (line) => {
     const r = await ask(line);
+    expect(r.said).toContain('Thyroxine');
+    expect(r.said).toContain('Glimepiride');
     expect(r.said).toContain('Amlodipine');
-    expect(r.said).toContain('Clopidogrel');
+    expect(r.said).toContain('Multivitamin');
   });
   it('names only the BP medicine when she asks about that one', async () => {
     const r = await ask('meri BP ki goli ka naam kya hai');
     expect(r.said).toContain('Amlodipine');
-    expect(r.said).not.toContain('Clopidogrel');
+    expect(r.said).not.toContain('Thyroxine');
   });
 });

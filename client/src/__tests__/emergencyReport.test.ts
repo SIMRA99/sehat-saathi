@@ -21,21 +21,22 @@ describe('emergency report', () => {
     const today = dateKey(now);
     const y = addDays(today, -1);
     const doses = [
-      dose('a', 'heart', addDays(today, -2), '21:00', 'taken', '21:10'),
-      dose('b', 'bp', y, '09:00', 'taken', '09:15'),
-      dose('c', 'heart', y, '21:00', 'missed'),
-      dose('d', 'bp', today, '09:00', 'taken', '09:20'),
-      dose('e', 'heart', today, '21:00', 'pending'),
+      dose('a', 'bp', addDays(today, -2), '21:00', 'taken', '21:10'),
+      dose('b', 'sugar', y, '12:30', 'taken', '12:45'),
+      dose('c', 'bp', y, '21:00', 'missed'),
+      dose('d', 'thyroid', today, '07:00', 'taken', '07:20'),
+      dose('e', 'bp', today, '21:00', 'pending'),
     ];
     const r = buildEmergencyReport(p, ['chest pain'], 'seene mein dard ho raha hai', doses, now, symptomLabel, true);
     expect(r.sentTo).toEqual(['Rahul (son)', 'Mrs. Sharma (neighbour)', 'Emergency services']);
-    expect(r.medicines.map((m) => m.name)).toEqual(['Amlodipine 5 mg', 'Clopidogrel 75 mg']);
+    expect(r.medicines.map((m) => m.name)).toEqual(['Thyroxine 50 mcg', 'Glimepiride 1 mg', 'Amlodipine 5 mg', 'Multivitamin']);
+    expect(r.medicines[3].times).toEqual(['15:00 (every other day)']);
     expect(r.today.map((d) => d.status)).toEqual(['taken', 'due later']);
     expect(r.recent).toMatchObject({ taken: 2, total: 3 });
-    expect(r.recent.missed[0]).toMatchObject({ medicine: 'Clopidogrel 75 mg', day: 'yesterday', status: 'missed' });
-    expect(r.lastTaken).toBe('Amlodipine 5 mg, today at 9:20 am');
-    for (const fact of ['chest pain', 'seene mein dard', 'Amlodipine 5 mg (for bp) at 09:00', 'Amlodipine 5 mg 9:00 am: taken at 9:20 am',
-      'Clopidogrel 75 mg yesterday 9:00 pm', '2 of 3 doses taken', 'penicillin', 'Rahul (son), +91 90000 00001']) {
+    expect(r.recent.missed[0]).toMatchObject({ medicine: 'Amlodipine 5 mg', day: 'yesterday', status: 'missed' });
+    expect(r.lastTaken).toBe('Thyroxine 50 mcg, today at 7:20 am');
+    for (const fact of ['chest pain', 'seene mein dard', 'Thyroxine 50 mcg (for thyroid) at 07:00', 'Multivitamin (for vitamin) at 15:00 (every other day)',
+      'Thyroxine 50 mcg 7:00 am: taken at 7:20 am', 'Amlodipine 5 mg yesterday 9:00 pm', '2 of 3 doses taken', 'penicillin', 'Rahul (son), +91 90000 00001']) {
       expect(r.description).toContain(fact);
     }
   });

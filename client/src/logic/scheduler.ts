@@ -1,4 +1,4 @@
-import { atTime, dateKey, MINUTE } from './time';
+import { atTime, dateKey, daysBetween, MINUTE } from './time';
 import type { Dose, Medicine, Reminder, Task } from '../store/types';
 
 /** A dose that was never rung this long after its time is logged as missed, not stacked up. */
@@ -11,10 +11,21 @@ export function reminderTime(medicineId: string, slot: string, date: string, rem
   return (mine.find((r) => r.date === date) ?? mine.find((r) => !r.date))?.time ?? slot;
 }
 
+export const DEFAULT_START_DATE = '2026-01-01';
+
+/** Whether a medicine is due on this day: every day, or every `everyDays` days counted from `startDate`. */
+export function dueOn(m: Pick<Medicine, 'everyDays' | 'startDate'>, date: string): boolean {
+  const n = m.everyDays ?? 1;
+  if (n < 2) return true;
+  const gap = daysBetween(m.startDate ?? DEFAULT_START_DATE, date);
+  return ((gap % n) + n) % n === 0;
+}
+
 /** Create today's dose records and keep untouched pending ones in step with the latest times. */
 export function syncDoses(doses: Dose[], medicines: Medicine[], reminders: Reminder[], date: string): Dose[] {
   const wanted = new Map<string, Dose>();
   for (const m of medicines) {
+    if (!dueOn(m, date)) continue;
     for (const s of m.schedule) {
       const id = `${date}:${m.id}:${s.time}`;
       const scheduled = atTime(date, reminderTime(m.id, s.time, date, reminders));

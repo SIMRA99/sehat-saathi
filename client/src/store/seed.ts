@@ -1,5 +1,6 @@
 import { syncHealthBeliefs } from '../logic/healthMemory';
 import { addDays, atTime, dateKey, MINUTE } from '../logic/time';
+import { dueOn } from '../logic/scheduler';
 import type { Alert, Belief, Consult, Dose, Elder, Episode, ImageRecord, ProtectedItem, Tables } from './types';
 
 export const seedProtected = (lang: Elder['language'] = 'hi-IN'): ProtectedItem => {
@@ -69,6 +70,7 @@ function history(p: ProtectedItem, today: string, lang: Elder['language'] = 'hi-
     const date = addDays(today, -ago);
     const recent = ago <= 30;
     for (const m of p.medicines) {
+      if (!dueOn(m, date)) continue;
       for (const s of m.schedule) {
         const night = s.time >= '19:00';
         const scheduled = atTime(date, s.time);
@@ -106,7 +108,8 @@ function history(p: ProtectedItem, today: string, lang: Elder['language'] = 'hi-
     add({ ts: at(ago, time) + 20 * MINUTE, type: 'better', text: 'Felt better after dizziness', salience: 0.5 });
   }
   for (const ago of [22, 8]) add({ ts: at(ago, '22:10'), type: 'distress', text: en ? 'Reported acidity: "burning in my chest"' : 'Reported acidity: "seene mein jalan"', salience: 1, confidence: 0.9 });
-  for (const ago of [16, 5]) add({ ts: at(ago, '21:15'), type: 'forgot', text: 'Forgot to take Heart (21:00)', salience: 0.8 });
+  const night = p.medicines.find((m) => m.id === 'heart') ?? p.medicines.find((m) => m.schedule.some((s) => s.time >= '19:00'));
+  if (night) for (const ago of [16, 5]) add({ ts: at(ago, '21:15'), type: 'forgot', text: `Forgot to take ${night.name} (21:00)`, salience: 0.8 });
   return { dose, episode, alert, consult };
 }
 
@@ -115,41 +118,50 @@ export const DEMO_PHOTO_PREFIX = 'demo:';
 export const demoPhotoUrl = (blobId: string): string | null =>
   blobId.startsWith(DEMO_PHOTO_PREFIX) && /^[a-z0-9-]+$/.test(blobId.slice(DEMO_PHOTO_PREFIX.length)) ? `/demo-photos/${blobId.slice(DEMO_PHOTO_PREFIX.length)}.jpg` : null;
 
-/** Three photos the family "uploaded" during registration, already read and confirmed by them. */
+/** One photo the family "uploaded" during registration, already read and confirmed by them. */
 function demoImages(now: number): ImageRecord[] {
   const day = 24 * 60 * MINUTE;
-  const note = (id: string, file: string, ago: number, subjectKey: string, description: string, fields: Record<string, string>, previous: string[] = [], version = 1): ImageRecord => ({
-    id, blobId: `${DEMO_PHOTO_PREFIX}${file}`, kind: 'medicine_strip', subjectKey, description, fields,
-    medicineId: subjectKey.startsWith('amlodipine') ? 'bp' : 'heart',
-    capturedAt: now - ago * day, version, previousVersionIds: previous, status: 'approved', confidence: 0.92, readable: true,
-  });
-  return [
-    note('demo-img-amlo', 'amlodipine', 58, 'amlodipine-5mg',
-      'A bottle of Amlodipine 5 mg (Apo-Amlo 5) tablets, with small round white tablets in a pill box.',
-      { name: 'Amlodipine', strength: '5 mg', appearance: 'small round white tablet' }),
-    note('demo-img-clop-1', 'clopidogrel-1', 58, 'clopidogrel-75mg',
-      'Clopidogrel 75 mg tablets: round pink tablets marked "34" on one side, one broken in half.',
-      { name: 'Clopidogrel', strength: '75 mg', appearance: 'round pink tablet, marked 34' }),
-    note('demo-img-clop-2', 'clopidogrel-2', 12, 'clopidogrel-75mg',
-      'A new pack of Clopidogrel 75 mg: the same round pink tablets, marked "34" on one side and "E" on the other.',
-      { name: 'Clopidogrel', strength: '75 mg', appearance: 'round pink tablet, marked 34 and E' }, ['demo-img-clop-1'], 2),
-  ];
+  return [{
+    id: 'demo-img-amlo', blobId: `${DEMO_PHOTO_PREFIX}amlodipine`, kind: 'medicine_strip', subjectKey: 'amlodipine-5mg',
+    description: 'A bottle of Amlodipine 5 mg (Apo-Amlo 5) tablets, with small round white tablets in a pill box.',
+    fields: { name: 'Amlodipine', strength: '5 mg', appearance: 'small round white tablet' },
+    medicineId: 'bp', capturedAt: now - 58 * day, version: 1, previousVersionIds: [], status: 'approved', confidence: 0.92, readable: true,
+  }];
 }
 
-/** The demo shown in the app: one medicine in the morning, one at night, with real names and photos. */
+/** The demo shown in the app: Amma, 72, three medicines a day and a multivitamin every other day. Sample data, not advice. */
 export function demoTables(now = Date.now(), lang: Elder['language'] = 'hi-IN'): Tables {
   const en = lang === 'en-IN';
+  const today = dateKey(now);
   const p = seedProtected(lang);
-  p.medicines = p.medicines.filter((m) => m.id === 'bp' || m.id === 'heart').map((m) => (m.id === 'bp'
-    ? { ...m, name: 'Amlodipine 5 mg' }
-    : { ...m, name: 'Clopidogrel 75 mg', description: en ? 'pink round tablet' : 'gulabi gol goli', unit: 'goli' as const }));
+  const storage = en ? 'kitchen cupboard' : 'rasoi ki almari';
+  p.elder = { ...p.elder, conditions: ['thyroid', 'diabetes', 'high blood pressure'] };
+  p.medicines = [
+    { id: 'thyroid', name: 'Thyroxine 50 mcg', purpose: 'thyroid', description: en ? 'tiny white tablet' : 'bahut chhoti safed goli', unit: 'goli', quantity: 1, flexMin: 60,
+      schedule: [{ time: '07:00', anchor: 'wake', food: 'empty' }], storage, extraDoseRisk: 'unknown' },
+    { id: 'sugar', name: 'Glimepiride 1 mg', purpose: 'sugar', description: en ? 'long white tablet' : 'lambi safed goli', unit: 'goli', quantity: 1, flexMin: 60,
+      schedule: [{ time: '12:30', anchor: 'lunch', food: 'before' }], storage, extraDoseRisk: 'high' },
+    { id: 'bp', name: 'Amlodipine 5 mg', purpose: 'bp', description: en ? 'small white round tablet' : 'chhoti safed gol goli', unit: 'goli', quantity: 1, flexMin: 60,
+      schedule: [{ time: '21:00', anchor: 'dinner', food: 'after' }], storage, extraDoseRisk: 'low' },
+    { id: 'vitamin', name: 'Multivitamin', purpose: 'vitamin', description: en ? 'orange oval tablet' : 'narangi lambi goli', unit: 'goli', quantity: 1, flexMin: 60,
+      schedule: [{ time: '15:00', anchor: 'lunch', food: 'after' }], storage, extraDoseRisk: 'unknown', everyDays: 2, startDate: today },
+  ];
   // The demo shows the full emergency flow, so the emergency services are contacted too.
   p.settings = { ...p.settings, callEmergencyServices: true };
-  p.combinations = [{ a: 'Clopidogrel 75 mg', b: 'ibuprofen', note: 'Painkillers like ibuprofen should not be taken with Clopidogrel (bleeding risk).' }];
+  p.combinations = [];
   const tables = seedTables(now, p, lang);
   // Enough stock that the demo calls don't also ask for a count.
   tables.stock = p.medicines.map((m) => ({ medicineId: m.id, count: 20, seq: 0 }));
   tables.image = demoImages(now);
+  // The morning tablet is already taken, so the family page and a family call have something true to report.
+  const id = `${today}:thyroid:07:00`;
+  const said = en ? 'yes, I took it' : 'haan le li';
+  tables.dose.push({ id, medicineId: 'thyroid', date: today, slot: '07:00', scheduled: atTime(today, '07:00'), status: 'taken', confirmedAt: atTime(today, '07:10'), attempts: 1, callbacks: 0, rung: true, transcript: said });
+  tables.episode.push({ id: 'seed-demo-taken', ts: atTime(today, '07:10'), type: 'dose_taken', text: 'Thyroxine 50 mcg (07:00) taken', confidence: 1, salience: 0.5, data: { medicineId: 'thyroid', doseId: id, said } });
+  tables.belief = tables.belief.map((b) => (b.key === 'routine.wake' ? { ...b, value: '06:45' } : b));
+  tables.belief.push({ key: 'routine.lunch', value: '13:00', confidence: 0.7, evidence_episode_ids: [], next_check: atTime(addDays(today, 3), '12:00'), checks: 1, source: 'elder', date: addDays(today, -1) });
+  // A little before the before-lunch tablet.
+  tables.state.clock = { sim: atTime(today, '12:15'), real: now };
   return tables;
 }
 

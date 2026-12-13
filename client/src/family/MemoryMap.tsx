@@ -158,7 +158,7 @@ function MedicineCard({ app, med, colour }: { app: App; med: Medicine; colour: s
 
         <dt>When</dt>
         <dd>
-          {med.schedule.map((s) => `${time12(s.time)} (with ${ANCHOR_LABEL[s.anchor]})`).join(', ')} <Source of="registration" />
+          {med.schedule.map((s) => `${time12(s.time)} (with ${ANCHOR_LABEL[s.anchor]})`).join(', ')}{(med.everyDays ?? 1) >= 2 ? `, ${med.everyDays === 2 ? 'every other day' : `every ${med.everyDays} days`}` : ''} <Source of="registration" />
           <div className="muted">Doctor allows ±{med.flexMin} min. Kept in: {med.storage || 'not said'}.</div>
         </dd>
 

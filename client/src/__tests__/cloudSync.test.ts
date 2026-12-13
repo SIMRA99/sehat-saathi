@@ -87,7 +87,7 @@ describe('saving online and opening on another phone', () => {
     const b = phone(fetchImpl, () => blankTables(NOW));
     expect(b.db.get('protected_item').elder.name).toBe('');
     expect(await b.cloud.join(code.toLowerCase())).toBe('ok');
-    expect(b.db.get('protected_item').medicines.map((m) => m.name)).toEqual(['Amlodipine 5 mg', 'Clopidogrel 75 mg']);
+    expect(b.db.get('protected_item').medicines.map((m) => m.name)).toEqual(['Thyroxine 50 mcg', 'Glimepiride 1 mg', 'Amlodipine 5 mg', 'Multivitamin']);
     expect(b.db.get('dose').length).toBe(a.db.get('dose').length);
 
     // What the server holds is sealed: no names, medicines or numbers in it.

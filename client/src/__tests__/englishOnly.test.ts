@@ -33,7 +33,7 @@ describe('English only', () => {
     }
     expect(en.protected_item.elder.language).toBe('en-IN');
     expect(demoTables(now)).toEqual(demoTables(now, 'hi-IN'));
-    expect(demoTables(now).protected_item.medicines[0].description).toBe('chhoti safed gol goli');
+    expect(demoTables(now).protected_item.medicines[0].description).toBe('bahut chhoti safed goli');
   });
 
   it('greets in English', () => {

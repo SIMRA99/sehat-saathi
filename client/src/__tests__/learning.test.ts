@@ -89,9 +89,9 @@ describe('photos as proof for medicines', () => {
     expect(matchMedicine(p, { ...analysis('Paracetamol'), readable: true })).toBeUndefined();
   });
 
-  it('the demo photos are already proof for their medicines', () => {
+  it('the demo photo is already proof for its medicine', () => {
     const t = demoTables(real);
-    expect(proofFor(t.image, 'heart')?.id).toBe('demo-img-clop-2');
+    expect(proofFor(t.image, 'heart')).toBeUndefined();
     expect(proofFor(t.image, 'bp')?.id).toBe('demo-img-amlo');
   });
 

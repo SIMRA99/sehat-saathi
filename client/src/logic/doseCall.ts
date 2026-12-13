@@ -72,12 +72,32 @@ const ANCHORS_KN: Record<string, string> = {
   breakfast: 'ತಿಂಡಿ ಆದ ಮೇಲಿನ', lunch: 'ಮಧ್ಯಾಹ್ನದ ಊಟ ಆದ ಮೇಲಿನ', dinner: 'ರಾತ್ರಿ ಊಟ ಆದ ಮೇಲಿನ', bath: 'ಸ್ನಾನ ಆದ ಮೇಲಿನ',
   wake: 'ಬೆಳಿಗ್ಗೆ ಎದ್ದ ಮೇಲಿನ', prayer: 'ಪೂಜೆ ಆದ ಮೇಲಿನ', sleep: 'ಮಲಗುವ ಮುಂಚಿನ',
 };
-export const anchorPhrase = (anchor: string, lang: Elder['language'] = 'hi-IN') =>
-  (lang === 'kn-IN' ? ANCHORS_KN : lang === 'en-IN' ? ANCHORS_EN : ANCHORS_HI)[anchor] ?? '';
-export const PURPOSE_LABEL: Record<string, string> = { sugar: 'Sugar', bp: 'BP', heart: 'Dil' };
-export const PURPOSE_LABEL_HI: Record<string, string> = { sugar: 'शुगर', bp: 'बीपी', heart: 'दिल' };
-export const PURPOSE_LABEL_EN: Record<string, string> = { sugar: 'Sugar', bp: 'BP', heart: 'Heart' };
-export const PURPOSE_LABEL_KN: Record<string, string> = { sugar: 'ಶುಗರ್', bp: 'ಬಿಪಿ', heart: 'ಹೃದಯದ' };
+// Kannada phrases here have not been reviewed by a native speaker.
+const BEFORE_HI: Record<string, string> = {
+  breakfast: 'नाश्ते से पहले वाली', lunch: 'दोपहर के खाने से पहले वाली', dinner: 'रात के खाने से पहले वाली',
+};
+const BEFORE_EN: Record<string, string> = { breakfast: 'before breakfast', lunch: 'before lunch', dinner: 'before dinner' };
+const BEFORE_KN: Record<string, string> = {
+  breakfast: 'ತಿಂಡಿಗೆ ಮುಂಚಿನ', lunch: 'ಮಧ್ಯಾಹ್ನದ ಊಟಕ್ಕೆ ಮುಂಚಿನ', dinner: 'ರಾತ್ರಿ ಊಟಕ್ಕೆ ಮುಂಚಿನ',
+};
+/** `food` is what the family entered for the slot; without it the phrase says "after ..." as before. */
+export const anchorPhrase = (anchor: string, lang: Elder['language'] = 'hi-IN', food?: 'before' | 'after' | 'empty') => {
+  if (food === 'empty') {
+    const wake = anchor === 'wake';
+    if (lang === 'kn-IN') return wake ? 'ಬೆಳಿಗ್ಗೆ ಖಾಲಿ ಹೊಟ್ಟೆಯ' : 'ಖಾಲಿ ಹೊಟ್ಟೆಯ';
+    if (lang === 'en-IN') return wake ? 'on an empty stomach after waking up' : 'on an empty stomach';
+    return wake ? 'सुबह खाली पेट वाली' : 'खाली पेट वाली';
+  }
+  if (food === 'before') {
+    const phrase = (lang === 'kn-IN' ? BEFORE_KN : lang === 'en-IN' ? BEFORE_EN : BEFORE_HI)[anchor];
+    if (phrase) return phrase;
+  }
+  return (lang === 'kn-IN' ? ANCHORS_KN : lang === 'en-IN' ? ANCHORS_EN : ANCHORS_HI)[anchor] ?? '';
+};
+export const PURPOSE_LABEL: Record<string, string> = { sugar: 'Sugar', bp: 'BP', heart: 'Dil', thyroid: 'Thyroid', vitamin: 'Vitamin' };
+export const PURPOSE_LABEL_HI: Record<string, string> = { sugar: 'शुगर', bp: 'बीपी', heart: 'दिल', thyroid: 'थायरॉइड', vitamin: 'विटामिन' };
+export const PURPOSE_LABEL_EN: Record<string, string> = { sugar: 'Sugar', bp: 'BP', heart: 'Heart', thyroid: 'Thyroid', vitamin: 'Vitamin' };
+export const PURPOSE_LABEL_KN: Record<string, string> = { sugar: 'ಶುಗರ್', bp: 'ಬಿಪಿ', heart: 'ಹೃದಯದ', thyroid: 'ಥೈರಾಯ್ಡ್', vitamin: 'ವಿಟಮಿನ್' };
 
 export const startCall = (doses: CallDose[]): Call =>
   ({ state: 'RINGING', doses, index: 0, unclear: 0, silences: 0, notTaken: false, boxChecked: false, lastLine: '' });
@@ -95,7 +115,7 @@ const taken = (d: CallDose) => (d.unit === 'capsule' ? 'ले लिया' : '
 const shortAsk = (d: CallDose, lang: Elder['language'] = 'hi-IN') =>
   lang === 'kn-IN' ? 'ತೆಗೆದುಕೊಂಡಿರಾ?' : lang === 'en-IN' ? 'Have you taken it?' : d.unit === 'capsule' ? 'ले लिया आपने?' : 'ले ली आपने?';
 const dawaiName = (d: CallDose, lang: Elder['language'] = 'hi-IN') => {
-  if (lang === 'kn-IN') return /ಮೇಲಿನ|ಮುಂಚಿನ/.test(d.name) || !d.anchorPhrase ? d.name : `${d.anchorPhrase} ${d.name}`;
+  if (lang === 'kn-IN') return /ಮೇಲಿನ|ಮುಂಚಿನ|ಹೊಟ್ಟೆಯ/.test(d.name) || !d.anchorPhrase ? d.name : `${d.anchorPhrase} ${d.name}`;
   if (lang === 'en-IN') return d.anchorPhrase ? `${d.name} ${d.anchorPhrase}` : d.name;
   const name = toDevanagari(d.name);
   return /वाली|वाले/.test(name) || /\bwal[ie]\b/i.test(d.name) || !d.anchorPhrase ? name : `${d.anchorPhrase} ${name}`;

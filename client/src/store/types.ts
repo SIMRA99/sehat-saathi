@@ -20,7 +20,11 @@ export interface Elder {
   /** ids of `proof` photos: prescriptions, reports, discharge papers */
   proofPhotoIds?: string[];
 }
-export interface Slot { time: string; anchor: Anchor }
+export interface Slot {
+  time: string; anchor: Anchor;
+  /** food timing as the family entered it; absent means what the anchor phrase says ("after ...") */
+  food?: 'before' | 'after' | 'empty';
+}
 /**
  * How risky an extra or doubled dose is, as told by the doctor.
  * Anything but "low" is treated as high: Saathi never decides on its own whether to take it.
@@ -36,6 +40,10 @@ export interface Medicine {
   /** where it is usually kept, in their words: "rasoi ki almari" */
   storage?: string;
   extraDoseRisk?: ExtraDoseRisk;
+  /** absent or 1 = every day; 2 = every other day */
+  everyDays?: number;
+  /** `YYYY-MM-DD`, a day on which it IS due; absent means 2026-01-01 */
+  startDate?: string;
 }
 export interface Declaration { accurate: boolean; doctorReviewed: boolean; terms: boolean }
 export interface ComfortEntry { id?: string; symptom: string; steps: string[]; lowSugarStep?: string; lowSugarBelow?: number }

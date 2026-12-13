@@ -58,7 +58,8 @@ export function buildEmergencyReport(
   const recentMissed = recentDoses.filter((d) => d.status !== 'taken').map(line);
   const last = mine.filter((d) => d.status === 'taken' && d.scheduled <= now).at(-1);
   const lastTaken = last ? `${nameOf(last.medicineId)}, ${dayLabel(last.date, today)} at ${clockText(last.confirmedAt ?? last.scheduled)}` : undefined;
-  const medicines = p.medicines.map((m) => ({ name: m.name, purpose: m.purpose, looks: m.description, times: m.schedule.map((s) => s.time) }));
+  const often = (m: { everyDays?: number }) => ((m.everyDays ?? 1) >= 3 ? ` (every ${m.everyDays} days)` : m.everyDays === 2 ? ' (every other day)' : '');
+  const medicines = p.medicines.map((m) => ({ name: m.name, purpose: m.purpose, looks: m.description, times: m.schedule.map((s) => `${s.time}${often(m)}`) }));
   const { family, guardian } = p.contacts;
   const sentTo = [`${family.name} (${family.relation})`, ...(guardian.name ? [`${guardian.name} (${guardian.relation})`] : []), ...(helpline ? ['Emergency services'] : [])];
 
