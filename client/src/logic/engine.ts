@@ -1935,6 +1935,12 @@ export class Saathi {
     return true;
   }
 
+  /** Typed into Saathi's own box: it is always meant for Saathi, so no wake word is needed. */
+  hearTyped(text: string): void {
+    this.openConversation();
+    this.hear({ text, confidence: 1, alternatives: [text], source: 'typed' });
+  }
+
   /** Decide whether something heard is for Saathi at all; ignored speech is never stored. */
   hear(u: Utterance): void {
     this.said = u.text;
@@ -2621,6 +2627,15 @@ export class Saathi {
 
   private runScriptedFallback(mode: 'dose' | 'question' | 'chat', u: Utterance, text: string, why: string): void {
     if (isExtraDose(text)) return this.extraDose(text);
+    // She cannot remember whether she took it, and the AI failed: the same minimum as when it works.
+    // The dose rules record it and ask the family; either way she hears not to take another one.
+    if (mode !== 'dose' && matchIntent(text).intent === 'UNSURE') {
+      if (this.dueDoses(text).length && this.doseStatement(text)) return;
+      this.question = null;
+      this.consultQuestion(text);
+      this.say(holdDoseLine(this.lang));
+      return;
+    }
     if (isMedicalQuestion(text)) {
       this.question = null;
       return this.consultQuestion(text);

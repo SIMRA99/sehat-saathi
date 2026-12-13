@@ -107,7 +107,7 @@ export default function VoiceAgent({ app, onNavigate, showBrain = false }: { app
   const send = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
-    saathi.hear({ text: text.trim(), confidence: 1, alternatives: [text.trim()], source: 'typed' });
+    saathi.hearTyped(text.trim());
     setText('');
     loop.hold(false);
   };
