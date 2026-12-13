@@ -135,7 +135,7 @@ export default function FastTrack({ app, onDone, onExit, onFullForm }: { app: Ap
         {stage === 'phone' && (
           <div className="card">
             <h2>Fast-track registration</h2>
-            <p className="muted">Saathi rings you and asks about 7 short questions: who you are, who it will look after, their age, language and address, their medicines and when they take them, and any illness or allergy. It takes about 3 minutes. You then check the answers here and sign the terms.</p>
+            <p className="muted">Saathi rings you and asks about 8 short questions: who you are, the patient's full name and what Saathi should call them, their age, language and address, their medicines and when they take them, and any illness or allergy. It takes about 3 minutes. You then check the answers here and sign the terms.</p>
             <label className="field">
               <span>Your mobile number</span>
               <input type="tel" inputMode="tel" autoComplete="tel" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} />

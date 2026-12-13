@@ -46,7 +46,8 @@ describe('fast-track registration call (server)', () => {
     expect(opening).toContain('<Redirect');
     const say = (t: string) => ftTurn(s, token, 'https://x.example', t);
     expect(say('Test Kumar, main beta hoon').xml).toContain('पूरा नाम');
-    expect(say('Test Devi, Amma').xml).toContain('उम्र');
+    expect(say('Test Devi').xml).toContain('किस नाम से बुलाए');
+    expect(say('Amma').xml).toContain('उम्र');
     expect(say('74, Hindi').xml).toContain('पता');
     expect(say('1 Test Lane').xml).toContain('पहली दवाई');
     expect(say('Amlodipine, chhoti safed goli, subah 9 baje').xml).toContain('और कोई दवाई');
@@ -56,7 +57,7 @@ describe('fast-track registration call (server)', () => {
     expect(end.done).toBe(true);
     expect(end.xml).toContain('<Hangup/>');
     expect(s.status).toBe('extracting');
-    expect(s.answers.map((a) => a.q)).toEqual(['caller', 'elder', 'age', 'address', 'medicine', 'more', 'health']);
+    expect(s.answers.map((a) => a.q)).toEqual(['caller', 'elder', 'callAs', 'age', 'address', 'medicine', 'more', 'health']);
   });
 
   it('asks again once after silence, then moves on', () => {
@@ -66,7 +67,7 @@ describe('fast-track registration call (server)', () => {
     expect(ftTurn(s, token, 'https://x.example', '').xml).toContain('did not catch that');
     const next = ftTurn(s, token, 'https://x.example', '').xml;
     expect(next).toContain('fill that in the app');
-    expect(next).toContain('full name of the person');
+    expect(next).toContain('full name of the patient');
   });
 
   it('makes the AI output safe, and falls back to the words as heard', () => {
@@ -78,9 +79,10 @@ describe('fast-track registration call (server)', () => {
     expect(anchorFor('06:00')).toBe('wake');
     const store = new FtStore(Date.now);
     const { session: s } = store.add('+919876543210', 'hi');
-    s.answers.push({ q: 'elder', text: 'Test Devi' }, { q: 'medicine', text: 'Amlodipine subah' });
+    s.answers.push({ q: 'elder', text: 'Test Devi' }, { q: 'callAs', text: 'Amma' }, { q: 'medicine', text: 'Amlodipine subah' });
     const raw = rawProfile(s);
     expect(raw.elder.name).toBe('Test Devi');
+    expect(raw.elder.addressAs).toBe('Amma');
     expect(raw.medicines[0].name).toBe('Amlodipine subah');
   });
 
@@ -99,7 +101,7 @@ describe('fast-track registration call (server)', () => {
 
       expect((await (await fetch(`${base}/api/fasttrack/${start.id}`)).json()).status).toBe('calling');
       let x = await (await fetch(new URL(call.answer_url).pathname.replace(/^/, base), { method: 'POST' })).text();
-      for (const said of ['Test Kumar, son', 'Test Devi, Amma', '74, Hindi', '1 Test Lane', 'Amlodipine, white, 9 am', 'no', 'high BP']) {
+      for (const said of ['Test Kumar, son', 'Test Devi', 'Amma', '74, Hindi', '1 Test Lane', 'Amlodipine, white, 9 am', 'no', 'high BP']) {
         x = await (await fetch(`${base}${new URL(/action="([^"]+)"/.exec(x)![1]).pathname}`, form(said))).text();
       }
       expect(x).toContain('<Hangup/>');

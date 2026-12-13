@@ -52,7 +52,7 @@ Live link: https://sehat-saathi-oxxr.onrender.com
 - [x] Family dashboard: doses, alerts, approvals, decision log, daily summary, WhatsApp share links.
 - [x] Monthly report.
 - [x] Registration in four steps, with a short voice check-back conversation.
-- [x] **Fast-track registration** (welcome page): type a mobile number, Saathi phones it and asks the must-have questions (who you are, their name and what to call them, age and language, address, each medicine with its look and time, illness and allergies). The AI fills in the form from the answers; the family checks it, ticks all three terms and signs with their full name. Saathi will not start before that.
+- [x] **Fast-track registration** (welcome page): type a mobile number, Saathi phones it and asks the must-have questions (who you are, the patient's full name, then what Saathi should call them, age and language, address, each medicine with its look and time, illness and allergies). The AI fills in the form from the answers; the family checks it, ticks all three terms and signs with their full name. Saathi will not start before that.
 - [x] Encrypted family copy in the cloud (encrypted on the phone with the family code).
 
 ### Server and deployment

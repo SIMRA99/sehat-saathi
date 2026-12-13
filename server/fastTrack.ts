@@ -18,7 +18,7 @@ import { createDailyCap, createRateLimiter, readLimit, sameOriginOnly } from './
 import { publicUrl } from './calls';
 
 export type FtLang = 'hi' | 'en';
-type QKey = 'caller' | 'elder' | 'age' | 'address' | 'medicine' | 'more' | 'health';
+type QKey = 'caller' | 'elder' | 'callAs' | 'age' | 'address' | 'medicine' | 'more' | 'health';
 export type FtStatus = 'calling' | 'in_call' | 'extracting' | 'ready' | 'failed';
 
 export interface FtAnswer { q: QKey; text: string }
@@ -48,7 +48,8 @@ const QUESTIONS: Record<FtLang, Record<QKey | 'intro' | 'end' | 'again' | 'skip'
   hi: {
     intro: 'नमस्ते, मैं सेहत साथी बोल रही हूँ। आपने ऐप पर जल्दी रजिस्ट्रेशन के लिए यह कॉल माँगी थी। मैं कुछ छोटे सवाल पूछूँगी। हर सवाल के बाद आराम से बोलिए।',
     caller: 'पहला सवाल: आपका नाम क्या है, और जिनका ध्यान रखना है, उनसे आपका क्या रिश्ता है?',
-    elder: 'जिनका ध्यान रखना है, उनका पूरा नाम क्या है? और साथी उन्हें क्या कहकर बुलाए, जैसे अम्मा या पापा?',
+    elder: 'मरीज़ का पूरा नाम क्या है, जिनका साथी ध्यान रखेगी?',
+    callAs: 'साथी उन्हें किस नाम से बुलाए? उनके नाम से, या जैसे अम्मा, पापा, दादी?',
     age: 'उनकी उम्र कितनी है, और वो कौन सी भाषा बोलते हैं: हिंदी, अंग्रेज़ी या कन्नड़?',
     address: 'उनके घर का पूरा पता बताइए। यह सिर्फ़ इमरजेंसी में बताया जाता है।',
     medicine: 'अब दवाइयाँ। पहली दवाई का नाम बताइए, वो दिखती कैसी है, और कब लेनी होती है, जैसे सुबह नौ बजे नाश्ते के बाद।',
@@ -61,7 +62,8 @@ const QUESTIONS: Record<FtLang, Record<QKey | 'intro' | 'end' | 'again' | 'skip'
   en: {
     intro: 'Hello, this is Sehat Saathi. You asked for this call to register quickly in the app. I will ask a few short questions. Please answer after each one.',
     caller: 'First: what is your name, and how are you related to the person Saathi will look after?',
-    elder: 'What is the full name of the person Saathi will look after? And what should Saathi call them, like Amma or Papa?',
+    elder: 'What is the full name of the patient Saathi will look after?',
+    callAs: 'What should Saathi call them? Their name, or something like Amma, Papa or Dadi?',
     age: 'How old are they, and which language do they speak: Hindi, English or Kannada?',
     address: 'What is their full home address? It is only read out in an emergency.',
     medicine: 'Now the medicines. Tell me the first medicine: its name, what it looks like, and when it is taken, like 9 am after breakfast.',
@@ -73,7 +75,7 @@ const QUESTIONS: Record<FtLang, Record<QKey | 'intro' | 'end' | 'again' | 'skip'
   },
 };
 
-const ORDER: QKey[] = ['caller', 'elder', 'age', 'address', 'medicine', 'more', 'health'];
+const ORDER: QKey[] = ['caller', 'elder', 'callAs', 'age', 'address', 'medicine', 'more', 'health'];
 export const QUESTION_COUNT = ORDER.length;
 
 /** "No more medicines." */
@@ -218,7 +220,7 @@ export function rawProfile(s: FtSession): FtProfile {
   const said = (q: QKey) => s.answers.filter((a) => a.q === q).map((a) => a.text);
   return {
     caller: { name: said('caller')[0] ?? '', relation: '' },
-    elder: { name: said('elder')[0] ?? '', addressAs: '', age: null, language: s.lang === 'en' ? 'en-IN' : 'hi-IN', gender: null, address: said('address')[0] ?? '', conditions: said('health'), allergies: [] },
+    elder: { name: said('elder')[0] ?? '', addressAs: (said('callAs')[0] ?? '').slice(0, 40), age: null, language: s.lang === 'en' ? 'en-IN' : 'hi-IN', gender: null, address: said('address')[0] ?? '', conditions: said('health'), allergies: [] },
     medicines: [...said('medicine'), ...said('more')].map((text) => ({ name: text.slice(0, 60), description: text.slice(0, 120), purpose: '', times: [] })),
   };
 }
@@ -235,6 +237,7 @@ export function extractionPrompt(s: FtSession): string {
     '{"caller":{"name":"","relation":"son|daughter|spouse|neighbour|..."},',
     ' "elder":{"name":"","addressAs":"Amma|Papa|...","age":null,"language":"hi-IN|en-IN|kn-IN","gender":"female|male|null","address":"","conditions":[],"allergies":[]},',
     ' "medicines":[{"name":"","description":"what it looks like, e.g. small white round tablet","purpose":"what it is for, if said","times":[{"time":"HH:MM 24-hour","anchor":"wake|bath|breakfast|prayer|lunch|dinner|sleep"}]}]}',
+    'elder.name is the patient\'s full name (from "elder"). elder.addressAs is what Saathi should call them (from "callAs"): a word like Amma, Papa, Dadi, or their own name if that is what was said.',
     'If the caller says they are the person being looked after, put their own details in elder and leave caller.relation as "self".',
     'Use English (Latin script) for names, descriptions and address. Times like "after breakfast" with no clock time: use 09:00 breakfast, 13:30 lunch, 20:30 dinner, 22:00 sleep, 06:30 wake.',
   ].join('\n');
