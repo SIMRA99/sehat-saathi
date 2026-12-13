@@ -353,7 +353,7 @@
   <div class="flow">
     <div class="step"><div class="k">1 · Hear</div><p>Sarvam AI speech to text, or the browser's own. The screen shows what Saathi heard.</p></div>
     <div class="step"><div class="k">2 · Reflex (code only)</div><p>Emergency words get a fixed script and alert the family. A plain dose answer goes to the dose rules. No AI wait.</p></div>
-    <div class="step"><div class="k">3 · AI proposes</div><p>Everything else goes to the AI: Azure OpenAI gpt-5.4 on the live link. It picks an action through tools and words the reply.</p></div>
+    <div class="step"><div class="k">3 · AI proposes</div><p>Everything else goes to the AI: Anthropic Claude Haiku 5.5 on the live link (Azure OpenAI gpt-5.4 by one setting). It picks an action through tools and words the reply.</p></div>
     <div class="step"><div class="k">4 · Code checks</div><p>Safety rules run on every line. Risky wording also goes to a second AI that can only approve, block or ask the family.</p></div>
   </div>
   <div class="cols c2" style="gap:0.3in">
@@ -427,11 +427,11 @@
       <tr><td>API cost</td><td>Sarvam AI lists Rs 30 per 10,000 spoken characters and Rs 30 per hour of audio. Always-on listening sends every detected utterance to speech to text. The AI and phone calls cost extra.</td><td>Per-visitor rate limits and a daily cap on every paid route. Over a cap, the app uses scripted lines and the browser voice. With no keys it runs on rules, with no API cost.</td></tr>
       <tr><td>Accuracy</td><td>Speech to text may mishear her. The AI may word something badly.</td><td>A dose is logged only after the repeat-back. The first emergency lines are fixed scripts. Health questions go to the family. A blocked AI reply becomes a scripted line.</td></tr>
       <tr><td>Consent and privacy</td><td>Her voice and health details go to Sarvam AI and the AI provider. In an emergency call her details, with the address, are spoken to the family.</td><td>The family ticks a three-part declaration before Saathi starts. In chat, her address and phone numbers are removed from what the AI is sent.</td></tr>
-      <tr><td>Vendor outage</td><td>Sarvam AI, Azure OpenAI, Plivo or the free Render plan may fail or change.</td><td>Browser voice, Chrome speech or on-device Whisper, typing, scripted lines. If a call cannot be placed, the alert and her details still reach the family dashboard.</td></tr>
+      <tr><td>Vendor outage</td><td>Sarvam AI, the AI provider, Plivo or the free Render plan may fail or change.</td><td>Browser voice, Chrome speech or on-device Whisper, typing, scripted lines. If a call cannot be placed, the alert and her details still reach the family dashboard.</td></tr>
       <tr><td>Lost records</td><td>Records live in her browser and are lost if its data is cleared.</td><td>An encrypted family copy on our server, opened with a family code. It is built, but not yet checked on the live database.</td></tr>
     </tbody>
   </table>
-  <div class="band sm"><b>Cost per elder per month: about Rs 170.</b> <span class="tag-a">Our estimate, 30 Nov:</span> list prices with gpt-4o-mini, not a measured bill. The live link now runs gpt-5.4, and phone calls are not counted. We have not estimated it again.</div>
+  <div class="band sm"><b>Cost per elder per month: about Rs 170.</b> <span class="tag-a">Our estimate, 30 Nov:</span> list prices with gpt-4o-mini, not a measured bill. The live link now runs Claude Haiku 5.5, and phone calls are not counted. We have not estimated it again.</div>
   <div class="foot"><span><b>Sehat Saathi</b> · Hack Like Houdini</span><span>8</span></div>
 </section>
 
@@ -447,7 +447,7 @@
         <li><b>We have not yet</b> measured how often our users miss doses.</li>
         <li><b>We have not yet</b> compared Saathi with named competitors.</li>
         <li>The 2 million families, the 1,000 target and the Rs 299 price are <b>assumptions</b>.</li>
-        <li>The cost per elder with gpt-5.4 and phone calls is <b>not estimated</b>.</li>
+        <li>The cost per elder with Claude Haiku 5.5 and phone calls is <b>not estimated</b>.</li>
       </ul>
     </div>
     <div class="card">
