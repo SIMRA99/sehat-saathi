@@ -204,7 +204,7 @@ describe('the greeting says what comes next', () => {
   });
 });
 
-describe('what the rules understand is answered at once, with no AI call', () => {
+describe('dose-safety matters are answered at once by the rules; every other question goes to the AI first', () => {
   const app = () => {
     let calls = 0;
     let real = atTime('2026-11-27', '12:00');
@@ -222,9 +222,6 @@ describe('what the rules understand is answered at once, with no AI call', () =>
 
   it.each([
     ['I do not remember if I took my morning tablet', /do not take another|don't take another/i],
-    ['can I eat a mango after my tablet', /Rahul/],
-    ['when is my next medicine', /o'clock|:\d\d/],
-    ['what is my BP tablet called', /Your BP medicine is/],
     ['I took two tablets by mistake', /Rahul/],
   ])('"%s" is answered by code', async (line, expected) => {
     const t = app();
@@ -239,6 +236,10 @@ describe('what the rules understand is answered at once, with no AI call', () =>
     ['my grandson visited me today'],
     ['I do not know what to cook today'],
     ['tell Rahul I have a doctor appointment tomorrow'],
+    // With the AI on, every question that is not a dose-safety matter is heard by the AI first.
+    ['can I eat a mango after my tablet'],
+    ['when is my next medicine'],
+    ['what is my BP tablet called'],
   ])('"%s" still goes to the AI', async (line) => {
     const t = app();
     t.hear(line);

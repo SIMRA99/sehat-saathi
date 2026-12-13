@@ -2448,15 +2448,15 @@ export class Saathi {
 
   /** AI-first agent turn: calls the model with tools and falls back to scripted rules on failure/rejection. */
   /**
-   * What code understands on its own and answers with its own words in any case: an extra dose, a
-   * doubt about a dose, a health question (always the family's to answer), and the facts the family
-   * entered (medicine names and times). With the fast path these are answered at once instead of
-   * waiting for the AI, whose wording for the first three is held back half the time anyway.
+   * What code answers with its own words without waiting for the AI: an extra dose and a doubt about
+   * a dose. Health questions and the facts the family entered go to the AI first when it is on; the
+   * rules still answer them when the AI is off, slow, or rejected.
    */
   private rulesAnswerAtOnce(mode: 'dose' | 'question' | 'chat', text: string): boolean {
     if (!this.fastPath || mode !== 'chat') return false;
-    return isExtraDose(text) || unsureAboutDose(text, this.p) || isMedicalQuestion(text)
-      || Boolean(medicineTimeAsk(text)) || Boolean(medicineNameAsk(text));
+    // Only what must never wait for or depend on a model: an extra dose, or doubt about a dose already taken.
+    // Every other question goes to the AI first; code checks what it decided.
+    return isExtraDose(text) || unsureAboutDose(text, this.p);
   }
 
   private runAiTurn(mode: 'dose' | 'question' | 'chat', u: Utterance, text: string): void {
