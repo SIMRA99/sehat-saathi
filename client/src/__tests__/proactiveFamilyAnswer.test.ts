@@ -52,7 +52,7 @@ describe("the family's answer is told to her first", () => {
     t.saathi.rec.setClock(atTime(t.today, '09:00'));
     t.spoken.length = 0;
     t.saathi.tick();
-    expect(t.spoken).toEqual(['अम्मा, Rahul आपको अभी फोन करेंगे।']);
+    expect(t.spoken).toEqual(['अम्मा, Rahul ने कहा है कि वे आपको फ़ोन करेंगे।']);
     expect(t.saathi.ringing).toBe(false);
     t.saathi.tick();
     expect(t.saathi.ringing).toBe(true);
