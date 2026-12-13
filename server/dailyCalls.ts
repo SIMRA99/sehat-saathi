@@ -20,7 +20,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
-import { CALL_COOLDOWN_MS, phoneNumber, plivoXml, publicUrl, readCallConfig, spokenName } from './calls';
+import { CALL_COOLDOWN_MS, otherContact, phoneNumber, plivoXml, publicUrl, readCallConfig, spokenName } from './calls';
 import { EMPTY_XML } from './callTalk';
 import { PLAIN_VOICE, type CallVoice } from './callVoice';
 import type { Queryable } from './database';
@@ -165,7 +165,7 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
   const feeds = new FeedStore(opts.now);
   const reRings: ReRing[] = [];
   const hindiListen = readHindiListen(opts.env.DAILY_CALL_LISTEN_HI);
-  const familyNumber = readCallConfig(opts.env)?.numbers.family;
+  const contacts = readCallConfig(opts.env)?.numbers;
   let lastFamilyRing: number | null = null;
   let used = { day: indianTime(opts.now()).day, count: 0 };
 
@@ -244,7 +244,10 @@ export function registerDailyCalls(app: Express, opts: DailyOpts): { available: 
 
   // An emergency is never refused for the medicine-call cap; it can happen once per answered call and once per two minutes.
   const ringFamilyFor = (s: DoseSession, token: string): (() => Promise<boolean>) | null => {
-    if (!familyNumber || familyNumber === s.phone) return null;
+    // Never the phone this call is on: the other saved contact is rung.
+    const other = otherContact(contacts, s.phone);
+    if (!other) return null;
+    const familyNumber = other.to;
     return async () => {
       const now = opts.now();
       if (lastFamilyRing !== null && now - lastFamilyRing < CALL_COOLDOWN_MS) return false;

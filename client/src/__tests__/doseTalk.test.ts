@@ -226,6 +226,15 @@ describe('the medicine-time conversation', () => {
       expect(s.sent()).toHaveLength(1);
       expect(reply).not.toContain('I am phoning');
     }, { CALL_FAMILY_NUMBER: PHONE });
+    // The family number is the phone on this call: the other saved contact is rung, never the same phone.
+    await run(async (s) => {
+      const { call } = await s.start(TALK_EN);
+      const reply = await call.speak('I have chest pain');
+      expect(reply).toContain('I am phoning');
+      const calls = s.sent();
+      expect(calls).toHaveLength(2);
+      expect(calls[1].to).toBe(FAMILY);
+    }, { CALL_FAMILY_NUMBER: PHONE, CALL_GUARDIAN_NUMBER: FAMILY });
   });
 
   it('ends after one retry when nothing is heard', () => run(async (s) => {

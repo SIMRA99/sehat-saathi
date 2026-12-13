@@ -107,6 +107,39 @@ describe('the family phones Saathi and asks about today', () => {
     });
   });
 
+  it('a saved contact who speaks of their own emergency gets the other contact rung, never their own phone', async () => {
+    for (const [caller, other] of [['+919000000000', '+919000000003'], ['+919000000003', '+919000000000']]) {
+      const fetchImpl = vi.fn(async (url: unknown) => (String(url).includes('plivo.com') ? new Response('{}', { status: 201 }) : new Response('{}', { status: 500 })));
+      await withServer(fetchImpl, async (base) => {
+        const opening = await (await fetch(`${base}/voice/incoming`, form({ From: caller }))).text();
+        const turnPath = new URL(/action="([^"]+)"/.exec(opening)![1]).pathname;
+        const answer = await (await fetch(`${base}${turnPath}`, form({ Speech: 'I have chest pain' }))).text();
+        expect(answer).toContain('Please call 112 now.');
+        expect(answer).toContain('I have placed a phone call to your family.');
+        const rings = fetchImpl.mock.calls.filter((c) => String((c as unknown[])[0]).includes('plivo.com'));
+        expect(rings).toHaveLength(1);
+        expect(JSON.parse(((rings[0] as unknown[])[1] as { body: string }).body).to).toBe(other);
+      });
+    }
+  });
+
+  it('one person saved as both contacts is rung once by the app, and not at all on their own call', async () => {
+    const fetchImpl = vi.fn(async (url: unknown) => (String(url).includes('plivo.com') ? new Response('{}', { status: 201 }) : new Response('{}', { status: 500 })));
+    const app = express();
+    registerCalls(app, { env: { ...ENV, CALL_GUARDIAN_NUMBER: ENV.CALL_FAMILY_NUMBER }, fetchImpl, now: Date.now });
+    const server = app.listen(0);
+    try {
+      const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const opening = await (await fetch(`${base}/voice/incoming`, form({ From: ENV.CALL_FAMILY_NUMBER }))).text();
+      const turnPath = new URL(/action="([^"]+)"/.exec(opening)![1]).pathname;
+      const answer = await (await fetch(`${base}${turnPath}`, form({ Speech: 'I have chest pain' }))).text();
+      expect(answer).toContain('Please tell your family as well.');
+      expect(fetchImpl.mock.calls.some((c) => String((c as unknown[])[0]).includes('plivo.com'))).toBe(false);
+      const second = await (await fetch(`${base}/api/call`, { ...json({ role: 'guardian', name: 'Amma' }), headers: { 'content-type': 'application/json', origin: base } })).json();
+      expect(second).toEqual({ status: 'not_set' });
+    } finally { server.close(); }
+  });
+
   it('refuses an empty record and keeps markup out of it', async () => {
     await withServer(vi.fn(), async (base) => {
       expect((await fetch(`${base}/api/family-brief`, json({ elder: 'Amma' }))).status).toBe(400);

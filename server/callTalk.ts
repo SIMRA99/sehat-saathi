@@ -31,6 +31,8 @@ export interface TalkSession {
   interim?: string;
   /** The caller is the saved family or guardian number, asking about her; not the elder herself. */
   guardian?: boolean;
+  /** The number that phoned in. It is never the one rung when emergency words are heard on this call. */
+  caller?: string;
   /** The answer being prepared from the running transcript, and the words it was prepared for. */
   guess?: { key: string; answer: Promise<{ reply: string; end: boolean } | null> };
   /** How many guesses were started in the current turn. */

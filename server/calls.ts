@@ -42,6 +42,29 @@ export const INCOMING_PATH = '/voice/incoming';
 export const HANGUP_PATH = '/voice/hangup';
 const EMERGENCY_NUMBERS = new Set(['100', '101', '102', '108', '112', '14416']);
 
+/**
+ * Who is rung when emergency words are heard on a phone call: the first saved contact who is not
+ * the person already on the line. Two people who look after each other each get the other's call.
+ */
+export function otherContact(numbers: CallConfig['numbers'] | undefined, onCall: string | undefined): { role: 'family' | 'guardian'; to: string } | null {
+  for (const role of ['family', 'guardian'] as const) {
+    const to = numbers?.[role];
+    if (to && to !== onCall) return { role, to };
+  }
+  return null;
+}
+
+/**
+ * A saved contact who phones in is usually asking about her ("did she have chest pain today?"), and
+ * that is answered from the record. Only words about the caller themselves are taken as an emergency.
+ */
+const SOMEONE_ELSE = /\b(she|he|her|him|his|hers|they|them|their|amma|ammi|maa|mummy|mom|mum|mother|papa|dad|father|appa|nani|dadi|nana|dada|grandmother|grandfather|unhe|unhen|unko|unka|unki|unke|woh|vo|inhe|inko)\b|उन्हें|उनको|उनका|उनकी|उनके|अम्मा|माँ|मां|मम्मी|पापा|वह|वो/i;
+export function aboutSomeoneElse(text: string, elder?: string): boolean {
+  if (SOMEONE_ELSE.test(text)) return true;
+  const name = elder?.trim().toLowerCase();
+  return !!name && text.toLowerCase().includes(name);
+}
+
 /** "+91 98765-43210" -> "+919876543210"; anything that is not a full international number is refused. */
 export function phoneNumber(raw: string | undefined): string | undefined {
   const s = raw?.replace(/[\s()-]/g, '') ?? '';
@@ -288,17 +311,19 @@ export function registerCalls(app: Express, opts: {
     // Only the names of what the phone service sent, never the words: enough to see why nothing was heard.
     console.log(`${talk.role === 'incoming' ? 'Incoming call' : 'Emergency call'}: they ${heard ? 'said something' : `said nothing that was heard (sent: ${Object.keys(req.body ?? {}).filter((k) => /^[A-Za-z]{1,30}$/.test(k)).slice(0, 20).join(',') || 'nothing'})`}`);
     // Someone who phoned and describes an emergency is told to call 112 at once, and the family number is rung.
-    if (talk.role === 'incoming' && !talk.guardian && heard && detectDistress(heard)) {
-      const to = config?.numbers.family;
-      const at = lastCall.get('family');
+    // The person on the line is never the one rung: a saved contact who phones in and speaks of their own
+    // emergency gets the other contact rung. Their questions about her are answered from the record below.
+    if (talk.role === 'incoming' && heard && detectDistress(heard) && !(talk.guardian && aboutSomeoneElse(heard, talk.brief.elder))) {
+      const other = otherContact(config?.numbers, talk.caller);
+      const at = other ? lastCall.get(other.role) : undefined;
       let rung = false;
-      if (to && (at === undefined || opts.now() - at >= CALL_COOLDOWN_MS) && incomingRings.used < incomingRings.max) {
-        lastCall.set('family', opts.now());
+      if (other && (at === undefined || opts.now() - at >= CALL_COOLDOWN_MS) && incomingRings.used < incomingRings.max) {
+        lastCall.set(other.role, opts.now());
         incomingRings.used++;
-        rung = await placeCall(config!, to, spokenName(talk.brief.elder), answers, opts.fetchImpl);
-        if (!rung) lastCall.delete('family');
+        rung = await placeCall(config!, other.to, spokenName(talk.brief.elder), answers, opts.fetchImpl);
+        if (!rung) lastCall.delete(other.role);
       }
-      console.log(`Incoming call: emergency words heard, family ${rung ? 'call placed' : 'not rung'}`);
+      console.log(`Incoming call: emergency words heard, ${other ? `${other.role} ${rung ? 'call placed' : 'not rung'}` : 'nobody else to ring'}`);
       const hi = talk.brief.lang === 'hi';
       const lines = hi
         ? ['यह गंभीर लग रहा है। कृपया अभी 112 पर फ़ोन कीजिए।', rung ? 'मैंने आपके परिवार को फ़ोन लगाया है।' : 'कृपया अपने परिवार को भी बताइए।', 'क्या आपके पास कोई है?']
@@ -362,11 +387,13 @@ export function registerCalls(app: Express, opts: {
     if (asks) {
       const token = talks.add('incoming', guardianBrief(todayRecord, opts.now()));
       talks.get(token)!.guardian = true;
+      talks.get(token)!.caller = from;
       console.log(`Incoming call answered: ${asks} asking about today (${todayRecord ? 'record on hand' : 'no record yet'})`);
       return void res.type('application/xml').send(await voice.voiced(incomingOpeningXml(talks.get(token)!, token, plivoUrl)));
     }
     const known = from ? opts.knownCaller?.(from) ?? null : null;
     const token = talks.add('incoming', incomingBrief(known, incomingLang));
+    talks.get(token)!.caller = from;
     console.log(`Incoming call answered: conversation (${known ? 'saved caller' : 'unknown caller'})`);
     res.type('application/xml').send(await voice.voiced(incomingOpeningXml(talks.get(token)!, token, plivoUrl)));
   });
@@ -377,6 +404,8 @@ export function registerCalls(app: Express, opts: {
     if (!CALL_ROLES.includes(role)) return void res.status(400).json({ status: 'error' });
     voice.setChoice(req.body?.voice);
     if (!config?.numbers[role]) return void res.json({ status: 'not_set' });
+    // One person saved under both rows gets one call, not two.
+    if (role === 'guardian' && config.numbers.guardian === config.numbers.family) return void res.json({ status: 'not_set' });
     const at = lastCall.get(role);
     if (at !== undefined && opts.now() - at < CALL_COOLDOWN_MS) return void res.json({ status: 'already_calling' });
     next();
