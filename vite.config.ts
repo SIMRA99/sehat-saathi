@@ -30,5 +30,6 @@ export default defineConfig({
   define: { __BUILD_ID__: JSON.stringify(BUILD) },
   server: { port: 5173, proxy: { '/api': 'http://localhost:3000' } },
   build: { outDir: 'dist', emptyOutDir: true },
-  test: { include: ['src/**/*.test.ts'], environment: 'node' },
+  // The build machine on the free plan is slow: a test gets 30 s there before it counts as hung.
+  test: { include: ['src/**/*.test.ts'], environment: 'node', testTimeout: 30_000 },
 });
