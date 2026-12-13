@@ -5,6 +5,7 @@ import App from './App';
 import '@fontsource-variable/baloo-2';
 import './styles.css';
 import { installDemoPass } from './demoPass';
+import { registerServiceWorker } from './pwa/swRegister';
 
 installDemoPass();
 
@@ -16,6 +17,4 @@ createRoot(document.getElementById('root')!).render(
 
 // Lets Android install Saathi as an app and open it without a network. Not in development,
 // where a saved copy would hide code changes.
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => {}); });
-}
+if (import.meta.env.PROD) registerServiceWorker();

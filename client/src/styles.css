@@ -3338,3 +3338,5 @@ button.linkish { background: none; border: 0; padding: 0; color: var(--teal-dark
   .lang-switch { margin-left: auto; max-width: 100%; }
   .lang-switch button { padding: 6px 10px; font-size: 0.85rem; min-height: 44px; }
 }
+/* Which build this is, so a person can check on the phone that a deploy arrived (set in pwa/swRegister.ts). */
+.lp-fine::after { content: var(--build-stamp, ''); display: block; margin-top: var(--space-2); }
