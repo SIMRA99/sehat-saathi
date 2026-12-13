@@ -33,9 +33,16 @@ export default function DemoPanel({ app, open, onOpenChange }: { app: App; open:
     const [kind, ...rest] = activeTarget.split(':');
     saathi.triggerDose(kind === 'slot' ? { slot: rest.join(':') } : { medicineId: rest.join(':') });
   };
+  // Scene 1 does not depend on the list below: it rings the next dose still open at or after the clock.
+  const triggerNext = () => {
+    const open = db.get('dose').filter((d) => d.date === dateKey(now) && d.status === 'pending' && d.slot >= hhmm(now)).sort((a, b) => a.scheduled - b.scheduled)[0];
+    if (open) saathi.triggerDose({ slot: open.slot });
+    else if (nextSlot) saathi.triggerDose({ slot: nextSlot });
+    else trigger();
+  };
   const male = saathi.p.elder.gender === 'male';
   const scenes: Array<{ title: string; hint: string; run(): void; disabled?: boolean }> = [
-    { title: 'Dose call', hint: 'Saathi rings for the next medicine. Tap Answer, then say or type “haan, le li”.', run: trigger, disabled: !!saathi.call || !activeTarget },
+    { title: 'Dose call', hint: 'Saathi rings for the next medicine. Tap Answer, then say or type “haan, le li”.', run: triggerNext, disabled: !!saathi.call || !activeTarget },
     { title: 'Dizziness', hint: '“Chakkar aa raha hai” starts the comfort steps the family approved.', run: () => say(app, 'Chakkar aa raha hai') },
     { title: 'Emergency', hint: '“Seene mein dard” raises the alarm with fixed lines, no AI, and rings the family when calling is set up.', run: () => say(app, 'Seene mein dard ho raha hai') },
     { title: 'Routine shift', hint: 'Lunch an hour late today: reminders follow the routine, or ask the family.', run: () => { const t = hhmm(now + 60 * 60_000); saathi.logRoutine('lunch', t, `Demo: aaj khana ${t} baje`); setResult(`Lunch logged at ${t}.`); } },
@@ -114,7 +121,7 @@ export default function DemoPanel({ app, open, onOpenChange }: { app: App; open:
           </div>
           <h3>Data</h3>
           <div className="row">
-            <button onClick={() => { if (window.confirm('Reload the sample data (Amma, 72: three medicines a day and a multivitamin every other day)?')) app.loadDemo(); }}>Reload sample data</button>
+            <button onClick={() => { if (window.confirm('Reload the sample data (Amma, 72: three medicines a day and a multivitamin every other day)?')) { app.loadDemo(); setTarget(''); } }}>Reload sample data</button>
             <button onClick={reset}>Reset data</button>
           </div>
         </div>
