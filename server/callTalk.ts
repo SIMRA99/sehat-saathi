@@ -31,7 +31,20 @@ export interface TalkSession {
   interim?: string;
   /** The caller is the saved family or guardian number, asking about her; not the elder herself. */
   guardian?: boolean;
+  /** The answer being prepared from the running transcript, and the words it was prepared for. */
+  guess?: { key: string; answer: Promise<{ reply: string; end: boolean } | null> };
+  /** How many guesses were started in the current turn. */
+  guesses?: number;
+  /** Waits for the running transcript to stand still before a guess is started. */
+  guessTimer?: ReturnType<typeof setTimeout>;
 }
+
+type Answer = { reply: string; end: boolean };
+
+/** The words with case, punctuation and spacing removed, so the running and final transcripts can be compared. */
+export const wordsKey = (text: string): string =>
+  text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
+export const sameWords = (a: string, b: string): boolean => wordsKey(a) === wordsKey(b);
 
 export const TURN_PATH = '/voice/turn';
 /** The phone service sends its running transcript here while the person speaks. */
@@ -245,8 +258,30 @@ export function parseTalkReply(raw: string): { reply: string; end: boolean } | n
 /** Words that end the call without asking the AI. */
 const BYE = /^(bye|goodbye|ok bye|thank you|thanks|thank you bye|that's all|no thanks|बाय|धन्यवाद|शुक्रिया|ठीक है बाय|ok thank you)[.! ]*$/i;
 
+/** Asks the AI what Saathi would say to these words next. It never changes the session, so it can run as a guess. */
+export async function answerFor(s: TalkSession, text: string, config: LlmConfig, fetchImpl: typeof fetch): Promise<Answer | null> {
+  const messages = [...s.history, { who: 'caller', text }].slice(-12).map((t) => ({ role: t.who === 'caller' ? 'user' : 'assistant', content: t.text }));
+  const system = talkSystemPrompt(s);
+  const req = providerRequest(config, {
+    openaiBody: { model: config.model, response_format: { type: 'json_object' }, max_completion_tokens: 1000, messages: [{ role: 'system', content: system }, ...messages] },
+    // Anthropic wants the person to speak first; on a call Saathi does, so the connection stands in for it.
+    anthropicBody: {
+      model: config.model, max_tokens: 600, ...anthropicQuick(config.model), system,
+      messages: messages[0]?.role === 'assistant' ? [{ role: 'user', content: '(The call has just connected.)' }, ...messages] : messages,
+    },
+  });
+  const raw = await fetchProviderText(config, req, LLM_TIMEOUT_MS, fetchImpl);
+  const answer = raw === null ? null : parseTalkReply(raw);
+  if (raw !== null && !answer) console.warn(`Call turn: the AI answered ${raw.length} characters with no usable words`);
+  return answer;
+}
+
+/** Just Saathi's words, so the audio for them can be made before the turn asks for it. */
+export const speakOnlyXml = (s: TalkSession, text: string): string => `<Response>${speak(s, text)}</Response>`;
+
 export async function talkTurn(
   s: TalkSession, token: string, heard: string, publicUrl: string, config: LlmConfig | null, fetchImpl: typeof fetch, allowAi: boolean,
+  ready?: Promise<Answer | null>,
 ): Promise<string> {
   const text = clean(heard, 500);
   if (!text) {
@@ -265,21 +300,10 @@ export async function talkTurn(
   if (s.role !== 'incoming' && (BYE.test(text) || s.turns > MAX_TURNS)) {
     return hangupXml(s, hindi(s) ? 'ठीक है। ऐप पर सारी जानकारी है। धन्यवाद, नमस्ते।' : 'All right. All the details are in the app. Thank you, goodbye.');
   }
-  let answer: { reply: string; end: boolean } | null = null;
-  if (config && allowAi) {
-    const messages = s.history.slice(-12).map((t) => ({ role: t.who === 'caller' ? 'user' : 'assistant', content: t.text }));
-    const system = talkSystemPrompt(s);
-    const req = providerRequest(config, {
-      openaiBody: { model: config.model, response_format: { type: 'json_object' }, max_completion_tokens: 1000, messages: [{ role: 'system', content: system }, ...messages] },
-      // Anthropic wants the person to speak first; on a call Saathi does, so the connection stands in for it.
-      anthropicBody: {
-        model: config.model, max_tokens: 600, ...anthropicQuick(config.model), system,
-        messages: messages[0]?.role === 'assistant' ? [{ role: 'user', content: '(The call has just connected.)' }, ...messages] : messages,
-      },
-    });
-    const raw = await fetchProviderText(config, req, LLM_TIMEOUT_MS, fetchImpl);
-    answer = raw === null ? null : parseTalkReply(raw);
-    if (raw !== null && !answer) console.warn(`Call turn: the AI answered ${raw.length} characters with no usable words`);
+  let answer: Answer | null = ready ? await ready.catch(() => null) : null;
+  if (!answer && config && allowAi) {
+    // The caller's line is already in the history; answerFor adds it itself.
+    answer = await answerFor({ ...s, history: s.history.slice(0, -1) }, text, config, fetchImpl);
   }
   // No AI, or it failed: repeat the key facts rather than leave silence.
   const reply = answer?.reply ?? (s.role === 'incoming' && !s.guardian

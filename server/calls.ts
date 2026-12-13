@@ -14,7 +14,7 @@
 import { randomUUID } from 'node:crypto';
 import express, { type Express } from 'express';
 import { createDailyCap, createRateLimiter, readLimit, sameOriginOnly } from './security';
-import { EMPTY_XML, incomingOpeningXml, INTERIM_PATH, listenXml, openingXml, sanitizeBrief, TalkStore, talkTurn, TURN_PATH, type CallBrief } from './callTalk';
+import { answerFor, EMPTY_XML, incomingOpeningXml, INTERIM_PATH, listenXml, openingXml, sanitizeBrief, speakOnlyXml, TalkStore, talkTurn, TURN_PATH, wordsKey, type CallBrief, type TalkSession } from './callTalk';
 import { detectDistress } from '../client/src/logic/distress';
 import { readConfig } from './llm';
 import { indianMobile } from './fastTrack';
@@ -226,6 +226,32 @@ export function registerCalls(app: Express, opts: {
     if (turnCap.day !== day) { turnCap.day = day; turnCap.used = 0; }
     return turnCap.used++ < turnCap.max;
   };
+  // Asking the AI early, from the running transcript, has its own daily cap.
+  const guessCap = { used: 0, day: '', max: readLimit(opts.env.DAILY_LIMIT_CALL_GUESSES, 300) };
+  const allowGuess = () => {
+    const day = new Date(opts.now()).toISOString().slice(0, 10);
+    if (guessCap.day !== day) { guessCap.day = day; guessCap.used = 0; }
+    return guessCap.used++ < guessCap.max;
+  };
+  // The running transcript changes several times a second while they speak. Asking the AI for every
+  // fragment would use up the turn's guesses before the sentence is whole, so a guess starts only once
+  // the words have stood still for a moment: usually the pause before the final transcript arrives.
+  const guessWaitMs = readLimit(opts.env.CALL_GUESS_WAIT_MS, 300);
+  const offerGuess = (talk: TalkSession, words: string) => {
+    clearTimeout(talk.guessTimer);
+    if (guessWaitMs === 0) return startGuess(talk, words);
+    talk.guessTimer = setTimeout(() => startGuess(talk, words), guessWaitMs);
+    talk.guessTimer.unref?.();
+  };
+  const startGuess = (talk: TalkSession, words: string) => {
+    const key = wordsKey(words);
+    if (!llm || key.split(' ').length < 3 || key === talk.guess?.key || (talk.guesses ?? 0) >= 3 || !allowGuess()) return;
+    talk.guesses = (talk.guesses ?? 0) + 1;
+    const answer = answerFor(talk, words, llm, opts.fetchImpl).catch(() => null);
+    talk.guess = { key, answer };
+    // The voice cache is keyed by the text, so the turn finds the audio ready.
+    void answer.then((a) => { if (a) void voice.voiced(speakOnlyXml(talk, a.reply)).catch(() => undefined); });
+  };
   const lastCall = new Map<CallRole, number>();
   /** Family calls set off by emergency words on an incoming call: a small number a day. */
   const incomingRings = { used: 0, max: 3 };
@@ -253,6 +279,12 @@ export function registerCalls(app: Express, opts: {
     const heard = final || talk.interim || '';
     if (!final && talk.interim) console.log('Incoming call: no final transcript, using the running one');
     talk.interim = undefined;
+    // A prepared answer is only used for the very words it was prepared for.
+    const ready = talk.guess && heard && wordsKey(heard) === talk.guess.key ? talk.guess.answer : undefined;
+    const guesses = talk.guesses ?? 0;
+    clearTimeout(talk.guessTimer);
+    talk.guess = undefined;
+    talk.guesses = 0;
     // Only the names of what the phone service sent, never the words: enough to see why nothing was heard.
     console.log(`${talk.role === 'incoming' ? 'Incoming call' : 'Emergency call'}: they ${heard ? 'said something' : `said nothing that was heard (sent: ${Object.keys(req.body ?? {}).filter((k) => /^[A-Za-z]{1,30}$/.test(k)).slice(0, 20).join(',') || 'nothing'})`}`);
     // Someone who phoned and describes an emergency is told to call 112 at once, and the family number is rung.
@@ -275,10 +307,10 @@ export function registerCalls(app: Express, opts: {
       return void res.type('application/xml').send(await voice.voiced(listenXml(talk, token, plivoUrl, lines.slice(-1), lines.slice(0, -1))));
     }
     const answerStart = Date.now();
-    const xml = await talkTurn(talk, token, heard, plivoUrl, llm, opts.fetchImpl, heard ? allowTurn() : false);
+    const xml = await talkTurn(talk, token, heard, plivoUrl, llm, opts.fetchImpl, heard ? (ready ? true : allowTurn()) : false, ready);
     const voiceStart = Date.now();
     const voiced = await voice.voiced(xml);
-    console.log(`Call turn: answer ${voiceStart - answerStart} ms, voice ${Date.now() - voiceStart} ms`);
+    console.log(`Call turn: answer ${voiceStart - answerStart} ms (${ready ? 'prepared' : `asked now, ${guesses} guesses`}), voice ${Date.now() - voiceStart} ms`);
     res.type('application/xml').send(voiced);
   });
 
@@ -287,7 +319,10 @@ export function registerCalls(app: Express, opts: {
     const talk = talks.get(String(req.params.token));
     const part = (k: string) => (typeof req.body?.[k] === 'string' ? req.body[k] : '');
     const words = `${part('StableSpeech')} ${part('UnstableSpeech')}`.replace(/\s+/g, ' ').trim().slice(0, 500);
-    if (talk && words) talk.interim = words;
+    if (talk && words) {
+      talk.interim = words;
+      if (llm && talk.role === 'incoming' && !detectDistress(words)) offerGuess(talk, words);
+    }
     res.status(200).end();
   });
 
